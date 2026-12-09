@@ -49,7 +49,7 @@ if errorlevel 1 goto failed
 
 echo.
 echo  Done! The launcher is ready here:
-echo    %~dp0..\BozakXBX\VI Launcher.exe
+echo    %~dp0..\VI\VI Launcher.exe
 echo  Double-click it to play.
 echo.
 if not defined NOPAUSE pause

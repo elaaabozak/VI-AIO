@@ -13,6 +13,7 @@
 #include <ShlObj.h>
 #include <ShObjIdl.h>
 #include <shellapi.h>
+#include "../src/common/version.h"
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -38,6 +39,14 @@ namespace
     constexpr bool kUninstaller = false;
 #endif
     bool IsUninstaller() { static volatile bool u = kUninstaller; return u; }
+#ifdef VI_PATCH
+    constexpr bool kPatcher = true;    // VI-Update-<version>.exe: updates an existing install
+#else
+    constexpr bool kPatcher = false;
+#endif
+    bool IsPatcher() { static volatile bool p = kPatcher; return p; }
+    std::wstring g_oldVersion;            // the installed version (update installer)
+    bool g_locked = false;                // a file to replace is in use: retry after closing
 
     bool g_fr = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH;
     const wchar_t* T(const wchar_t* en, const wchar_t* fr) { return g_fr ? fr : en; }
@@ -158,7 +167,7 @@ namespace
         SelectClipPath(dc, RGN_COPY);
         Gradient(dc, RECT{ 36, 18, 140, 110 }, RGB(255, 70, 170), RGB(110, 60, 230), true);
         SelectClipRgn(dc, nullptr);
-        Text(dc, IsUninstaller() ? T(L"Uninstall", L"Désinstallation") : T(L"Setup", L"Installation"), RECT{ 132, 44, c.right, 90 }, g_big, RGB(255, 190, 225),
+        Text(dc, IsUninstaller() ? T(L"Uninstall", L"Désinstallation") : IsPatcher() ? T(L"Update", L"Mise à jour") : T(L"Setup", L"Installation"), RECT{ 132, 44, c.right, 90 }, g_big, RGB(255, 190, 225),
              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         const RECT body{ 40, 130, c.right - 40, c.bottom - 90 };
         RECT r = body;
@@ -171,7 +180,27 @@ namespace
         switch (g_page)
         {
         case kWelcome:
-            if (IsUninstaller())
+            if (IsPatcher())
+            {
+                Text(dc, T(L"Update VI Launcher", L"Mettre à jour VI Launcher"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
+                Text(dc, (g_oldVersion.empty() ? std::wstring(L"?") : g_oldVersion) + L"  \x2192  " + VI_VERSION_WSTR, RECT{ r.left, r.top + 44, r.right, r.top + 80 },
+                     g_big, RGB(255, 190, 225), DT_LEFT | DT_SINGLELINE);
+                const RECT path{ r.left, r.top + 96, r.right - 150, r.top + 138 };
+                Fill(dc, path, RGB(30, 16, 44));
+                Frame(dc, path, RGB(190, 160, 220), 1);
+                Text(dc, g_dir.empty() ? T(L"(VI Launcher not found: choose its folder)", L"(VI Launcher introuvable : choisis son dossier)") : g_dir.wstring(),
+                     RECT{ path.left + 12, path.top, path.right - 8, path.bottom }, g_text, g_dir.empty() ? RGB(160, 140, 180) : kWhite,
+                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
+                g_browse = RECT{ path.right + 12, path.top, r.right, path.bottom };
+                Button(dc, g_browse, T(L"Browse...", L"Parcourir..."), false);
+                Text(dc, g_folderOk ? T(L"Only VI Launcher, VI-MP and the runner files are replaced. Your game files, saves and settings are not touched.",
+                                        L"Seuls VI Launcher, VI-MP et les fichiers du lanceur sont remplacés. Tes fichiers du jeu, sauvegardes et réglages ne sont pas touchés.")
+                                    : g_folderNote,
+                     RECT{ r.left, path.bottom + 16, r.right, r.bottom }, g_text, g_folderOk ? RGB(235, 225, 245) : RGB(255, 140, 150), DT_LEFT | DT_WORDBREAK);
+                g_next = nextR;
+                Button(dc, g_next, T(L"Update", L"Mettre à jour"), true, g_folderOk);
+            }
+            else if (IsUninstaller())
             {
                 Text(dc, T(L"Remove VI Launcher", L"Retirer VI Launcher"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
                 r.top += 50;
@@ -264,7 +293,7 @@ namespace
             break;
         case kWorking:
         {
-            Text(dc, IsUninstaller() ? T(L"Removing...", L"Suppression...") : T(L"Installing...", L"Installation..."), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big,
+            Text(dc, IsUninstaller() ? T(L"Removing...", L"Suppression...") : IsPatcher() ? T(L"Updating...", L"Mise à jour...") : T(L"Installing...", L"Installation..."), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big,
                  kWhite, DT_LEFT | DT_SINGLELINE);
             const RECT bar{ r.left, r.top + 70, r.right, r.top + 92 };
             Fill(dc, bar, RGB(30, 16, 44));
@@ -283,7 +312,7 @@ namespace
             }
             else
             {
-                Text(dc, T(L"VI Launcher is installed", L"VI Launcher est installé"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
+                Text(dc, IsPatcher() ? std::wstring(T(L"VI Launcher is up to date: ", L"VI Launcher est à jour : ")) + VI_VERSION_WSTR : std::wstring(T(L"VI Launcher is installed", L"VI Launcher est installé")), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
                 Text(dc, T(L"Start it from the shortcut, or from \"VI Launcher.exe\" in your game folder.",
                            L"Lance-le depuis le raccourci, ou depuis « VI Launcher.exe » dans le dossier du jeu."),
                      RECT{ r.left, r.top + 50, r.right, r.top + 100 }, g_text, RGB(235, 225, 245), DT_LEFT | DT_WORDBREAK);
@@ -297,7 +326,12 @@ namespace
             Text(dc, T(L"Something went wrong", L"Un problème est survenu"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, RGB(255, 150, 160), DT_LEFT | DT_SINGLELINE);
             Text(dc, g_error, RECT{ r.left, r.top + 50, r.right, r.bottom }, g_text, RGB(235, 225, 245), DT_LEFT | DT_WORDBREAK);
             g_next = nextR;
-            Button(dc, g_next, T(L"Close", L"Fermer"), true);
+            Button(dc, g_next, g_locked ? T(L"Retry", L"Réessayer") : T(L"Close", L"Fermer"), true);
+            if (g_locked)
+            {
+                g_cancel = cancelR;
+                Button(dc, g_cancel, T(L"Cancel", L"Annuler"), false);
+            }
             break;
         }
         BitBlt(target, 0, 0, c.right, c.bottom, dc, 0, 0, SRCCOPY);
@@ -379,6 +413,47 @@ namespace
         return true;
     }
 
+    // --- Update installer: the install to update -----------------------------------------
+    std::wstring FileVersionOf(const fs::path& exe)
+    {
+        DWORD handle = 0;
+        const DWORD size = GetFileVersionInfoSizeW(exe.c_str(), &handle);
+        if (!size)
+            return {};
+        std::vector<BYTE> data(size);
+        VS_FIXEDFILEINFO* info = nullptr;
+        UINT len = 0;
+        if (!GetFileVersionInfoW(exe.c_str(), 0, size, data.data()) || !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &len) || !info)
+            return {};
+        return std::to_wstring(HIWORD(info->dwFileVersionMS)) + L"." + std::to_wstring(LOWORD(info->dwFileVersionMS)) + L"." +
+               std::to_wstring(HIWORD(info->dwFileVersionLS));
+    }
+
+    void PatchCheckFolder()
+    {
+        std::error_code ec;
+        g_folderOk = fs::exists(g_dir / L"VI Launcher.exe", ec) && fs::is_directory(g_dir / L"Content", ec);
+        g_oldVersion = g_folderOk ? FileVersionOf(g_dir / L"VI Launcher.exe") : L"";
+        if (g_oldVersion.empty() && g_folderOk)
+            g_oldVersion = L"1.0";   // the first builds had no version information
+        g_folderNote = g_folderOk ? L""
+                                  : T(L"No VI Launcher.exe with a Content folder here. Choose the folder where VI Launcher is installed.",
+                                      L"Pas de VI Launcher.exe avec un dossier Content ici. Choisis le dossier où VI Launcher est installé.");
+    }
+
+    // Where the setup installed VI Launcher (its Apps & features entry), else next to this exe.
+    fs::path FindInstall()
+    {
+        wchar_t path[MAX_PATH] = {};
+        DWORD size = sizeof(path);
+        if (RegGetValueW(HKEY_CURRENT_USER, kUninstallKey, L"InstallLocation", RRF_RT_REG_SZ, nullptr, path, &size) == ERROR_SUCCESS && *path)
+            return path;
+        std::error_code ec;
+        if (fs::exists(ExePath().parent_path() / L"VI Launcher.exe", ec))
+            return ExePath().parent_path();
+        return {};
+    }
+
     void Browse()
     {
         ComPtr<IFileOpenDialog> dlg;
@@ -396,7 +471,7 @@ namespace
             {
                 g_dir = path;
                 CoTaskMemFree(path);
-                CheckFolder();
+                IsPatcher() ? PatchCheckFolder() : CheckFolder();
             }
         }
         InvalidateRect(g_hwnd, nullptr, FALSE);
@@ -440,7 +515,7 @@ namespace
             return;
         const fs::path un = g_dir / L"VI-Uninstall.exe";
         SetString(k, L"DisplayName", L"VI Launcher");
-        SetString(k, L"DisplayVersion", L"1.0");
+        SetString(k, L"DisplayVersion", VI_VERSION_WSTR);
         SetString(k, L"Publisher", L"VI Launcher (fan project)");
         SetString(k, L"InstallLocation", g_dir.wstring());
         SetString(k, L"DisplayIcon", (g_dir / L"VI Launcher.exe").wstring());
@@ -627,12 +702,122 @@ namespace
         return 0;
     }
 
+    // --- Update installer: replace our files ---------------------------------------------
+    // 1. Every file to replace must be free (VI Launcher, VI-MP and the game closed): else
+    //    the player is asked to close them and retry (nothing is killed, nothing changed).
+    // 2. The current files move to vi-update-backup\ (renames), the new ones are written;
+    //    on any failure the new ones go and the old ones come back.
+    // 3. Success: the backup goes, the version of the Apps & features entry is updated.
+    // Only the payload's files: never the game's files, saves or any .ini.
+    DWORD WINAPI PatchThread(LPVOID)
+    {
+        g_locked = false;
+        g_error.clear();
+        const std::vector<Item> items = Manifest();
+        g_total = static_cast<int>(items.size()) * 2;
+        g_done = 0;
+        std::error_code ec;
+        for (const Item& it : items)
+        {
+            const fs::path target = g_dir / it.path;
+            if (!fs::exists(target, ec))
+                continue;
+            HANDLE h = CreateFileW(target.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (h == INVALID_HANDLE_VALUE)
+            {
+                g_locked = true;
+                g_error = T(L"\"", L"« ") + it.path +
+                          T(L"\" is in use.\n\nClose VI Launcher, VI-MP and the game, then click Retry. Nothing was changed.",
+                            L" » est utilisé.\n\nFerme VI Launcher, VI-MP et le jeu, puis clique sur Réessayer. Rien n'a été modifié.");
+                PostMessageW(g_hwnd, kDone, 0, 0);
+                return 0;
+            }
+            CloseHandle(h);
+        }
+        const fs::path backup = g_dir / L"vi-update-backup";
+        fs::remove_all(backup, ec);   // a backup left by an interrupted update: our files only
+        std::vector<std::wstring> backedUp, written;
+        auto rollback = [&]()
+        {
+            for (const std::wstring& w : written)
+                fs::remove(g_dir / w, ec);
+            for (const std::wstring& b : backedUp)
+                MoveFileExW((backup / b).c_str(), (g_dir / b).c_str(), MOVEFILE_REPLACE_EXISTING);
+            fs::remove_all(backup, ec);
+        };
+        for (const Item& it : items)
+        {
+            g_current = it.path;
+            PostMessageW(g_hwnd, kProgress, 0, 0);
+            const fs::path target = g_dir / it.path;
+            if (fs::exists(target, ec))
+            {
+                fs::create_directories((backup / it.path).parent_path(), ec);
+                if (!MoveFileExW(target.c_str(), (backup / it.path).c_str(), 0))
+                {
+                    rollback();
+                    g_error = T(L"Could not set aside ", L"Impossible de mettre de côté ") + target.wstring() +
+                              T(L". Everything was put back as it was.", L". Tout a été remis comme avant.");
+                    PostMessageW(g_hwnd, kDone, 0, 0);
+                    return 0;
+                }
+                backedUp.push_back(it.path);
+            }
+            ++g_done;
+        }
+        for (const Item& it : items)
+        {
+            g_current = it.path;
+            PostMessageW(g_hwnd, kProgress, 0, 0);
+            const BYTE* data = nullptr;
+            DWORD size = 0;
+            const bool simulateFailure = GetEnvironmentVariableW(L"VI_UPDATE_TEST_FAIL", nullptr, 0) && it.path.find(L"VI-MP.exe") != std::wstring::npos;
+            if (simulateFailure || !Resource(it.id, data, size) || !WriteFileData(g_dir / it.path, data, size))
+            {
+                rollback();
+                g_error = T(L"Could not write ", L"Impossible d'écrire ") + (g_dir / it.path).wstring() +
+                          T(L". Everything was put back as it was.", L". Tout a été remis comme avant.");
+                PostMessageW(g_hwnd, kDone, 0, 0);
+                return 0;
+            }
+            written.push_back(it.path);
+            ++g_done;
+        }
+        fs::remove_all(backup, ec);
+        // The uninstaller's list: the new files too.
+        {
+            std::ifstream in(g_dir / kList, std::ios::binary);
+            std::string listed((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            in.close();
+            std::ofstream out(g_dir / kList, std::ios::binary | std::ios::app);
+            for (const std::wstring& w : written)
+                if (listed.find(Narrow(w) + "\r\n") == std::string::npos)
+                    out << Narrow(w) << "\r\n";
+        }
+        HKEY k = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, kUninstallKey, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS)
+        {
+            SetString(k, L"DisplayVersion", VI_VERSION_WSTR);
+            RegCloseKey(k);
+        }
+        PostMessageW(g_hwnd, kDone, 1, 0);
+        return 0;
+    }
+
     void Next()
     {
         switch (g_page)
         {
         case kWelcome:
-            if (IsUninstaller())
+            if (IsPatcher())
+            {
+                if (g_folderOk)
+                {
+                    g_page = kWorking;
+                    CreateThread(nullptr, 0, PatchThread, nullptr, 0, nullptr);
+                }
+            }
+            else if (IsUninstaller())
             {
                 g_page = kWorking;
                 CreateThread(nullptr, 0, UninstallThread, nullptr, 0, nullptr);
@@ -658,11 +843,16 @@ namespace
         case kFinish:
             if (!IsUninstaller() && g_launch)
                 ShellExecuteW(nullptr, L"open", (g_dir / L"VI Launcher.exe").c_str(), nullptr, g_dir.c_str(), SW_SHOWNORMAL);
-            if (IsUninstaller())
-                DestroyWindow(g_hwnd);
+            DestroyWindow(g_hwnd);
             break;
         case kError:
-            DestroyWindow(g_hwnd);
+            if (g_locked)
+            {
+                g_page = kWorking;   // Retry
+                CreateThread(nullptr, 0, PatchThread, nullptr, 0, nullptr);
+            }
+            else
+                DestroyWindow(g_hwnd);
             break;
         default:
             break;
@@ -766,7 +956,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (wcsstr(GetCommandLineW(), L"--keep-content"))
         g_moveBack = false;
     LocalFree(argv);
-    if (IsUninstaller())
+    if (IsPatcher())
+    {
+        if (g_dir.empty())
+            g_dir = FindInstall();
+        PatchCheckFolder();
+    }
+    else if (IsUninstaller())
         g_dir = ExePath().parent_path();
     else if (g_dir.empty())
     {
@@ -777,7 +973,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     }
     if (silent)
     {
-        if (IsUninstaller())
+        if (IsPatcher())
+        {
+            if (!g_folderOk)
+                return 2;
+            PatchThread(nullptr);
+        }
+        else if (IsUninstaller())
         {
             UninstallThread(nullptr);
         }
@@ -802,7 +1004,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     RECT r{ 0, 0, kW, kH };
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     AdjustWindowRect(&r, style, FALSE);
-    g_hwnd = CreateWindowW(wc.lpszClassName, IsUninstaller() ? L"VI Launcher - Uninstall" : L"VI Launcher - Setup", style,
+    g_hwnd = CreateWindowW(wc.lpszClassName, IsUninstaller() ? L"VI Launcher - Uninstall" : IsPatcher() ? L"VI Launcher - Update" : L"VI Launcher - Setup", style,
                            (GetSystemMetrics(SM_CXSCREEN) - (r.right - r.left)) / 2, (GetSystemMetrics(SM_CYSCREEN) - (r.bottom - r.top)) / 2, r.right - r.left,
                            r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     ShowWindow(g_hwnd, show);

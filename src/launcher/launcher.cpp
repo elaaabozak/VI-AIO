@@ -24,6 +24,7 @@
 #include <Xinput.h>
 #include <shellapi.h>
 #include <winhttp.h>
+#include "../common/version.h"
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -58,7 +59,7 @@ namespace
     constexpr COLORREF kPink = RGB(233, 30, 140), kPurple = RGB(120, 50, 200), kWhite = RGB(255, 255, 255);
     constexpr UINT_PTR kSplashTimer = 1, kSaveTimer = 2, kAnimTimer = 3;
     constexpr UINT kPingDone = WM_APP + 1, kGameEnded = WM_APP + 2, kUpdateFound = WM_APP + 3;
-    constexpr const wchar_t* kVersion = L"1.0.2";   // also in src/common/version.rc
+    constexpr const wchar_t* kVersion = VI_VERSION_WSTR;
     constexpr const wchar_t* kDiscordUrl = L"https://discord.gg/RwxdJ8BHn7";
     constexpr const wchar_t* kUpdateChannelUrl = L"https://discord.com/channels/1580309277707342007/1580309279972528150";   // the Discord "Update" channel
     constexpr const wchar_t* kTitleId = L"7952987A";   // the game's data folder in Content\data

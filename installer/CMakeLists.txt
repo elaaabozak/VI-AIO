@@ -9,6 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+file(TO_CMAKE_PATH "${VI_PAYLOAD}" VI_PAYLOAD)   # forward slashes: a backslash path breaks the .rc strings
 if(NOT VI_PAYLOAD OR NOT EXISTS "${VI_PAYLOAD}/VI Launcher.exe")
     message(FATAL_ERROR "VI_PAYLOAD must be the release folder (with VI Launcher.exe at its root).")
 endif()
@@ -40,9 +41,19 @@ target_compile_definitions(vi_setup PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN
 add_dependencies(vi_setup vi_uninstall)
 
 foreach(t vi_setup vi_uninstall)
-    target_link_libraries(${t} PRIVATE user32 gdi32 msimg32 ole32 shell32 advapi32)
+    target_link_libraries(${t} PRIVATE user32 gdi32 msimg32 ole32 shell32 advapi32 version)
     target_compile_options(${t} PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
     set_target_properties(${t} PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE ${OUT})
 endforeach()
 set_target_properties(vi_setup PROPERTIES OUTPUT_NAME "VI-Setup")
 set_target_properties(vi_uninstall PROPERTIES OUTPUT_NAME "VI-Uninstall")
+
+# Update installer: VI-Update-<version>.exe, the same payload, replaces our files in an install.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../src/common/version.h VI_VERSION_LINE REGEX "#define VI_VERSION_STR ")
+string(REGEX REPLACE ".*\"(.*)\".*" "\\1" VI_VERSION "${VI_VERSION_LINE}")
+add_executable(vi_patch WIN32 setup.cpp ${GEN}/setup.rc ../src/common/version.rc ../src/common/app.manifest)
+target_compile_definitions(vi_patch PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN VI_PATCH)
+add_dependencies(vi_patch vi_uninstall)
+target_link_libraries(vi_patch PRIVATE user32 gdi32 msimg32 ole32 shell32 advapi32 version)
+target_compile_options(vi_patch PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
+set_target_properties(vi_patch PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE ${OUT} OUTPUT_NAME "VI-Update-${VI_VERSION}")
