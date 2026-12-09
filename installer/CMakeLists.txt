@@ -18,7 +18,7 @@ set(GEN ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # Uninstaller: no payload.
 file(CONFIGURE OUTPUT ${GEN}/uninstall.rc CONTENT "")
-add_executable(vi_uninstall WIN32 setup.cpp ${GEN}/uninstall.rc)
+add_executable(vi_uninstall WIN32 setup.cpp ${GEN}/uninstall.rc ../src/common/version.rc ../src/common/app.manifest)
 target_compile_definitions(vi_uninstall PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN VI_UNINSTALL)
 
 # Setup: manifest + every payload file + the uninstaller.
@@ -35,8 +35,8 @@ foreach(f ${VI_FILES})
 endforeach()
 file(CONFIGURE OUTPUT ${GEN}/manifest.txt CONTENT "${manifest}")
 file(CONFIGURE OUTPUT ${GEN}/setup.rc CONTENT "${rc}")
-add_executable(vi_setup WIN32 setup.cpp ${GEN}/setup.rc)
-target_compile_definitions(vi_setup PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+add_executable(vi_setup WIN32 setup.cpp ${GEN}/setup.rc ../src/common/version.rc ../src/common/app.manifest)
+target_compile_definitions(vi_setup PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN VI_SETUP)
 add_dependencies(vi_setup vi_uninstall)
 
 foreach(t vi_setup vi_uninstall)

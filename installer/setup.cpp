@@ -278,7 +278,7 @@ namespace
             if (IsUninstaller())
             {
                 Text(dc, T(L"VI Launcher is removed", L"VI Launcher est désinstallé"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
-                Text(dc, T(L"Your game files and saves are still there.", L"Tes fichiers du jeu et tes sauvegardes sont toujours là."),
+                Text(dc, T(L"Your game files and saves are still there. You can now delete VI-Uninstall.exe.", L"Tes fichiers du jeu et tes sauvegardes sont toujours là. Tu peux maintenant supprimer VI-Uninstall.exe."),
                      RECT{ r.left, r.top + 50, r.right, r.bottom }, g_text, RGB(235, 225, 245), DT_LEFT | DT_WORDBREAK);
             }
             else
@@ -627,20 +627,6 @@ namespace
         return 0;
     }
 
-    void RemoveSelfLater()
-    {
-        // The uninstaller cannot delete its own file while it runs: a hidden cmd does it a moment later.
-        const std::wstring cmdline = L"cmd.exe /c ping -n 3 127.0.0.1 >nul & del /f /q \"" + ExePath().wstring() + L"\"";
-        STARTUPINFOW si{ sizeof(si) };
-        PROCESS_INFORMATION pi{};
-        std::wstring buf = cmdline;
-        if (CreateProcessW(nullptr, buf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
-        {
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-        }
-    }
-
     void Next()
     {
         switch (g_page)
@@ -673,8 +659,7 @@ namespace
             if (!IsUninstaller() && g_launch)
                 ShellExecuteW(nullptr, L"open", (g_dir / L"VI Launcher.exe").c_str(), nullptr, g_dir.c_str(), SW_SHOWNORMAL);
             if (IsUninstaller())
-                RemoveSelfLater();
-            DestroyWindow(g_hwnd);
+                DestroyWindow(g_hwnd);
             break;
         case kError:
             DestroyWindow(g_hwnd);
@@ -795,7 +780,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         if (IsUninstaller())
         {
             UninstallThread(nullptr);
-            RemoveSelfLater();
         }
         else
         {

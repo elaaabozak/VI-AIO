@@ -56,7 +56,7 @@ set(VI_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(CONFIGURE OUTPUT ${VI_GENERATED}/vi.rc CONTENT "${VI_RC}")
 
 function(vi_exe target output)
-    add_executable(${target} WIN32 src/launcher/launcher.cpp ${VI_GENERATED}/vi.rc)
+    add_executable(${target} WIN32 src/launcher/launcher.cpp ${VI_GENERATED}/vi.rc src/common/version.rc src/common/app.manifest)
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN ${ARGN})
     target_link_libraries(${target} PRIVATE windowscodecs ole32 user32 gdi32 msimg32 winmm advapi32 ws2_32 xinput shell32)
     if(MSVC)

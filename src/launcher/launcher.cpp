@@ -19,7 +19,6 @@
 #include <Windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <TlHelp32.h>
 #include <wincodec.h>
 #include <mmsystem.h>
 #include <Xinput.h>
@@ -700,20 +699,34 @@ namespace
 
     bool IsRunnerName(const wchar_t* exe) { return _wcsicmp(exe, L"IVGame.exe") == 0 || _wcsicmp(exe, L"larp.exe") == 0; }
 
+    // The game: the runner this launcher started; else (a game already running, started by
+    // VI-MP or the other launcher) the owner of a visible window whose program is the runner.
+    // No list of every process is taken.
     DWORD FindGamePid()
     {
+        if (g_runner && WaitForSingleObject(g_runner, 0) == WAIT_TIMEOUT)
+            return GetProcessId(g_runner);
         DWORD found = 0;
-        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snap == INVALID_HANDLE_VALUE)
-            return 0;
-        PROCESSENTRY32W pe{ sizeof(pe) };
-        for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
-            if (IsRunnerName(pe.szExeFile))
+        EnumWindows([](HWND h, LPARAM p) -> BOOL
+        {
+            if (!IsWindowVisible(h))
+                return TRUE;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(h, &pid);
+            HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            if (!proc)
+                return TRUE;
+            wchar_t path[MAX_PATH] = {};
+            DWORD n = MAX_PATH;
+            const bool runner = QueryFullProcessImageNameW(proc, 0, path, &n) && IsRunnerName(fs::path(path).filename().c_str());
+            CloseHandle(proc);
+            if (runner)
             {
-                found = pe.th32ProcessID;
-                break;
+                *reinterpret_cast<DWORD*>(p) = pid;
+                return FALSE;
             }
-        CloseHandle(snap);
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&found));
         return found;
     }
 
@@ -861,7 +874,7 @@ namespace
         int alpha = 255;
         bool fading = false, ready = false, preview = false;
         bool cacheStarted = false, cacheDone = false;
-        bool enterWasDown = true, padWasDown = true, crossDown = false;
+        bool padWasDown = true, crossDown = false;
         bool titled = false;
     } g_splash;
 
@@ -945,24 +958,25 @@ namespace
         EndPaint(hwnd, &ps);
     }
 
-    // A key pressed anywhere (the game has the focus): seen by a low-level keyboard hook,
-    // which only watches and passes every key on to the game.
-    std::atomic<bool> g_keyPressed{ false };
-    HHOOK g_keyHook = nullptr;
+    // A key or mouse button pressed while the cover says "Play" (the game has the focus):
+    // seen through raw input sent to the cover window (RIDEV_INPUTSINK), only as "something
+    // was pressed", never which key. No keyboard hook, no key state polling.
+    bool g_inputPressed = false;
 
-    LRESULT CALLBACK KeyHook(int code, WPARAM wp, LPARAM lp)
+    // From "Play" on: the cover is told when a key or mouse button goes down (raw input).
+    void WatchInput(HWND hwnd)
     {
-        if (code == HC_ACTION && (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN))
-            g_keyPressed = true;
-        return CallNextHookEx(nullptr, code, wp, lp);
+        RAWINPUTDEVICE rid[2] = { { 0x01, 0x06, RIDEV_INPUTSINK, hwnd },     // keyboard
+                                  { 0x01, 0x02, RIDEV_INPUTSINK, hwnd } };   // mouse
+        RegisterRawInputDevices(rid, 2, sizeof(RAWINPUTDEVICE));
     }
 
     // Any key, any pad button (Xbox through XInput, PlayStation through raw input) or a
     // mouse click since the cover said "Play".
     bool ConfirmPressed()
     {
-        const bool keys = (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0 || (GetAsyncKeyState(VK_SPACE) & 0x8000) != 0 ||
-                          (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        const bool keys = g_inputPressed;
+        g_inputPressed = false;
         bool pad = g_splash.crossDown;
         constexpr WORD buttons = XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y | XINPUT_GAMEPAD_START;
         for (DWORD i = 0; i < XUSER_MAX_COUNT && !pad; ++i)
@@ -971,9 +985,7 @@ namespace
             if (XInputGetState(i, &s) == ERROR_SUCCESS && (s.Gamepad.wButtons & buttons))
                 pad = true;
         }
-        const bool hooked = g_keyPressed.exchange(false);
-        const bool pressed = hooked || (keys && !g_splash.enterWasDown) || (pad && !g_splash.padWasDown);
-        g_splash.enterWasDown = keys;
+        const bool pressed = keys || (pad && !g_splash.padWasDown);
         g_splash.padWasDown = pad;
         return pressed;
     }
@@ -1017,9 +1029,8 @@ namespace
                 g_splash.ready = true;
                 g_pad = DetectPad();
                 ConfirmPressed();   // a key already down does not count
-                g_keyPressed = false;
-                if (!g_keyHook)
-                    g_keyHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyHook, GetModuleHandleW(nullptr), 0);
+                WatchInput(hwnd);
+                g_inputPressed = false;
                 SetForegroundWindow(game);
             }
             else if (g_splash.ready && ConfirmPressed())
@@ -1077,7 +1088,12 @@ namespace
             if (size && GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, buffer.data(), &size, sizeof(RAWINPUTHEADER)) == size)
             {
                 const auto* raw = reinterpret_cast<const RAWINPUT*>(buffer.data());
-                if (raw->header.dwType == RIM_TYPEHID && IsSony(raw->header.hDevice) && raw->data.hid.dwCount)
+                if (raw->header.dwType == RIM_TYPEKEYBOARD && !(raw->data.keyboard.Flags & RI_KEY_BREAK))
+                    g_inputPressed = g_splash.ready;   // a key went down (which one is not kept)
+                else if (raw->header.dwType == RIM_TYPEMOUSE &&
+                         (raw->data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN)))
+                    g_inputPressed = g_splash.ready;
+                else if (raw->header.dwType == RIM_TYPEHID && IsSony(raw->header.hDevice) && raw->data.hid.dwCount)
                     g_splash.crossDown = SonyAnyButton(raw->data.hid.bRawData, raw->data.hid.dwSizeHid, HidProduct(raw->header.hDevice));
             }
             return DefWindowProcW(hwnd, msg, wp, lp);
@@ -1085,9 +1101,6 @@ namespace
         case WM_DESTROY:
         {
             KillTimer(hwnd, kSplashTimer);
-            if (g_keyHook)
-                UnhookWindowsHookEx(g_keyHook);
-            g_keyHook = nullptr;
             mciSendStringW(L"close bzmusic", nullptr, 0, nullptr);
             std::error_code ec;
             fs::remove(MusicFile(), ec);
@@ -1127,14 +1140,14 @@ namespace
         g_splash.ready = readyPreview;
         if (readyPreview)
             g_pad = DetectPad();
-        if (readyPreview)
-            g_keyHook = SetWindowsHookExW(WH_KEYBOARD_LL, KeyHook, GetModuleHandleW(nullptr), 0);
         // Never active, mouse passes through: the game keeps the keyboard and the pad.
         g_splash.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, wc.lpszClassName, kAppTitle,
                                         WS_POPUP, m.left, m.top, m.right - m.left, m.bottom - m.top, nullptr, nullptr, wc.hInstance, nullptr);
         SetLayeredWindowAttributes(g_splash.hwnd, 0, 255, LWA_ALPHA);
         RAWINPUTDEVICE rid{ 0x01, 0x05, RIDEV_INPUTSINK, g_splash.hwnd };   // game pads
         RegisterRawInputDevices(&rid, 1, sizeof(rid));
+        if (readyPreview)
+            WatchInput(g_splash.hwnd);
         ShowWindow(g_splash.hwnd, SW_SHOWNOACTIVATE);
         SetTimer(g_splash.hwnd, kSplashTimer, 50, nullptr);
         // Music (assets/SplashAudio.mp3, RCDATA 2) looped at 5 % until the cover fades.
