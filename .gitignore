@@ -33,3 +33,5 @@ launcher.ini
 servers.json
 options.ini
 settings.ini
+build-public/
+release/

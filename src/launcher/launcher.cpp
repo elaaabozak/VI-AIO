@@ -230,6 +230,18 @@ namespace
         BlendGradient(dc, r, c, c, alpha, alpha);
     }
 
+    // Without pictures (the public build has none): a sunset gradient, a different
+    // tint for each variant (0 background, 1.. tiles).
+    void Backdrop(HDC dc, const RECT& r, int variant)
+    {
+        static const COLORREF top[5] = { RGB(58, 24, 92), RGB(120, 30, 110), RGB(70, 40, 140), RGB(150, 40, 90), RGB(40, 50, 120) };
+        static const COLORREF bottom[5] = { RGB(236, 120, 110), RGB(250, 160, 90), RGB(230, 90, 150), RGB(250, 190, 120), RGB(200, 110, 200) };
+        const int v = std::clamp(variant, 0, 4);
+        BlendGradient(dc, r, top[v], bottom[v], 255, 255, 1.0f, true);
+        // A soft pink glow from the left.
+        BlendGradient(dc, r, kPink, kPurple, 90, 0, 0.7f);
+    }
+
     // A square outline of thickness t, blended.
     void Outline(HDC dc, const RECT& r, COLORREF c, BYTE alpha, int t)
     {
@@ -771,8 +783,10 @@ namespace
         const fs::path runner = RunnerPath(), title = content / L"game_scarlett_master.exe";
         if (!fs::exists(runner) || !fs::exists(title))
         {
-            g_status = fs::exists(runner) ? T(L"Content\\game_scarlett_master.exe not found.", L"Content\\game_scarlett_master.exe introuvable.")
-                                          : T(L"Content\\bin\\IVGame.exe not found.", L"Content\\bin\\IVGame.exe introuvable.");
+            g_status = fs::exists(runner) ? T(L"Game not found: put VI Launcher in the folder that holds Content with your game files.",
+                                              L"Jeu introuvable : place VI Launcher dans le dossier qui contient Content avec les fichiers du jeu.")
+                                          : T(L"Content\\bin\\IVGame.exe not found: copy it from the VI Launcher zip.",
+                                              L"Content\\bin\\IVGame.exe introuvable : copie-le depuis le zip de VI Launcher.");
             return false;
         }
         std::error_code ec;
@@ -891,7 +905,10 @@ namespace
         HBRUSH black = CreateSolidBrush(RGB(8, 6, 12));
         FillRect(mem, &c, black);
         DeleteObject(black);
-        DrawCover(mem, c, g_loading ? g_loading : g_background);
+        if (g_loading || g_background)
+            DrawCover(mem, c, g_loading ? g_loading : g_background);
+        else
+            Backdrop(mem, c, 0);
         const int cy = c.bottom - 60;
         if (!g_splash.ready)
         {
@@ -1295,7 +1312,10 @@ namespace
             HBRUSH b = CreateSolidBrush(RGB(12, 8, 16));
             FillRect(mem, &client, b);
             DeleteObject(b);
-            DrawCover(mem, client, g_background);
+            if (g_background)
+                DrawCover(mem, client, g_background);
+            else
+                Backdrop(mem, client, 0);
             // A light purple veil and a darker top for the title.
             BlendRect(mem, client, RGB(40, 16, 60), 70);
             BlendGradient(mem, RECT{ 0, 0, client.right, 140 }, RGB(20, 8, 30), RGB(20, 8, 30), 120, 0, 1.0f, true);
@@ -1333,7 +1353,10 @@ namespace
             if (g_tileImage[imageIndex])
                 DrawCover(mem, all, g_tileImage[imageIndex]);
             else
-                DrawCover(mem, all, g_background, fx, fy, zoom);
+                if (g_background)
+                    DrawCover(mem, all, g_background, fx, fy, zoom);
+                else
+                    Backdrop(mem, all, imageIndex + 1);
             SelectObject(mem, old);
             DeleteDC(mem);
         }

@@ -46,3 +46,7 @@ then copy `target\release\larp.exe` to `Content\bin\IVGame.exe`, with `vendor/LI
 ## License
 
 The launcher includes text derived from LarpCity (GPL-3.0), so this repository is distributed under the GNU GPL v3 as well (`vendor/LICENSE-GPL-3.0.txt`).
+
+## Public build
+
+`cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`: the exes go to `build-public/out`, with no picture or music built in (plain colours). This is what the release zip contains.

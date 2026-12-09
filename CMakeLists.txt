@@ -16,7 +16,12 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # icon (1), splash music (RCDATA 2), loading image (3), menu background (4),
 # tile pictures continue|updates|vimp|settings .png/.jpg (10..13). Without them the
 # launcher shows plain colours and plays no music.
-set(VI_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
+option(VI_PUBLIC "Public build: no pictures or music built in, exes in <build>/out" OFF)
+if(VI_PUBLIC)
+    set(VI_ASSETS ${CMAKE_CURRENT_BINARY_DIR}/no-assets)
+else()
+    set(VI_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
+endif()
 file(GLOB VI_ASSET_FILES CONFIGURE_DEPENDS ${VI_ASSETS}/*)   # a picture added or removed: reconfigured
 set(VI_RC "")
 foreach(entry "1 ICON bozak.ico" "2 RCDATA SplashAudio.mp3" "3 RCDATA loading.png" "4 RCDATA Launcher.jpg")
@@ -55,7 +60,7 @@ function(vi_exe target output)
     endif()
     set_target_properties(${target} PROPERTIES
         OUTPUT_NAME "${output}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_SOURCE_DIR}/../VI
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE $<IF:$<BOOL:${VI_PUBLIC}>,${CMAKE_CURRENT_BINARY_DIR}/out,${CMAKE_CURRENT_SOURCE_DIR}/../VI>
     )
 endfunction()
 
