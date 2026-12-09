@@ -1780,17 +1780,25 @@ namespace
         g_updateBanner = g_updateButton[0] = g_updateButton[1] = RECT{};
         if (g_newVersion.empty())
             return;
-        const std::wstring text = std::wstring(T(L"Update ", L"Mise à jour ")) + g_newVersion + T(L" available", L" dispo");
+        // Room: the right column, clear of the title (x 660 .. right - 40). The text gets
+        // smaller, then shorter, then cut with "..." until text and buttons fit inside.
+        const int left = 660, right = static_cast<int>(client.right) - 40, room = right - left;
         const wchar_t* labels[2] = { T(L"Update channel", L"Salon Update"), T(L"Join", L"Rejoindre") };
-        const int tw = TextWidth(dc, g_font.bold, text);
-        const int bw0 = TextWidth(dc, g_font.tiny, labels[0]) + 24, bw1 = TextWidth(dc, g_font.tiny, labels[1]) + 24;
-        const int w = 18 + tw + 14 + bw0 + 8 + bw1 + 8;
-        g_updateBanner = RECT{ std::max(660, static_cast<int>(client.right) - 40 - w), 84, client.right - 40, 120 };   // over the right column, clear of the title
+        const int bw0 = TextWidth(dc, g_font.tiny, labels[0]) + 20, bw1 = TextWidth(dc, g_font.tiny, labels[1]) + 20;
+        const int buttons = 12 + bw0 + 6 + bw1 + 6;
+        std::wstring text = std::wstring(T(L"Update ", L"Mise à jour ")) + g_newVersion + T(L" available", L" dispo");
+        HFONT font = g_font.bold;
+        if (16 + TextWidth(dc, font, text) + buttons > room)
+            font = g_font.normal;
+        if (16 + TextWidth(dc, font, text) + buttons > room)
+            text = std::wstring(T(L"Update ", L"Mise à jour ")) + g_newVersion;
+        const int tw = std::min(TextWidth(dc, font, text), room - 16 - buttons);
+        g_updateBanner = RECT{ right - (16 + tw + buttons), 84, right, 120 };
         BlendGradient(dc, g_updateBanner, kPink, kPurple, 245, 245);
-        SelectObject(dc, g_font.bold);
-        ShadowText(dc, text, RECT{ g_updateBanner.left + 18, g_updateBanner.top, g_updateBanner.left + 18 + tw + 4, g_updateBanner.bottom },
-                   DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        int x = g_updateBanner.left + 18 + tw + 14;
+        SelectObject(dc, font);
+        ShadowText(dc, text, RECT{ g_updateBanner.left + 12, g_updateBanner.top, g_updateBanner.left + 12 + tw + 4, g_updateBanner.bottom },
+                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        int x = g_updateBanner.left + 16 + tw + 12;
         for (int i = 0; i < 2; ++i)
         {
             const int bw = i == 0 ? bw0 : bw1;
@@ -1802,7 +1810,7 @@ namespace
             SetTextColor(dc, hot ? kPink : kWhite);
             RECT t = g_updateButton[i];
             DrawTextW(dc, labels[i], -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            x += bw + 8;
+            x += bw + 6;
         }
     }
 
@@ -2833,7 +2841,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (!hwnd)
         return 1;
     const wchar_t* cmd = GetCommandLineW();
-    if (wcsstr(cmd, L"--preview-update"))
+    if (const wchar_t* t = wcsstr(cmd, L"--preview-update="))
+        g_newVersion = std::wstring(t + 17).substr(0, std::wstring(t + 17).find(L' '));
+    else if (wcsstr(cmd, L"--preview-update"))
         g_newVersion = L"v9.9.9";   // test: the update banner
     if (wcsstr(cmd, L"--screen settings"))
         ShowScreen(hwnd, Screen::Settings);
