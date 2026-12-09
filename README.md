@@ -1,6 +1,6 @@
 # VI Launcher
 
-![VI Launcher](docs/screenshot.png)
+![VI Launcher](docs/screenshot-1.0.3.png)
 
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
