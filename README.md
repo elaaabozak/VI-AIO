@@ -35,7 +35,7 @@ Result:
 ```
 
 ### Use
-- **VI Launcher.exe**: Continue (or New game when there is no save yet), Updates, VI-MP, Settings. Mouse, keyboard (arrows, Enter, Esc) or Xbox pad.
+- **VI Launcher.exe**: Continue (or New game when there is no save yet), Discord, VI-MP, Settings. When a newer release is published here, the launcher shows an "Update available" banner (it only reads the latest release tag from GitHub, nothing is sent). Mouse, keyboard (arrows, Enter, Esc) or Xbox pad.
 - **Settings**: Mode (Quality = Xbox Series X settings, Performance = Xbox Series S), frame rate 30/40/60, player name, language (English/French), and every graphics option of the game's `settings.ini`, each with a description. Changes are saved at once.
 - **Play**: the launcher starts the game, covers the shader loading, then shows **Play** with your key (Enter, Xbox A or PlayStation Cross).
 - **VI-MP** *(in development)*: server browser, Join and Host. Playing together is not there yet.
@@ -92,7 +92,7 @@ News, help and feedback on our Discord: https://discord.gg/nRYZYmhGqx
 5. Choisis les raccourcis (bureau, menu Démarrer), clique **Installer**, puis **Terminer** (avec le lancement de VI Launcher si tu veux).
 
 ### Utilisation
-- **VI Launcher.exe** : Continuer (ou Nouvelle partie s'il n'y a pas encore de sauvegarde), Mises à jour, VI-MP, Paramètres. Souris, clavier (flèches, Entrée, Échap) ou manette Xbox.
+- **VI Launcher.exe** : Continuer (ou Nouvelle partie s'il n'y a pas encore de sauvegarde), Discord, VI-MP, Paramètres. Quand une nouvelle release est publiée ici, le launcher affiche « Mise à jour dispo » (il lit seulement le numéro de la dernière release sur GitHub, rien n'est envoyé). Souris, clavier (flèches, Entrée, Échap) ou manette Xbox.
 - **Paramètres** : Mode (Qualité = réglages Xbox Series X, Performance = Xbox Series S), images par seconde 30/40/60, nom du joueur, langue (anglais/français), et toutes les options graphiques du `settings.ini` du jeu, chacune avec sa description. Enregistré tout de suite.
 - **Jouer** : le launcher lance le jeu, cache le chargement des shaders, puis affiche **Jouer** avec ta touche (Entrée, A Xbox ou ✕ PlayStation).
 - **VI-MP** *(en développement)* : liste des serveurs, Rejoindre et Héberger. Jouer ensemble n'est pas encore disponible.

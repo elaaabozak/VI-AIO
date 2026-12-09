@@ -23,6 +23,7 @@
 #include <mmsystem.h>
 #include <Xinput.h>
 #include <shellapi.h>
+#include <winhttp.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -56,7 +57,10 @@ namespace
     constexpr int kWidth = 1200, kHeight = 675;
     constexpr COLORREF kPink = RGB(233, 30, 140), kPurple = RGB(120, 50, 200), kWhite = RGB(255, 255, 255);
     constexpr UINT_PTR kSplashTimer = 1, kSaveTimer = 2, kAnimTimer = 3;
-    constexpr UINT kPingDone = WM_APP + 1, kGameEnded = WM_APP + 2;
+    constexpr UINT kPingDone = WM_APP + 1, kGameEnded = WM_APP + 2, kUpdateFound = WM_APP + 3;
+    constexpr const wchar_t* kVersion = L"1.0.2";   // also in src/common/version.rc
+    constexpr const wchar_t* kDiscordUrl = L"https://discord.gg/RwxdJ8BHn7";
+    constexpr const wchar_t* kUpdateChannelUrl = L"https://discord.com/channels/1580309277707342007/1580309279972528150";   // the Discord "Update" channel
     constexpr const wchar_t* kTitleId = L"7952987A";   // the game's data folder in Content\data
 
     // --- Language ------------------------------------------------------------------
@@ -1689,9 +1693,115 @@ namespace
         switch (i)
         {
         case 0: return g_hasSave ? T(L"CONTINUE", L"CONTINUER") : T(L"NEW GAME", L"NOUVELLE PARTIE");
-        case 1: return T(L"UPDATES", L"MISES À JOUR");
+        case 1: return L"DISCORD";
         case 2: return L"VI-MP";
         default: return T(L"SETTINGS", L"PARAMÈTRES");
+        }
+    }
+
+    std::wstring TileSub(int i)
+    {
+        return i == 1 ? T(L"Join the community", L"Rejoins la communauté") : L"";
+    }
+
+    // --- Update check ------------------------------------------------------------------
+    // At start, in the background: the tag of the latest GitHub release of the project
+    // (GET api.github.com/repos/elaaabozak/VI-Launcher/releases/latest, no account, nothing
+    // of the user's sent, 5 s at most, silent on failure). Newer than this exe: a pink
+    // banner "Update available" that opens the Discord, where the update is published.
+    std::wstring g_newVersion;      // e.g. "1.0.3", empty when up to date or unknown
+    RECT g_updateBanner{};
+
+    std::vector<int> VersionParts(const std::wstring& v)
+    {
+        std::vector<int> parts;
+        int n = -1;
+        for (wchar_t c : v)
+            if (iswdigit(c))
+                n = (n < 0 ? 0 : n * 10) + (c - L'0');
+            else if (n >= 0)
+            {
+                parts.push_back(n);
+                n = -1;
+            }
+        if (n >= 0)
+            parts.push_back(n);
+        return parts;
+    }
+
+    DWORD WINAPI CheckUpdate(LPVOID)
+    {
+        HINTERNET session = WinHttpOpen(L"VI-Launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (!session)
+            return 0;
+        WinHttpSetTimeouts(session, 5000, 5000, 5000, 5000);
+        std::string body;
+        if (HINTERNET connect = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0))
+        {
+            if (HINTERNET request = WinHttpOpenRequest(connect, L"GET", L"/repos/elaaabozak/VI-Launcher/releases/latest", nullptr, WINHTTP_NO_REFERER,
+                                                       WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE))
+            {
+                if (WinHttpSendRequest(request, L"Accept: application/vnd.github+json\r\n", static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                    WinHttpReceiveResponse(request, nullptr))
+                {
+                    char buffer[4096];
+                    DWORD read = 0;
+                    while (body.size() < 512 * 1024 && WinHttpReadData(request, buffer, sizeof(buffer), &read) && read)
+                        body.append(buffer, read);
+                }
+                WinHttpCloseHandle(request);
+            }
+            WinHttpCloseHandle(connect);
+        }
+        WinHttpCloseHandle(session);
+        const auto at = body.find("\"tag_name\"");
+        if (at == std::string::npos)
+            return 0;
+        const auto q1 = body.find('"', body.find(':', at) + 1), q2 = q1 == std::string::npos ? q1 : body.find('"', q1 + 1);
+        if (q2 == std::string::npos)
+            return 0;
+        const std::wstring tag = Widen(body.substr(q1 + 1, q2 - q1 - 1));
+        if (VersionParts(tag) > VersionParts(kVersion))
+        {
+            auto* copy = new std::wstring(tag);
+            if (!PostMessageW(g_main, kUpdateFound, 0, reinterpret_cast<LPARAM>(copy)))
+                delete copy;
+        }
+        return 0;
+    }
+
+    // The banner: "Update available: vX" and two buttons, the Discord "Update" channel (for
+    // members) and the invite (for everyone else).
+    RECT g_updateButton[2]{};
+
+    void DrawUpdateBanner(HDC dc, const RECT& client)
+    {
+        g_updateBanner = g_updateButton[0] = g_updateButton[1] = RECT{};
+        if (g_newVersion.empty())
+            return;
+        const std::wstring text = std::wstring(T(L"Update ", L"Mise à jour ")) + g_newVersion + T(L" available", L" dispo");
+        const wchar_t* labels[2] = { T(L"Update channel", L"Salon Update"), T(L"Join", L"Rejoindre") };
+        const int tw = TextWidth(dc, g_font.bold, text);
+        const int bw0 = TextWidth(dc, g_font.tiny, labels[0]) + 24, bw1 = TextWidth(dc, g_font.tiny, labels[1]) + 24;
+        const int w = 18 + tw + 14 + bw0 + 8 + bw1 + 8;
+        g_updateBanner = RECT{ std::max(660, static_cast<int>(client.right) - 40 - w), 84, client.right - 40, 120 };   // over the right column, clear of the title
+        BlendGradient(dc, g_updateBanner, kPink, kPurple, 245, 245);
+        SelectObject(dc, g_font.bold);
+        ShadowText(dc, text, RECT{ g_updateBanner.left + 18, g_updateBanner.top, g_updateBanner.left + 18 + tw + 4, g_updateBanner.bottom },
+                   DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        int x = g_updateBanner.left + 18 + tw + 14;
+        for (int i = 0; i < 2; ++i)
+        {
+            const int bw = i == 0 ? bw0 : bw1;
+            g_updateButton[i] = RECT{ x, g_updateBanner.top + 6, x + bw, g_updateBanner.bottom - 6 };
+            const bool hot = PtInRect(&g_updateButton[i], g_mouse) != 0;
+            BlendRect(dc, g_updateButton[i], hot ? kWhite : RGB(20, 10, 28), static_cast<BYTE>(hot ? 230 : 150));
+            SelectObject(dc, g_font.tiny);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, hot ? kPink : kWhite);
+            RECT t = g_updateButton[i];
+            DrawTextW(dc, labels[i], -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            x += bw + 8;
         }
     }
 
@@ -1714,7 +1824,7 @@ namespace
         {
             const std::wstring sub = i == 0 ? (g_hasSave ? T(L"Continue from where you left.", L"Reprends là où tu t'es arrêté.")
                                                          : T(L"Start a new story.", L"Commence une nouvelle histoire."))
-                                            : L"";
+                                            : TileSub(i);
             if (i != g_tileFocus)
                 DrawTile(dc, g_tiles[i], i, fx[i], fy[i], zoom[i], TileLabel(i), sub, g_tileAnim[i], i == 0 ? g_font.tile : g_font.play);
         }
@@ -1722,7 +1832,7 @@ namespace
         const int i = g_tileFocus;
         const std::wstring sub = i == 0 ? (g_hasSave ? T(L"Continue from where you left.", L"Reprends là où tu t'es arrêté.")
                                                      : T(L"Start a new story.", L"Commence une nouvelle histoire."))
-                                        : L"";
+                                        : TileSub(i);
         DrawTile(dc, g_tiles[i], i, fx[i], fy[i], zoom[i], TileLabel(i), sub, g_tileAnim[i], i == 0 ? g_font.tile : g_font.play);
         const int grow = static_cast<int>(g_tileAnim[2].hover * 5.0f - g_tileAnim[2].press * 5.0f);
         DrawDevBadge(dc, g_tiles[2].right + grow - 12, g_tiles[2].top - grow + 12);
@@ -2100,6 +2210,7 @@ namespace
         {
         case Screen::Menu:
             PaintMenu(dc);
+            DrawUpdateBanner(dc, client);
             DrawHints(dc, client, T(L"Select", L"Choisir"), T(L"Quit", L"Quitter"));
             break;
         case Screen::Settings:
@@ -2169,7 +2280,7 @@ namespace
         switch (i)
         {
         case 0: Play(hwnd); break;
-        case 1: ShowScreen(hwnd, Screen::Updates); break;
+        case 1: ShellExecuteW(hwnd, L"open", kDiscordUrl, nullptr, nullptr, SW_SHOWNORMAL); break;   // the community: news and updates
         case 2:
             if (StartSibling(L"VI-MP.exe"))
                 DestroyWindow(hwnd);
@@ -2331,7 +2442,7 @@ namespace
 
     bool OverSomething(POINT pt)
     {
-        if (PtInRect(&g_hint[0], pt) || PtInRect(&g_hint[1], pt))
+        if (PtInRect(&g_hint[0], pt) || PtInRect(&g_hint[1], pt) || (g_screen == Screen::Menu && (PtInRect(&g_updateButton[0], pt) || PtInRect(&g_updateButton[1], pt))))
             return true;
         switch (g_screen)
         {
@@ -2379,6 +2490,11 @@ namespace
             GetClientRect(hwnd, &c);
             Layout(c);
             SetTimer(hwnd, kAnimTimer, 16, nullptr);
+            if (!IsMp())
+            {
+                if (HANDLE t = CreateThread(nullptr, 0, CheckUpdate, nullptr, 0, nullptr))
+                    CloseHandle(t);
+            }
             return 0;
         }
         case WM_SETCURSOR:
@@ -2439,6 +2555,12 @@ namespace
             if (g_dragThumb)
             {
                 g_dragThumb = false;
+                return 0;
+            }
+            // The update banner: the Discord, where updates are published.
+            if (g_screen == Screen::Menu && (PtInRect(&g_updateButton[0], pt) || PtInRect(&g_updateButton[1], pt)))
+            {
+                ShellExecuteW(hwnd, L"open", PtInRect(&g_updateButton[0], pt) ? kUpdateChannelUrl : kDiscordUrl, nullptr, nullptr, SW_SHOWNORMAL);
                 return 0;
             }
             // The hint pills: Back / Select.
@@ -2548,6 +2670,14 @@ namespace
                 g_servers[wp].ping = static_cast<int>(lp);
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
+        case kUpdateFound:
+        {
+            auto* v = reinterpret_cast<std::wstring*>(lp);
+            g_newVersion = *v;
+            delete v;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
         case kGameEnded:
             LayerLog(L"game ended");
             if (g_listen != INVALID_SOCKET)
@@ -2702,6 +2832,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (!hwnd)
         return 1;
     const wchar_t* cmd = GetCommandLineW();
+    if (wcsstr(cmd, L"--preview-update"))
+        g_newVersion = L"v9.9.9";   // test: the update banner
     if (wcsstr(cmd, L"--screen settings"))
         ShowScreen(hwnd, Screen::Settings);
     else if (wcsstr(cmd, L"--screen updates"))
