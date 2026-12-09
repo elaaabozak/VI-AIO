@@ -408,6 +408,7 @@ namespace
 
     // --- launcher.ini (shared by VI Launcher and VI-MP) ------------------------------
     bool g_seriesS = false;                 // Performance Mode (Series S); Quality Mode (Series X) otherwise
+    int g_controls = 0;                     // 0 automatic, 1 controller only (no mouse), 2 keyboard and mouse
     std::wstring g_playerName = L"Username";
     std::wstring g_rate = L"60";            // options.ini frame_rate
 
@@ -437,6 +438,8 @@ namespace
                 g_playerName = CleanName(Widen(line.substr(5)));
             else if (line.rfind("lang=", 0) == 0)
                 lang = line.find("fr") != std::string::npos ? 1 : 0;
+            else if (line.rfind("controls=", 0) == 0)
+                g_controls = line.find("pad") != std::string::npos ? 1 : line.find("mnk") != std::string::npos ? 2 : 0;
         }
         if (g_playerName.empty())
             g_playerName = L"Username";
@@ -449,6 +452,7 @@ namespace
         out << "mode=" << (g_seriesS ? "performance" : "quality") << "\n";
         out << "name=" << Narrow(g_playerName.empty() ? std::wstring(L"Username") : g_playerName) << "\n";
         out << "lang=" << (g_lang == 1 ? "fr" : "en") << "\n";
+        out << "controls=" << (g_controls == 1 ? "pad" : g_controls == 2 ? "mnk" : "auto") << "\n";
     }
 
     // --- Content\options.ini: exactly two lines --------------------------------------
@@ -542,10 +546,16 @@ namespace
     {
         g_iniLines.clear();
         g_options.clear();
-        std::ifstream in(SettingsFile(), std::ios::binary);
-        if (!in)
+        // No settings.ini yet (never played): the runner's own default file (built in,
+        // RCDATA 5), written there at the first change; IVGame reads an existing file as is.
+        std::string bytes;
+        if (std::ifstream in(SettingsFile(), std::ios::binary); in)
+            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        else if (HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(5), RT_RCDATA))
+            if (HGLOBAL data = LoadResource(nullptr, res))
+                bytes.assign(static_cast<const char*>(LockResource(data)), SizeofResource(nullptr, res));
+        if (bytes.empty())
             return;
-        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         for (std::size_t at = 0; at < bytes.size();)
         {
             auto end = bytes.find('\n', at);
@@ -613,7 +623,7 @@ namespace
                 if (std::find(o.values.begin(), o.values.end(), o.value) == o.values.end())
                     o.values.insert(o.values.begin(), o.value);
                 comments.clear();
-                if (o.key != L"frame_rate")   // the launcher's Frame rate (LARP_FRAME_RATE wins over it)
+                if (o.key != L"frame_rate" && o.section != L"layer")   // frame_rate: the launcher's own (LARP_FRAME_RATE wins); [layer]: paths
                     g_options.push_back(std::move(o));
             }
         }
@@ -642,6 +652,8 @@ namespace
         for (const std::string& l : g_iniLines)
             text += l;
         const fs::path path = SettingsFile(), temp = SettingsFile().wstring() + L".tmp";
+        std::error_code dirError;
+        fs::create_directories(path.parent_path(), dirError);   // data/7952987A (never the saves folder)
         {
             std::ofstream file(temp, std::ios::binary | std::ios::trunc);
             if (!file)
@@ -788,6 +800,109 @@ namespace
         out << Narrow(value) << newline;
     }
 
+    // NVIDIA shader heap (the runner's own "nv-profile" command, from LarpCity): the driver
+    // keeps compiled shaders in 512 MiB by default, too small for this game (Device Lost
+    // crashes, 0x887A0005). The fix is a driver profile setting of 2048 MiB for the exe
+    // names IVGame.exe and larp.exe: persistent, needs administrator rights once.
+    // Before a launch: "IVGame.exe nv-profile" (read-only, hidden) tells the current value;
+    // not NVIDIA: nothing; not 2048 MiB: the player is asked, then
+    // "IVGame.exe nv-profile --mb 2048" runs with the administrator prompt (UAC).
+    std::string RunHidden(const fs::path& exe, const std::wstring& args, DWORD timeoutMs, DWORD& exitCode)
+    {
+        exitCode = static_cast<DWORD>(-1);
+        SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
+        HANDLE readPipe = nullptr, writePipe = nullptr;
+        if (!CreatePipe(&readPipe, &writePipe, &sa, 0))
+            return {};
+        SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
+        STARTUPINFOW si{ sizeof(si) };
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdOutput = writePipe;
+        si.hStdError = writePipe;
+        PROCESS_INFORMATION pi{};
+        std::wstring cmd = L"\"" + exe.wstring() + L"\" " + args;
+        const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, exe.parent_path().c_str(), &si, &pi);
+        CloseHandle(writePipe);
+        std::string out;
+        if (ok)
+        {
+            char buffer[1024];
+            DWORD read = 0;
+            const std::uint64_t until = GetTickCount64() + timeoutMs;
+            while (GetTickCount64() < until)
+            {
+                DWORD avail = 0;
+                if (PeekNamedPipe(readPipe, nullptr, 0, nullptr, &avail, nullptr) && avail)
+                {
+                    if (!ReadFile(readPipe, buffer, sizeof(buffer), &read, nullptr) || !read)
+                        break;
+                    out.append(buffer, read);
+                }
+                else if (WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0)
+                {
+                    while (PeekNamedPipe(readPipe, nullptr, 0, nullptr, &avail, nullptr) && avail && ReadFile(readPipe, buffer, sizeof(buffer), &read, nullptr) && read)
+                        out.append(buffer, read);
+                    break;
+                }
+            }
+            GetExitCodeProcess(pi.hProcess, &exitCode);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+        CloseHandle(readPipe);
+        return out;
+    }
+
+    // 1 = already 2048 MiB, 0 = NVIDIA but not set, -1 = no NVIDIA driver or unknown.
+    int NvidiaHeapState(const fs::path& runner)
+    {
+        DWORD code = 0;
+        const std::string out = RunHidden(runner, L"nv-profile", 8000, code);
+        if (code != 0)
+            return -1;   // no NVIDIA driver (the command fails), or an older runner
+        const std::string own = Narrow(runner.filename().wstring()) + ":";
+        const auto at = out.find(own);
+        if (at == std::string::npos)
+            return -1;
+        const std::string line = out.substr(at, out.find('\n', at) - at);
+        return line.find("2048 MiB") != std::string::npos ? 1 : 0;
+    }
+
+    bool g_nvAskedThisRun = false;
+
+    void EnsureNvidiaHeap(const fs::path& runner)
+    {
+        if (g_nvAskedThisRun || NvidiaHeapState(runner) != 0)
+            return;
+        g_nvAskedThisRun = true;
+        const int answer = MessageBoxW(
+            g_main,
+            T(L"NVIDIA graphics card: the driver's shader memory is still at 512 MB, which can make the game crash (\"Device Lost\").\n\n"
+              L"Set it to 2048 MB now? (once, Windows asks for administrator rights; it only changes this game's NVIDIA profile)",
+              L"Carte graphique NVIDIA : la mémoire des shaders du pilote est encore à 512 Mo, ce qui peut faire planter le jeu (« Device Lost »).\n\n"
+              L"La passer à 2048 Mo maintenant ? (une seule fois, Windows demande les droits administrateur ; ça ne change que le profil NVIDIA de ce jeu)"),
+            L"VI Launcher", MB_YESNO | MB_ICONINFORMATION);
+        if (answer != IDYES)
+            return;
+        SHELLEXECUTEINFOW sei{ sizeof(sei) };
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sei.hwnd = g_main;
+        sei.lpVerb = L"runas";
+        const std::wstring file = runner.wstring(), dir = runner.parent_path().wstring();
+        sei.lpFile = file.c_str();
+        sei.lpParameters = L"nv-profile --mb 2048";
+        sei.lpDirectory = dir.c_str();
+        sei.nShow = SW_HIDE;
+        if (ShellExecuteExW(&sei) && sei.hProcess)
+        {
+            WaitForSingleObject(sei.hProcess, 15000);
+            CloseHandle(sei.hProcess);
+        }
+        g_status = NvidiaHeapState(runner) == 1 ? T(L"NVIDIA shader memory set to 2048 MB.", L"Mémoire des shaders NVIDIA réglée sur 2048 Mo.")
+                                                : T(L"NVIDIA setting not applied (administrator rights refused?).",
+                                                    L"Réglage NVIDIA non appliqué (droits administrateur refusés ?).");
+    }
+
     bool Launch()
     {
         if (FindGamePid())
@@ -807,6 +922,7 @@ namespace
                                               L"Content\\bin\\IVGame.exe introuvable : copie-le depuis le zip de VI Launcher.");
             return false;
         }
+        EnsureNvidiaHeap(runner);   // NVIDIA: the shader heap at 2048 MiB (asks once if needed)
         std::error_code ec;
         fs::create_directories(content / L"cache", ec);
         fs::create_directories(content / L"data", ec);
@@ -826,7 +942,9 @@ namespace
         vars.push_back(L"LARP_DLSS_PATH=" + (bin / L"dlss").wstring());
         vars.push_back(L"LARP_FSR_PATH=" + (bin / L"fsr").wstring());
         vars.push_back(L"LARP_DS_TRIGGERS=1");
-        vars.push_back(L"LARP_PROMPTS=auto");
+        // Controls (Settings): the runner's own switch; "pad" never captures the mouse.
+        vars.push_back(std::wstring(L"LARP_CONTROLS=") + (g_controls == 1 ? L"pad" : g_controls == 2 ? L"mnk" : L"auto"));
+        vars.push_back(std::wstring(L"LARP_PROMPTS=") + (g_controls == 2 ? L"keys" : L"auto"));
         vars.push_back(L"LARP_TRAINER=1");
         std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
         std::wstring block;
@@ -881,6 +999,10 @@ namespace
         bool cacheStarted = false, cacheDone = false;
         bool padWasDown = true, crossDown = false;
         bool titled = false;
+        double progress = -1.0;        // real share of pipelines made (IVGame's log), never goes back; < 0 unknown
+        double shownProgress = 0.0;    // what the bar shows, easing toward progress
+        std::uint64_t autoConfirmAt = 0;   // when the game's profile screen gets its confirm key
+        bool autoConfirmed = false;
     } g_splash;
 
     void ReadPlayLog()
@@ -904,7 +1026,17 @@ namespace
             if (lower.find("pipelines:") != std::string::npos && lower.find("are queued") != std::string::npos)
                 g_splash.cacheStarted = true;
             if (lower.find("every queued one is made") != std::string::npos)
+            {
                 g_splash.cacheDone = true;
+                g_splash.progress = 1.0;
+            }
+            // IVGame: "ivgame progress: pipelines <made> / <of>".
+            if (const auto p = lower.find("ivgame progress: pipelines "); p != std::string::npos && !g_splash.cacheDone)
+            {
+                double made = 0, of = 0;
+                if (sscanf_s(lower.c_str() + p + 27, "%lf / %lf", &made, &of) == 2 && of > 0)
+                    g_splash.progress = std::max(g_splash.progress, std::min(made / of, 0.99));   // 100 % only when all are made
+            }
             if (lower.find("compil") != std::string::npos || lower.find("pipeline") != std::string::npos)
                 g_splash.lastCompileLine = GetTickCount64();
         }
@@ -942,7 +1074,20 @@ namespace
             DeleteObject(pen);
             SelectObject(mem, g_font.normal);
             ShadowText(mem, T(L"Compiling shaders, please wait. This may take a while.", L"Compilation des shaders, patiente. Cela peut prendre un moment."),
-                       RECT{ cx + rad + 14, cy - 15, c.right, cy + 15 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                       RECT{ cx + rad + 14, cy - 15, c.right - 460, cy + 15 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            // Bottom right: the real share of pipelines made (IVGame's count), and its percentage.
+            if (g_splash.progress >= 0.0)
+            {
+                const double p = std::clamp(g_splash.cacheDone ? 1.0 : g_splash.shownProgress, 0.0, 1.0);
+                const RECT bar{ c.right - 70 - 360, cy - 4, c.right - 70, cy + 4 };
+                BlendRect(mem, bar, kWhite, 60);
+                const int w = static_cast<int>((bar.right - bar.left) * p);
+                if (w > 0)
+                    BlendGradient(mem, RECT{ bar.left, bar.top, bar.left + w, bar.bottom }, kPink, kPurple, 255, 255);
+                SelectObject(mem, g_font.bold);
+                ShadowText(mem, std::to_wstring(static_cast<int>(p * 100.0)) + L" %", RECT{ bar.left, cy - 40, bar.right, cy - 10 },
+                           DT_RIGHT | DT_BOTTOM | DT_SINGLELINE);
+            }
         }
         else
         {
@@ -1028,16 +1173,42 @@ namespace
             }
             const std::uint64_t since = GetTickCount64() - (g_splash.lastCompileLine ? g_splash.lastCompileLine : g_splash.start);
             const bool done = g_splash.cacheDone || (!g_splash.cacheStarted && since > 8000);
-            if (!g_splash.ready && game && done)
+            if (g_splash.progress >= 0.0)
+                g_splash.shownProgress += (g_splash.progress - g_splash.shownProgress) * 0.25;   // smooth, never back
+            const std::uint64_t now = GetTickCount64();
+            if (!g_splash.ready && !g_splash.autoConfirmAt && game && done)
             {
-                // Pipelines done: "Play" and the key of the connected input; the key goes to the game.
-                g_splash.ready = true;
-                g_pad = DetectPad();
-                ConfirmPressed();   // a key already down does not count
-                WatchInput(hwnd);
-                g_inputPressed = false;
+                // Pipelines done: the game's profile screen ("PLAYER") is passed by itself, with
+                // the confirm key (Enter) a moment later, while the cover still hides it.
                 SetForegroundWindow(game);
+                g_splash.autoConfirmAt = now + 1500;
             }
+            else if (g_splash.autoConfirmAt && !g_splash.ready && !g_splash.autoConfirmed && now >= g_splash.autoConfirmAt)
+            {
+                if (GetForegroundWindow() == game)
+                {
+                    INPUT keys[2] = {};
+                    keys[0].type = keys[1].type = INPUT_KEYBOARD;
+                    keys[0].ki.wVk = keys[1].ki.wVk = VK_RETURN;
+                    keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
+                    SendInput(2, keys, sizeof(INPUT));
+                    g_splash.autoConfirmed = true;
+                    g_splash.autoConfirmAt = now + 1200;   // then the cover fades
+                }
+                else
+                {
+                    // The game does not have the focus (another window took it): the cover says
+                    // "Play" with the player's key instead, and the player's own press goes on.
+                    g_splash.ready = true;
+                    g_pad = DetectPad();
+                    ConfirmPressed();   // a key already down does not count
+                    WatchInput(hwnd);
+                    g_inputPressed = false;
+                    SetForegroundWindow(game);
+                }
+            }
+            else if (g_splash.autoConfirmed && now >= g_splash.autoConfirmAt)
+                g_splash.fading = true;
             else if (g_splash.ready && ConfirmPressed())
                 g_splash.fading = true;
             if (!g_splash.fading)
@@ -1402,7 +1573,7 @@ namespace
     }
 
     // --- Settings list (VI Launcher) ---------------------------------------------------
-    enum class RowKind { Header, Mode, Rate, Name, Lang, Option, Back };
+    enum class RowKind { Header, Mode, Rate, Controls, Name, Lang, Option, Back };
     struct Row
     {
         RowKind kind;
@@ -1423,6 +1594,7 @@ namespace
         g_rows.push_back({ RowKind::Mode });
         g_rows.push_back({ RowKind::Rate });
         g_rows.push_back({ RowKind::Name });
+        g_rows.push_back({ RowKind::Controls });
         g_rows.push_back({ RowKind::Lang });
         std::wstring section = L"-";
         for (std::size_t i = 0; i < g_options.size(); ++i)
@@ -1461,6 +1633,7 @@ namespace
         case RowKind::Mode: return T(L"Mode", L"Mode");
         case RowKind::Rate: return T(L"Frame rate", L"Images par seconde");
         case RowKind::Name: return T(L"Player name", L"Nom du joueur");
+        case RowKind::Controls: return T(L"Controls", L"Contrôles");
         case RowKind::Lang: return T(L"Language", L"Langue");
         case RowKind::Back: return T(L"Back", L"Retour");
         case RowKind::Option:
@@ -1488,6 +1661,9 @@ namespace
         case RowKind::Name:
             return T(L"Name shown to other players in VI-MP.\n\nUp to 16 letters, digits, _ or -. Type it when this row is selected.",
                      L"Nom affiché aux autres joueurs dans VI-MP.\n\n16 lettres, chiffres, _ ou - au maximum. Tape-le quand cette ligne est sélectionnée.");
+        case RowKind::Controls:
+            return T(L"Controller: the game is played with a pad only; the mouse is never captured, so it cannot take over from the pad.\n\nKeyboard and mouse: the game is played with keyboard and mouse, keys shown on screen.\n\nAutomatic: keyboard and mouse until a pad is used.",
+                     L"Manette : le jeu se joue uniquement à la manette ; la souris n'est jamais capturée, elle ne peut donc plus prendre la main sur la manette.\n\nClavier et souris : le jeu se joue au clavier et à la souris, avec les touches affichées à l'écran.\n\nAutomatique : clavier et souris jusqu'à ce qu'une manette soit utilisée.");
         case RowKind::Lang: return T(L"Language of the launcher.", L"Langue du launcher.");
         case RowKind::Back: return T(L"Back to the main menu.", L"Retour au menu principal.");
         case RowKind::Option:
@@ -1504,7 +1680,7 @@ namespace
         }
     }
 
-    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Option; }
+    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Option; }
 
     std::wstring RowValue(const Row& r)
     {
@@ -1512,6 +1688,7 @@ namespace
         {
         case RowKind::Mode: return g_seriesS ? L"Performance" : T(L"Quality", L"Qualité");
         case RowKind::Rate: return g_rate;
+        case RowKind::Controls: return g_controls == 1 ? T(L"Controller", L"Manette") : g_controls == 2 ? T(L"Keyboard and mouse", L"Clavier et souris") : T(L"Automatic", L"Automatique");
         case RowKind::Lang: return g_lang == 1 ? L"Français" : L"English";
         case RowKind::Name: return g_playerName;
         case RowKind::Option: return ShowValue(g_options[r.option].value);
@@ -1539,6 +1716,10 @@ namespace
             WriteOptions();
             break;
         }
+        case RowKind::Controls:
+            g_controls = (g_controls + dir + 3) % 3;
+            WritePrefs();
+            break;
         case RowKind::Lang:
             g_lang = g_lang == 1 ? 0 : 1;
             WritePrefs();
@@ -2810,9 +2991,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (IsMp())
         RefreshPings();
 
-    if (wcsstr(GetCommandLineW(), L"--preview-ready"))
+    const wchar_t* previewProgress = wcsstr(GetCommandLineW(), L"--preview-progress=");
+    if (wcsstr(GetCommandLineW(), L"--preview-ready") || previewProgress)
     {
         ShowSplash(true);   // test: the "Play" cover alone (Enter / A / Cross closes it)
+        if (previewProgress)
+        {
+            // test: the loading cover with its progress bar at a given share (0..1)
+            g_splash.ready = false;
+            g_splash.progress = g_splash.shownProgress = std::clamp(_wtof(previewProgress + 19), 0.0, 1.0);
+        }
         MSG msg;
         while (GetMessageW(&msg, nullptr, 0, 0) > 0)
         {

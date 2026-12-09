@@ -23,7 +23,8 @@ else()
     set(VI_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
 endif()
 file(GLOB VI_ASSET_FILES CONFIGURE_DEPENDS ${VI_ASSETS}/*)   # a picture added or removed: reconfigured
-set(VI_RC "")
+set(VI_RC "5 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/settings_default.ini\"
+")   # the runner's default settings.ini
 foreach(entry "1 ICON bozak.ico" "2 RCDATA SplashAudio.mp3" "3 RCDATA loading.png" "4 RCDATA Launcher.jpg")
     string(REPLACE " " ";" parts "${entry}")
     list(GET parts 0 id)

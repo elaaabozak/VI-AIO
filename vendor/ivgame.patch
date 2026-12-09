@@ -38,6 +38,24 @@ index fbecd2c..27eaac2 100644
      if HELD.swap(held, Ordering::AcqRel) != held && held {
          toggle();
      }
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index e6a1dca..62a2254 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -1712,6 +1712,13 @@ fn progress() {
+             }
+             if (hold || of >= SHOWN_FROM) && shown != Some((made, of, loading_cache)) {
+                 shown = Some((made, of, loading_cache));
++                // IVGame: the same count in the log for the VI Launcher's progress bar, at
++                // most once per whole percent (and at the last one).
++                static LOGGED_PERCENT: AtomicU64 = AtomicU64::new(u64::MAX);
++                let percent = if of == 0 { 100 } else { made * 100 / of };
++                if LOGGED_PERCENT.swap(percent, Ordering::Relaxed) != percent {
++                    println!("ivgame progress: pipelines {made} / {of}");
++                }
+                 crate::overlay::show_at_top(progress_panel(made, of, loading_cache));
+             }
+         }
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
 index 14b7db3..b223c86 100644
 --- a/crates/larp-hle/src/settings/menu.rs
