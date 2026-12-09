@@ -5,6 +5,8 @@
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/nRYZYmhGqx)
+
 [English](#english) · [Français](#français)
 
 ---
@@ -51,9 +53,12 @@ Download **`VI-Launcher-v1.0-FULL.zip`**, put your game files in a `Content` fol
 - **The game does not start**: check `Content\logs\play.log`.
 
 ### Build from source
-- Launcher: Visual Studio 2022 ("Desktop development with C++"), double-click `BUILD.bat`. Your own pictures can go in `assets/` (not in this repository, see `assets/README.txt`). Public build without any picture: `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`.
+- Launcher: Visual Studio 2022 ("Desktop development with C++"), double-click `BUILD.bat`. Your own pictures can go in `assets/` (not in this repository, see `assets/README.txt`). Public build without any picture (only our own music): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`.
 - Setup: `cmake -S installer -B build-setup -DVI_PAYLOAD=<release folder>`, then build `vi_uninstall`, then `vi_setup`.
 - IVGame: `git clone --branch v1.3.0 https://github.com/larpcity/larp.git`, `git apply vendor/ivgame.patch`, `cargo build --release -p larp`, copy `target\release\larp.exe` to `Content\bin\IVGame.exe`.
+
+### Community
+News, help and feedback on our Discord: https://discord.gg/nRYZYmhGqx
 
 ### Credits and license
 - **IVGame** is the [LarpCity runner](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) with `vendor/ivgame.patch` (window titled "VI", F9/F10 overlays off). Credit and copyright of the runner belong to the LarpCity authors.
@@ -94,6 +99,9 @@ Télécharge **`VI-Launcher-v1.0-FULL.zip`**, range les fichiers de ton jeu dans
 - **Alerte SmartScreen** : **Informations complémentaires → Exécuter quand même**.
 - **« Impossible de déplacer ... dans Content »** pendant l'installation : ferme le jeu et tout programme qui utilise ses fichiers, puis relance (rien n'a été changé : l'installateur remet tout en place).
 - **Le jeu ne démarre pas** : regarde `Content\logs\play.log`.
+
+### Communauté
+Actus, aide et retours sur notre Discord : https://discord.gg/nRYZYmhGqx
 
 ### Crédits et licence
 - **IVGame** est le [lanceur LarpCity](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) avec `vendor/ivgame.patch` (fenêtre « VI », menus F9/F10 coupés). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.

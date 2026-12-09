@@ -35,6 +35,6 @@ options.ini
 settings.ini
 build-public/
 release/
-build-setup/
+build-setup*/
 !docs/
 !docs/*.png

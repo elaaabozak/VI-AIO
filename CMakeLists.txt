@@ -16,7 +16,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # icon (1), splash music (RCDATA 2), loading image (3), menu background (4),
 # tile pictures continue|updates|vimp|settings .png/.jpg (10..13). Without them the
 # launcher shows plain colours and plays no music.
-option(VI_PUBLIC "Public build: no pictures or music built in, exes in <build>/out" OFF)
+option(VI_PUBLIC "Public build: no pictures built in (only the music, assets/SplashAudio.mp3, our own), exes in <build>/out" OFF)
 if(VI_PUBLIC)
     set(VI_ASSETS ${CMAKE_CURRENT_BINARY_DIR}/no-assets)
 else()
@@ -29,8 +29,12 @@ foreach(entry "1 ICON bozak.ico" "2 RCDATA SplashAudio.mp3" "3 RCDATA loading.pn
     list(GET parts 0 id)
     list(GET parts 1 kind)
     list(GET parts 2 file)
-    if(EXISTS ${VI_ASSETS}/${file})
-        string(APPEND VI_RC "${id} ${kind} \"${VI_ASSETS}/${file}\"\n")
+    set(src ${VI_ASSETS}/${file})
+    if(VI_PUBLIC AND file STREQUAL "SplashAudio.mp3")
+        set(src ${CMAKE_CURRENT_SOURCE_DIR}/assets/${file})   # our own music: in every build
+    endif()
+    if(EXISTS ${src})
+        string(APPEND VI_RC "${id} ${kind} \"${src}\"\n")
     endif()
 endforeach()
 set(VI_TILE_ID 10)
