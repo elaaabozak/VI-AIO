@@ -1,52 +1,100 @@
 # VI Launcher
 
-An unofficial launcher for a fan project. **Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
-No game files are included in this repository: you need your own, legally obtained copy of the game.
+![VI Launcher](docs/screenshot.png)
 
-## What is here
+**Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
+No game files are included or linked here: you need your own, legally obtained copy of the game.
 
-| Path | What it is |
-|---|---|
-| `src/launcher/launcher.cpp` | **VI Launcher** (`VI Launcher.exe`) and **VI-MP** (`VI-MP.exe`, the same source built with `VI_MP`). |
-| `src/launcher/settings_text.inc` | Our English and French labels and descriptions of the runner's options. |
-| `src/launcher/settings_fr.inc` | French texts generated from LarpCity's `locales/fr.json` (GPL-3.0). |
-| `CMakeLists.txt`, `BUILD.bat` | Build (Visual Studio 2022, "Desktop development with C++"). |
-| `vendor/ivgame.patch`, `vendor/LICENSE-GPL-3.0.txt` | **IVGame**: our changes to the LarpCity runner (see below). |
+[English](#english) · [Français](#français)
 
-### VI Launcher
-- Menu of square tiles: Continue / New game (New game when the save folder is empty), Updates, VI-MP, Settings.
-- Settings: Mode (Quality = Xbox Series X settings, Performance = Xbox Series S), frame rate 30/40/60, player name, language (English / French), and every option of the runner's `settings.ini` (`Content\data\7952987A\settings.ini`), written back in place with its comments kept.
-- `Content\options.ini` is kept as exactly two lines: `frame_rate=` and `stream_budget=` (6236 Quality / 3977 Performance).
-- PLAY starts `Content\bin\IVGame.exe` directly, without a console window, output in `Content\logs\play.log`.
-- A full-screen cover hides the pipeline loading, then shows "Play" with the key of the connected input (Enter, Xbox A, PlayStation Cross). It never takes the focus: the key reaches the game and the cover fades.
-- Keyboard, mouse (Back button, right click, mouse back button) and Xbox pad navigation. One instance at a time.
+---
 
-### VI-MP (in development)
-Server browser (`servers.json` next to the exe), Join / Host / Refresh. Join and Host start the game like PLAY. The multiplayer layer is a placeholder for now: it logs to `Content\logs\vi-mp.log`, and Host listens on TCP 7777.
+## English
 
-### IVGame
-IVGame is the [LarpCity runner](https://github.com/larpcity/larp) (GPL-3.0), tag `v1.3.0`, with `vendor/ivgame.patch` applied:
-- the window title is just "VI" (no build, frame rate or draw counts);
-- F10 no longer opens the runner's menu, F9 no longer shows the performance panel.
+### Requirements
+- Windows 10 or 11, 64-bit.
+- An NVIDIA or AMD graphics card with up-to-date drivers (DirectX 12).
+- Your own, legally obtained copy of the game (its files, with `game_scarlett_master.exe`).
+- Microsoft Visual C++ runtime: included (`msvcp140.dll`, `vcruntime140*.dll`); if Windows still asks, install the "Visual C++ Redistributable x64" from Microsoft.
 
-Build it yourself:
+### Install (recommended)
+1. Download **`VI-Setup-v1.0.exe`** from the [Releases](../../releases) page.
+2. Run it. If Windows SmartScreen shows "Windows protected your PC", click **More info → Run anyway** (the setup is not code-signed).
+3. **Choose your game folder**: the folder where your game's files are (`game_scarlett_master.exe` inside).
+4. The setup lists the game files it will put into a `Content` folder there. They are only **moved** (renamed on the same disk): nothing is copied, changed or deleted. Confirm.
+5. Choose the shortcuts (desktop, Start menu), click **Install**, then **Finish** (optionally launching VI Launcher).
+
+Result:
 ```
-git clone --branch v1.3.0 https://github.com/larpcity/larp.git
-cd larp
-git apply ../vendor/ivgame.patch
-cargo build --release -p larp
+<your game folder>\
+  VI Launcher.exe   VI-MP.exe   README.txt   VI-Uninstall.exe
+  Content\          <- your game files
+  Content\bin\      <- IVGame.exe, its license, DLLs, D3D12, dlss, fsr, Streamline, shader-replace
 ```
-then copy `target\release\larp.exe` to `Content\bin\IVGame.exe`, with `vendor/LICENSE-GPL-3.0.txt` beside it. Credit and copyright of the runner belong to the LarpCity authors.
 
-## Build the launcher
+### Use
+- **VI Launcher.exe**: Continue (or New game when there is no save yet), Updates, VI-MP, Settings. Mouse, keyboard (arrows, Enter, Esc) or Xbox pad.
+- **Settings**: Mode (Quality = Xbox Series X settings, Performance = Xbox Series S), frame rate 30/40/60, player name, language (English/French), and every graphics option of the game's `settings.ini`, each with a description. Changes are saved at once.
+- **Play**: the launcher starts the game, covers the shader loading, then shows **Play** with your key (Enter, Xbox A or PlayStation Cross).
+- **VI-MP** *(in development)*: server browser, Join and Host. Playing together is not there yet.
 
-1. Optional: put your own pictures in `assets/` (they are not in this repository): `bozak.ico`, `Launcher.jpg` (menu background), `loading.png` (loading cover), `SplashAudio.mp3` (loading music), and tiles `tile_continue.jpg`, `tile_updates.jpg`, `tile_vimp.jpg`, `tile_settings.jpg`. Without them the launcher uses plain colours.
-2. Double-click `BUILD.bat`. `VI Launcher.exe` and `VI-MP.exe` are written to `..\VI\`, next to the `Content` folder of your own game copy.
+### Uninstall
+Windows **Settings → Apps → Installed apps → VI Launcher → Uninstall** (or run `VI-Uninstall.exe`). It removes only what the setup installed, and can move your game files back out of `Content`. Your game files and saves are never deleted.
 
-## License
+### Manual install (zip)
+Download **`VI-Launcher-v1.0-FULL.zip`**, put your game files in a `Content` folder, and unzip next to it (so you get `VI Launcher.exe` beside `Content`).
 
-The launcher includes text derived from LarpCity (GPL-3.0), so this repository is distributed under the GNU GPL v3 as well (`vendor/LICENSE-GPL-3.0.txt`).
+### Troubleshooting
+- **"Game not found"**: `VI Launcher.exe` must be in the folder that holds `Content`, and `Content\game_scarlett_master.exe` must exist.
+- **SmartScreen warning**: **More info → Run anyway**.
+- **"Could not move ... into Content"** in the setup: close the game and any program using its files, then run the setup again (nothing was changed: the setup puts everything back).
+- **The game does not start**: check `Content\logs\play.log`.
 
-## Public build
+### Build from source
+- Launcher: Visual Studio 2022 ("Desktop development with C++"), double-click `BUILD.bat`. Your own pictures can go in `assets/` (not in this repository, see `assets/README.txt`). Public build without any picture: `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`.
+- Setup: `cmake -S installer -B build-setup -DVI_PAYLOAD=<release folder>`, then build `vi_uninstall`, then `vi_setup`.
+- IVGame: `git clone --branch v1.3.0 https://github.com/larpcity/larp.git`, `git apply vendor/ivgame.patch`, `cargo build --release -p larp`, copy `target\release\larp.exe` to `Content\bin\IVGame.exe`.
 
-`cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`: the exes go to `build-public/out`, with no picture or music built in (plain colours). This is what the release zip contains.
+### Credits and license
+- **IVGame** is the [LarpCity runner](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) with `vendor/ivgame.patch` (window titled "VI", F9/F10 overlays off). Credit and copyright of the runner belong to the LarpCity authors.
+- Third-party runtimes in the release (`Content\bin\THIRD-PARTY.txt`): Microsoft DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Microsoft Visual C++ runtime, LarpCity replacement shaders.
+- This repository is distributed under the GNU GPL v3 (`vendor/LICENSE-GPL-3.0.txt`).
+
+---
+
+## Français
+
+### Configuration requise
+- Windows 10 ou 11, 64 bits.
+- Une carte graphique NVIDIA ou AMD avec des pilotes à jour (DirectX 12).
+- Ta propre copie du jeu, obtenue légalement (ses fichiers, avec `game_scarlett_master.exe`).
+- Runtime Microsoft Visual C++ : inclus ; si Windows le demande quand même, installe le « Visual C++ Redistributable x64 » de Microsoft.
+
+### Installation (conseillée)
+1. Télécharge **`VI-Setup-v1.0.exe`** dans la page [Releases](../../releases).
+2. Lance-le. Si Windows SmartScreen affiche « Windows a protégé votre ordinateur », clique **Informations complémentaires → Exécuter quand même** (l'installateur n'est pas signé).
+3. **Choisis le dossier du jeu** : le dossier où sont les fichiers de ton jeu (avec `game_scarlett_master.exe`).
+4. L'installateur liste les fichiers du jeu qu'il va ranger dans un dossier `Content`. Ils sont seulement **déplacés** (renommés sur le même disque) : rien n'est copié, modifié ni supprimé. Confirme.
+5. Choisis les raccourcis (bureau, menu Démarrer), clique **Installer**, puis **Terminer** (avec le lancement de VI Launcher si tu veux).
+
+### Utilisation
+- **VI Launcher.exe** : Continuer (ou Nouvelle partie s'il n'y a pas encore de sauvegarde), Mises à jour, VI-MP, Paramètres. Souris, clavier (flèches, Entrée, Échap) ou manette Xbox.
+- **Paramètres** : Mode (Qualité = réglages Xbox Series X, Performance = Xbox Series S), images par seconde 30/40/60, nom du joueur, langue (anglais/français), et toutes les options graphiques du `settings.ini` du jeu, chacune avec sa description. Enregistré tout de suite.
+- **Jouer** : le launcher lance le jeu, cache le chargement des shaders, puis affiche **Jouer** avec ta touche (Entrée, A Xbox ou ✕ PlayStation).
+- **VI-MP** *(en développement)* : liste des serveurs, Rejoindre et Héberger. Jouer ensemble n'est pas encore disponible.
+
+### Désinstallation
+**Paramètres Windows → Applications → Applications installées → VI Launcher → Désinstaller** (ou lance `VI-Uninstall.exe`). Seul ce que l'installateur a mis est retiré, et il peut ressortir tes fichiers du jeu de `Content`. Tes fichiers du jeu et tes sauvegardes ne sont jamais supprimés.
+
+### Installation manuelle (zip)
+Télécharge **`VI-Launcher-v1.0-FULL.zip`**, range les fichiers de ton jeu dans un dossier `Content`, et dézippe à côté (pour avoir `VI Launcher.exe` à côté de `Content`).
+
+### Problèmes fréquents
+- **« Jeu introuvable »** : `VI Launcher.exe` doit être dans le dossier qui contient `Content`, et `Content\game_scarlett_master.exe` doit exister.
+- **Alerte SmartScreen** : **Informations complémentaires → Exécuter quand même**.
+- **« Impossible de déplacer ... dans Content »** pendant l'installation : ferme le jeu et tout programme qui utilise ses fichiers, puis relance (rien n'a été changé : l'installateur remet tout en place).
+- **Le jeu ne démarre pas** : regarde `Content\logs\play.log`.
+
+### Crédits et licence
+- **IVGame** est le [lanceur LarpCity](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) avec `vendor/ivgame.patch` (fenêtre « VI », menus F9/F10 coupés). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.
+- Ce dépôt est distribué sous licence GNU GPL v3 (`vendor/LICENSE-GPL-3.0.txt`).

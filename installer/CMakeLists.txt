@@ -1,0 +1,48 @@
+# VI-Setup.exe and VI-Uninstall.exe (installer/setup.cpp).
+# Configure with -DVI_PAYLOAD=<folder laid out as installed> (VI Launcher.exe, VI-MP.exe,
+# README.txt at its root, Content\bin\... below). Build vi_uninstall first, then vi_setup:
+# the uninstaller is built into the setup (RCDATA 99), the payload as RCDATA 1000+.
+cmake_minimum_required(VERSION 3.21)
+project(VISetup LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+if(NOT VI_PAYLOAD OR NOT EXISTS "${VI_PAYLOAD}/VI Launcher.exe")
+    message(FATAL_ERROR "VI_PAYLOAD must be the release folder (with VI Launcher.exe at its root).")
+endif()
+
+set(OUT ${CMAKE_CURRENT_BINARY_DIR}/out)
+set(GEN ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
+# Uninstaller: no payload.
+file(CONFIGURE OUTPUT ${GEN}/uninstall.rc CONTENT "")
+add_executable(vi_uninstall WIN32 setup.cpp ${GEN}/uninstall.rc)
+target_compile_definitions(vi_uninstall PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN VI_UNINSTALL)
+
+# Setup: manifest + every payload file + the uninstaller.
+file(GLOB_RECURSE VI_FILES LIST_DIRECTORIES false RELATIVE "${VI_PAYLOAD}" "${VI_PAYLOAD}/*")
+list(SORT VI_FILES)
+set(manifest "")
+set(rc "100 RCDATA \"${GEN}/manifest.txt\"\n99 RCDATA \"${OUT}/VI-Uninstall.exe\"\n")
+set(id 1000)
+foreach(f ${VI_FILES})
+    string(REPLACE "/" "\\" win "${f}")
+    string(APPEND manifest "${id}|${win}\n")
+    string(APPEND rc "${id} RCDATA \"${VI_PAYLOAD}/${f}\"\n")
+    math(EXPR id "${id} + 1")
+endforeach()
+file(CONFIGURE OUTPUT ${GEN}/manifest.txt CONTENT "${manifest}")
+file(CONFIGURE OUTPUT ${GEN}/setup.rc CONTENT "${rc}")
+add_executable(vi_setup WIN32 setup.cpp ${GEN}/setup.rc)
+target_compile_definitions(vi_setup PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+add_dependencies(vi_setup vi_uninstall)
+
+foreach(t vi_setup vi_uninstall)
+    target_link_libraries(${t} PRIVATE user32 gdi32 msimg32 ole32 shell32 advapi32)
+    target_compile_options(${t} PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
+    set_target_properties(${t} PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE ${OUT})
+endforeach()
+set_target_properties(vi_setup PROPERTIES OUTPUT_NAME "VI-Setup")
+set_target_properties(vi_uninstall PROPERTIES OUTPUT_NAME "VI-Uninstall")
