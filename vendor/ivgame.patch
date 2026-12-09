@@ -1,0 +1,54 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index b2e423f..410b0ea 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -15198,9 +15198,10 @@ impl Meter {
+             buffer.truncate(n.max(0) as usize);
+             self.caption = Some(buffer);
+         }
+-        let Some(caption) = &self.caption else { return };
+-        let text = format!(" | LarpCity {} {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame", build_name());
+-        let mut text: Vec<u16> = caption.iter().copied().chain(text.encode_utf16()).collect();
++        // IVGame (modified from LarpCity, GPL-3.0): the window is titled "VI" alone,
++        // without the game's caption, the build, the frame rate or the draws.
++        let _ = (fps, ms, draws, &self.caption);
++        let mut text: Vec<u16> = "VI".encode_utf16().collect();
+         text.push(0);
+         // Setting the text waits for the window's thread (a title thread,
+         // which may not pump for a while), so a thread of ours does it and
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index fbecd2c..27eaac2 100644
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -60,11 +60,17 @@ pub fn size() -> Size {
+     Size::of(toggles())
+ }
+ 
++/// IVGame: the F9 performance panel is turned off.
++const IVGAME_NO_PANEL: bool = true;
++
+ /// Whether F9 is held, as last seen.
+ static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
+ /// F9 seen held or not (by the title's input or by [`poll_key`]): a press shows the next size.
+ pub fn key(held: bool) {
++    if IVGAME_NO_PANEL {
++        return;
++    }
+     if HELD.swap(held, Ordering::AcqRel) != held && held {
+         toggle();
+     }
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index 14b7db3..b223c86 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -490,7 +490,8 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
+             show(s);
+         }
+     }
+-    if pressed & TOGGLE != 0 {
++    // IVGame: F10 (or the pad's toggle) no longer opens the menu; it only closes one already open.
++    if pressed & TOGGLE != 0 && s.menu.open {
+         if s.menu.open {
+             close(s);
+         } else {

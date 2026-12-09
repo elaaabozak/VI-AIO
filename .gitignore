@@ -1,0 +1,35 @@
+# Build output
+build/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.lib
+*.log
+
+# The runner's full source and its build (the repository keeps ivgame.patch only)
+vendor/larp13/
+
+# Assets: pictures, music and icons stay local (game or third-party content)
+assets/*
+!assets/README.txt
+*.jpg
+*.jpeg
+*.png
+*.avif
+*.webp
+*.mp3
+*.wav
+*.ogg
+*.ico
+
+# Never game files, saves or local settings
+Content/
+data/
+saves/
+*.rpf
+*.xvd
+launcher.ini
+servers.json
+options.ini
+settings.ini

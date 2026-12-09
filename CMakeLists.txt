@@ -1,0 +1,64 @@
+# VI Launcher ("VI Launcher.exe") and VI-MP ("VI-MP.exe"), built into ..\VI next to Content\.
+# Both come from src/launcher/launcher.cpp; VI-MP.exe is built with VI_MP defined.
+cmake_minimum_required(VERSION 3.21)
+project(VILauncher LANGUAGES CXX)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "The launcher is a Windows program.")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Static C++ runtime: the exes need no msvcp140 / vcruntime140 DLLs next to them.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Resources, each one only if its file is in assets/ (they are not in the repository):
+# icon (1), splash music (RCDATA 2), loading image (3), menu background (4),
+# tile pictures continue|updates|vimp|settings .png/.jpg (10..13). Without them the
+# launcher shows plain colours and plays no music.
+set(VI_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
+file(GLOB VI_ASSET_FILES CONFIGURE_DEPENDS ${VI_ASSETS}/*)   # a picture added or removed: reconfigured
+set(VI_RC "")
+foreach(entry "1 ICON bozak.ico" "2 RCDATA SplashAudio.mp3" "3 RCDATA loading.png" "4 RCDATA Launcher.jpg")
+    string(REPLACE " " ";" parts "${entry}")
+    list(GET parts 0 id)
+    list(GET parts 1 kind)
+    list(GET parts 2 file)
+    if(EXISTS ${VI_ASSETS}/${file})
+        string(APPEND VI_RC "${id} ${kind} \"${VI_ASSETS}/${file}\"\n")
+    endif()
+endforeach()
+set(VI_TILE_ID 10)
+foreach(tile continue updates vimp settings)
+    set(found "")
+    foreach(name ${tile} tile_${tile})
+        foreach(ext png jpg jpeg)
+            if(NOT found AND EXISTS ${VI_ASSETS}/${name}.${ext})
+                set(found ${VI_ASSETS}/${name}.${ext})
+            endif()
+        endforeach()
+    endforeach()
+    if(found)
+        string(APPEND VI_RC "${VI_TILE_ID} RCDATA \"${found}\"\n")
+    endif()
+    math(EXPR VI_TILE_ID "${VI_TILE_ID} + 1")
+endforeach()
+set(VI_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
+file(CONFIGURE OUTPUT ${VI_GENERATED}/vi.rc CONTENT "${VI_RC}")
+
+function(vi_exe target output)
+    add_executable(${target} WIN32 src/launcher/launcher.cpp ${VI_GENERATED}/vi.rc)
+    target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN ${ARGN})
+    target_link_libraries(${target} PRIVATE windowscodecs ole32 user32 gdi32 msimg32 winmm advapi32 ws2_32 xinput shell32)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
+    endif()
+    set_target_properties(${target} PROPERTIES
+        OUTPUT_NAME "${output}"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_SOURCE_DIR}/../VI
+    )
+endfunction()
+
+vi_exe(vi_launcher "VI Launcher")
+vi_exe(vi_mp "VI-MP" VI_MP)
+set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT vi_launcher)
