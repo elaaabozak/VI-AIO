@@ -55,7 +55,16 @@ Download **`VI-Launcher-v1.0-FULL.zip`**, put your game files in a `Content` fol
 ### Build from source
 - Launcher: Visual Studio 2022 ("Desktop development with C++"), double-click `BUILD.bat`. Your own pictures can go in `assets/` (not in this repository, see `assets/README.txt`). Public build without any picture (only our own music): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`.
 - Setup: `cmake -S installer -B build-setup -DVI_PAYLOAD=<release folder>`, then build `vi_uninstall`, then `vi_setup`.
-- IVGame: `git clone --branch v1.3.0 https://github.com/larpcity/larp.git`, `git apply vendor/ivgame.patch`, `cargo build --release -p larp`, copy `target\release\larp.exe` to `Content\bin\IVGame.exe`.
+- IVGame (the exact source of the `IVGame.exe` we distribute): upstream [larpcity/larp](https://github.com/larpcity/larp) tag `v1.3.0`, commit `f2d29fea48a920b608c2e750d25ebfe06e0288c2`, plus `vendor/ivgame.patch` (3 files: window title, F9, F10). Rust toolchain from the repository's `rust-toolchain.toml` (1.98.1, MSVC):
+  ```
+  git clone --branch v1.3.0 https://github.com/larpcity/larp.git
+  cd larp
+  git checkout f2d29fea48a920b608c2e750d25ebfe06e0288c2
+  git apply ../vendor/ivgame.patch
+  set LARP_BUILD=v1.3.0-vi
+  cargo build --release -p larp
+  ```
+  then copy `target\release\larp.exe` to `Content\bin\IVGame.exe`.
 
 ### Community
 News, help and feedback on our Discord: https://discord.gg/nRYZYmhGqx
