@@ -426,7 +426,36 @@ pub fn load_all(host: crate::host_name::Guard) {
     load_mfg();
     load_winmm(host.shown_as());
     load_mods();
+    load_multiplayer();
     drop(host);
+}
+
+/// VI-MP: `VI-MP Game.exe` (or `VI_MODE=mp`) loads ScriptHookVI from `mp\ScriptHookVI.dll`
+/// beside it, which then loads VI-MP's mod from `mp\mods\`. Solo (`VI-SP.exe`) never does.
+fn load_multiplayer() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let named_mp = exe
+        .file_stem()
+        .is_some_and(|s| s.to_string_lossy().to_ascii_lowercase().starts_with("vi-mp"));
+    let mode_mp = std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"));
+    if !(named_mp || mode_mp) {
+        return;
+    }
+    let Some(dll) = exe.parent().map(|d| d.join("mp").join("ScriptHookVI.dll")) else { return };
+    if !dll.is_file() {
+        tracing::info!(path = %dll.display(), "VI-MP: no ScriptHookVI, multiplayer layer off");
+        return;
+    }
+    match load_library(&dll) {
+        Ok(()) => {
+            tracing::info!(path = %dll.display(), "VI-MP: ScriptHookVI loaded");
+            eprintln!("VI-MP: ScriptHookVI loaded ({}).", dll.display());
+        }
+        Err(code) => {
+            tracing::warn!(path = %dll.display(), code, "VI-MP: ScriptHookVI failed to load");
+            eprintln!("VI-MP: ScriptHookVI failed to load ({}, error {code}).", dll.display());
+        }
+    }
 }
 
 /// Loads (or finds) `winmm.dll` and says which one it is: the proxy beside

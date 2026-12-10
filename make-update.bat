@@ -41,6 +41,9 @@ for %%k in (public private) do (
     copy /y "vi-sp\target\release\VI-SP.exe" "release\payload-%%k\Content\bin\" >nul
     rem VI-MP's game program: the same VI-SP.exe under its own name (VI-MP title and icon, shared caches).
     copy /y "vi-sp\target\release\VI-SP.exe" "release\payload-%%k\Content\bin\VI-MP Game.exe" >nul
+    rem VI-MP in game: ScriptHookVI (MIT, nanoeray) and VI-MP's mod, loaded only by VI-MP Game.exe.
+    robocopy "build\out\mp" "release\payload-%%k\Content\bin\mp" /E /XF *.log *.ini *.tsv /NFL /NDL /NJH /NJS >nul
+    copy /y "vi-mp\shvi\LICENSE" "release\payload-%%k\Content\bin\mp\ScriptHookVI-LICENSE.txt" >nul
     copy /y "vi-sp\LICENSE" "release\payload-%%k\Content\bin\VI-SP-LICENSE.txt" >nul
     copy /y "installer\extra\README.txt" "release\payload-%%k\Content\bin\" >nul
     copy /y "installer\extra\THIRD-PARTY.txt" "release\payload-%%k\Content\bin\" >nul

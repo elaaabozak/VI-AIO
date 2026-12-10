@@ -90,3 +90,21 @@ set_target_properties(vi_mp_server PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/Server
 )
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT vi_launcher)
+
+# VI-MP in game: ScriptHookVI (vi-mp/shvi, MIT, nanoeray) and VI-MP's mod on it (vi-mp/plugin).
+# Only VI-MP Game.exe loads them, from Content\bin\mp\ (never solo VI-SP.exe).
+add_library(vi_shvi SHARED vi-mp/shvi/src/core.cpp src/common/version.rc)
+target_compile_definitions(vi_shvi PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(vi_shvi PRIVATE user32)
+add_library(vi_mp_mod SHARED vi-mp/plugin/vimp_sync.cpp src/common/version.rc)
+target_include_directories(vi_mp_mod PRIVATE vi-mp/shvi/sdk)
+target_link_libraries(vi_mp_mod PRIVATE vi_shvi)
+if(MSVC)
+    target_compile_options(vi_shvi PRIVATE /utf-8 /EHa /std:c++17 $<$<CONFIG:Release>:/O2>)
+    target_compile_options(vi_mp_mod PRIVATE /utf-8 /EHa $<$<CONFIG:Release>:/O2>)
+endif()
+set_target_properties(vi_shvi PROPERTIES OUTPUT_NAME "ScriptHookVI"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/mp
+    ARCHIVE_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/lib)
+set_target_properties(vi_mp_mod PROPERTIES OUTPUT_NAME "VI-MP" SUFFIX ".asi"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/mp/mods/VI-MP)
