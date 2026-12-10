@@ -1,6 +1,7 @@
 # VI-SP
 
-![VI-SP](docs/screenshot-1.0.3.png)
+<img width="1211" height="723" alt="Screenshot 2026-12-10 122858" src="https://github.com/user-attachments/assets/269bfc15-23f8-4075-aae2-6cd2899bd7b1" />
+
 
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
