@@ -24,8 +24,8 @@ git -C vi-mp diff --cached --quiet || git -C vi-mp commit -F "%MSGFILE%" >> "%LO
 git -C vi-mp push origin mp-sync >> "%LOG%" 2>&1 || goto failed
 
 git add -u >> "%LOG%" 2>&1 || goto failed
-if exist AIO-NAMES.bat git add AIO-NAMES.bat >> "%LOG%" 2>&1
-if exist PUSH-CODE.bat git add PUSH-CODE.bat >> "%LOG%" 2>&1
+rem Our scripts next to this one (new ones too).
+git add -- *.bat >> "%LOG%" 2>&1
 git add vi-mp >> "%LOG%" 2>&1
 git diff --cached --quiet || git commit -F "%MSGFILE%" >> "%LOG%" 2>&1
 git push origin mp-sync >> "%LOG%" 2>&1 || goto failed
