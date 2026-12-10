@@ -786,7 +786,9 @@ namespace
         MigrateList();
         g_locked = false;
         g_error.clear();
-        const std::vector<Item> items = Manifest();
+        // The uninstaller too: an older one only knows the old root list (vi-installed.txt).
+        std::vector<Item> items = Manifest();
+        items.push_back({ 99, L"VI-Uninstall.exe" });
         g_total = static_cast<int>(items.size()) * 2;
         g_done = 0;
         std::error_code ec;
