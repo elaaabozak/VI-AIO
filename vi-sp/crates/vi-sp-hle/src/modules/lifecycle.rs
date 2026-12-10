@@ -353,6 +353,12 @@ extern "system" fn window_proc(
     if super::gameinput::mouse::handle_window_message(hwnd, message, wparam, lparam) {
         return 0;
     }
+    // VI-SP: while its first screens are confirmed for the player, the title stays active
+    // when the player uses another window.
+    if super::vi_loading::hide_deactivation(hwnd, message, wparam) {
+        // SAFETY: the default handling of the message.
+        return unsafe { wm::DefWindowProcW(hwnd, message, wparam, lparam) };
+    }
     let title = {
         let mut procs = TITLE_PROCS.lock().unwrap_or_else(|e| e.into_inner());
         if message == wm::WM_NCDESTROY {

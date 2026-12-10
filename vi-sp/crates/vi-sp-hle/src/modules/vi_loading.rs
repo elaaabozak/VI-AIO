@@ -393,11 +393,65 @@ fn user_input_since_done() -> bool {
     }
     let now = info.dwTime as u64;
     let at = AT_DONE.load(Ordering::Relaxed);
-    if at == u64::MAX {
+    if at == u64::MAX || !foreground() {
+        // Input in another program (the window behind) is not the player's to the game.
         AT_DONE.store(now, Ordering::Relaxed);
         return false;
     }
     now != at
+}
+
+/// Whether the foreground window is one of this process's.
+fn foreground() -> bool {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    let mut process = 0;
+    // SAFETY: plain queries; a null window gives process 0.
+    unsafe {
+        wm::GetWindowThreadProcessId(wm::GetForegroundWindow(), &mut process);
+        process == GetCurrentProcessId()
+    }
+}
+
+/// The title window whose deactivation was kept from the title (0: none).
+static HIDDEN_DEACTIVATION: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether the loading screen or its confirm presses still run.
+fn auto_confirm_running() -> bool {
+    LOADING.load(Ordering::Relaxed) || now_ms() < CONFIRM_UNTIL.load(Ordering::Relaxed)
+}
+
+/// Whether the title's window `message` is a deactivation to keep from the title: while the
+/// loading screen runs, the title stays active when the player uses another window, so its
+/// first screens are still confirmed in the background (the title ignores the pad when
+/// inactive). The deactivation is given to the title once the presses are over ([`deliver_deactivation`]).
+pub fn hide_deactivation(hwnd: HWND, message: u32, wparam: usize) -> bool {
+    if !is_title_window(hwnd) || !auto_confirm_running() {
+        return false;
+    }
+    let deactivates = match message {
+        wm::WM_ACTIVATEAPP => wparam == 0,
+        wm::WM_ACTIVATE => (wparam & 0xFFFF) as u32 == wm::WA_INACTIVE,
+        wm::WM_KILLFOCUS => true,
+        _ => false,
+    };
+    if deactivates {
+        HIDDEN_DEACTIVATION.store(hwnd as usize, Ordering::Relaxed);
+    }
+    deactivates
+}
+
+/// After the presses: the title learns it is inactive if the player is still elsewhere.
+fn deliver_deactivation() {
+    let hwnd = HIDDEN_DEACTIVATION.swap(0, Ordering::Relaxed);
+    if hwnd == 0 || foreground() {
+        return;
+    }
+    tracing::info!("VI-SP loading screen: the window is in the background, the title is told now");
+    // SAFETY: messages posted to the title's window; a destroyed one just fails.
+    unsafe {
+        wm::PostMessageW(hwnd as HWND, wm::WM_ACTIVATE, wm::WA_INACTIVE as usize, 0);
+        wm::PostMessageW(hwnd as HWND, wm::WM_ACTIVATEAPP, 0, 0);
+    }
 }
 
 /// One step of the loading screen (every [`EVERY`]): the bar, the presses, the end.
@@ -548,6 +602,11 @@ pub fn attach(parent: HWND) {
             }
             std::thread::sleep(EVERY);
         }
+        // The presses may run on after the cover: until then the title stays active.
+        while auto_confirm_running() {
+            std::thread::sleep(EVERY);
+        }
+        deliver_deactivation();
     });
     if let Err(e) = spawned {
         tracing::warn!("VI-SP loading screen: no thread ({e})");
