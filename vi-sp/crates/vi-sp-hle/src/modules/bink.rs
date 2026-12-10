@@ -54,6 +54,8 @@ enum Mode {
 static INTRO_MOVIE: AtomicUsize = AtomicUsize::new(0);
 /// VI-SP: whether the intro was seen and is over.
 static INTRO_OVER: AtomicBool = AtomicBool::new(false);
+/// VI-MP: the watched intro is skipped (put on its last frame at once, counted as over).
+static SKIP_WATCHED_INTRO: AtomicBool = AtomicBool::new(false);
 
 /// VI-SP: whether the title's intro movie is open and not at its end.
 pub fn intro_playing() -> bool {
@@ -149,12 +151,13 @@ pub fn wrap(dll: &str, name: &str, address: usize) -> usize {
     static FROM_ENV: OnceLock<Mode> = OnceLock::new();
     let mode = *FROM_ENV.get_or_init(|| {
         let mut mode = parse_mode(std::env::var_os("LARP_SKIP_BINK").as_deref());
-        if mode == Mode::Off && std::env::var("LARP_SKIP_INTRO").is_ok_and(|v| v.trim() == "1") {
-            mode = Mode::Intro;
-        }
         if mode == Mode::Off {
-            // VI-SP: the intro plays, watched for the loading screen.
+            // VI-SP: the intro is watched for the loading screen; VI-MP (`VI_SKIP_INTRO=1`)
+            // skips it there, and the loading screen goes on as if it had just ended.
             mode = Mode::Watch;
+            if std::env::var("LARP_SKIP_INTRO").is_ok_and(|v| v.trim() == "1") {
+                SKIP_WATCHED_INTRO.store(true, Ordering::Relaxed);
+            }
         }
         if mode != Mode::Off {
             tracing::info!(?mode, "Bink movies are skipped");
@@ -214,6 +217,11 @@ fn skipped(movie: *mut Movie) -> bool {
         let mode = MODE.load(Ordering::Relaxed);
         if mode == Mode::Watch as u8 {
             if !looping && m.frames > 0 && !FIRST_SEEN.swap(true, Ordering::Relaxed) {
+                if SKIP_WATCHED_INTRO.load(Ordering::Relaxed) {
+                    INTRO_OVER.store(true, Ordering::Relaxed);
+                    tracing::info!(width = m.width, height = m.height, frames = m.frames, "VI-MP: the intro movie is skipped");
+                    return true;
+                }
                 INTRO_MOVIE.store(movie as usize, Ordering::Relaxed);
                 tracing::info!(width = m.width, height = m.height, frames = m.frames, "VI-SP: the intro movie");
             } else {

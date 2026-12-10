@@ -124,7 +124,7 @@ impl Title {
     /// The layer's settings file for the title (`crate::settings`): beside
     /// the saves.
     pub fn settings_file(&self) -> PathBuf {
-        self.storage.with_file_name("settings.ini")
+        crate::settings::settings_file_in(self.storage.parent().unwrap_or(std::path::Path::new(".")))
     }
 }
 

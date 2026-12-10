@@ -9,12 +9,6 @@ No game files are included or linked here: you need your own, legally obtained c
 
 [English](#english) · [Français](#français) · [Русский](#русский)
 
-<img width="1204" height="713" alt="Screenshot 2026-12-10 205259" src="https://github.com/user-attachments/assets/8bccb889-a32b-44c4-bed9-6627dc8f8a98" />
-<img width="2559" height="1439" alt="Screenshot 2026-12-10 193511" src="https://github.com/user-attachments/assets/86ff1660-be88-481a-84e1-1d7843fa80b2" />
-<img width="1214" height="714" alt="Screenshot 2026-12-10 212719" src="https://github.com/user-attachments/assets/fb16559b-ce89-4f15-8136-dcdd02bffc55" />
-<img width="1205" height="710" alt="Screenshot 2026-12-10 212704" src="https://github.com/user-attachments/assets/2e5dbfce-653f-4b9f-935f-a560845dd386" />
-
-
 ---
 
 ## English
@@ -24,11 +18,11 @@ No game files are included or linked here: you need your own, legally obtained c
 - **VI Launcher**: the menu (Continue / New game, Settings, updates, VI-MP), in English, French and Russian.
 - **VI-SP** (solo): the game runner, a modified [LarpCity](https://github.com/larpcity/larp) (`vi-sp/`). It shows its own loading screen while shaders compile (pipelines done / total, time left, music), plays the intro, then passes the PLAYER / profile screens for you.
 - **VI-MP** (multiplayer, *in testing*, source in [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP), `vi-mp/`):
-  - FiveM-style menu: Profile, Servers, Friends, Lobby, Settings.
+  - Menu: Profile, Servers, Friends, Lobby, Settings.
   - Discord sign-in when VI-MP starts (no bot, no secret: each server asks Discord itself who is playing). VI-MP starts only from VI Launcher.
   - Public server list (servers announce themselves to the master list) and recent servers, with live players, ping and mode.
   - Friends: add players from a lobby, see where they play, join them.
-  - Dedicated server `Server\Launch Server.exe`: anyone can host, FiveM-style Lua resources, bans by Discord account + IP + PC.
+  - Dedicated server `Server\Launch Server.exe`: anyone can host, Lua resources, bans by Discord account + IP + PC.
   - In game (being tested): player positions are synced, other players appear and walk.
 
 ### Versions
@@ -50,7 +44,7 @@ No game files are included or linked here: you need your own, legally obtained c
 <your game folder>\
   VI Launcher.exe   VI-MP.exe   README.txt   VI-Uninstall.exe
   Content\          <- your game files
-  Content\bin\      <- VI-SP.exe, VI-MP Game.exe, mp\ (VI-MP in game), DLLs, D3D12, dlss, fsr, Streamline, shader-replace
+  Content\bin\      <- VI-SP.exe, VI-MP.exe (VI-MP's game), mp\ (VI-MP in game), DLLs, D3D12, dlss, fsr, Streamline, shader-replace
   Server\           <- Launch Server.exe (VI-MP), server.cfg.example, resources\
 ```
 
@@ -82,7 +76,7 @@ Run `Server\Launch Server.exe` and answer its questions (name, players, password
   set LARP_BUILD=vi-sp-<version>
   cargo build --release -p vi-sp
   ```
-  then copy `target\release\VI-SP.exe` to `Content\bin\` (and as `Content\bin\VI-MP Game.exe`).
+  then copy `target\release\VI-SP.exe` to `Content\bin\` (and as `Content\bin\VI-MP.exe`).
 
 ### Credits and license
 - **VI-SP** is a modified version of the [LarpCity runner](https://github.com/larpcity/larp) (GPL-3.0-or-later), forked from commit `df13626`; what changed is listed in [`vi-sp/NOTICE.md`](vi-sp/NOTICE.md). Credit and copyright of the runner belong to the LarpCity authors.
@@ -99,11 +93,11 @@ Run `Server\Launch Server.exe` and answer its questions (name, players, password
 - **VI Launcher** : le menu (Continuer / Nouvelle partie, Paramètres, mises à jour, VI-MP), en français, anglais et russe.
 - **VI-SP** (solo) : le lanceur du jeu, un [LarpCity](https://github.com/larpcity/larp) modifié (`vi-sp/`). Il affiche son propre écran de chargement pendant la compilation des shaders (pipelines faits / total, temps restant, musique), lance l'intro, puis passe les écrans PLAYER / profil à ta place.
 - **VI-MP** (multijoueur, *en test*, code dans [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP), `vi-mp/`) :
-  - menu façon FiveM : Profil, Serveurs, Amis, Salon, Paramètres ;
+  - menu : Profil, Serveurs, Amis, Salon, Paramètres ;
   - connexion Discord au lancement de VI-MP (pas de bot ni de secret : chaque serveur demande lui-même à Discord qui joue). VI-MP se lance seulement depuis VI Launcher ;
   - liste des serveurs publics (les serveurs se signalent eux-mêmes à la liste maître) et serveurs récents, avec joueurs, ping et mode en direct ;
   - amis : ajoute des joueurs depuis un salon, vois où ils jouent, rejoins-les ;
-  - serveur dédié `Server\Launch Server.exe` : tout le monde peut héberger, ressources Lua façon FiveM, bans par compte Discord + IP + PC ;
+  - serveur dédié `Server\Launch Server.exe` : tout le monde peut héberger, ressources Lua, bans par compte Discord + IP + PC ;
   - en jeu (en test) : les positions des joueurs sont synchronisées, les autres joueurs apparaissent et marchent.
 
 ### Versions
@@ -156,7 +150,7 @@ Voir [Build from source](#build-from-source) (Visual Studio 2022 + Rust 1.98.1).
 **VI-AIO** — пакет «всё в одном»: один установщик для одиночной игры **и** мультиплеера, весь исходный код в этом репозитории.
 - **VI Launcher**: меню (Продолжить / Новая игра, Настройки, обновления, VI-MP) на русском, английском и французском.
 - **VI-SP** (одиночная игра): раннер игры, модифицированный [LarpCity](https://github.com/larpcity/larp) (`vi-sp/`), со своим экраном загрузки во время компиляции шейдеров.
-- **VI-MP** (мультиплеер, *тестируется*): меню в стиле FiveM, вход через Discord, список публичных серверов, друзья, выделенный сервер `Server\Launch Server.exe` с ресурсами на Lua и банами по Discord + IP + ПК.
+- **VI-MP** (мультиплеер, *тестируется*): меню, вход через Discord, список публичных серверов, друзья, выделенный сервер `Server\Launch Server.exe` с ресурсами на Lua и банами по Discord + IP + ПК.
 
 ### Версии
 - **`-Release`** — стабильные версии, лаунчер предлагает их как обновления.

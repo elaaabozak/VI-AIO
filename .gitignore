@@ -57,3 +57,12 @@ vendor/larp-main/
 
 # Our own pictures (VI-MP's cards) are in the repository
 !src/launcher/art/*.jpg
+
+# Our own logos and icons (branding/make_logos.py)
+!branding/*.ico
+!branding/*.png
+
+# VI-MP's own settings, beside the solo ones
+VI-MP.ini
+settings-mp.ini
+friends.json

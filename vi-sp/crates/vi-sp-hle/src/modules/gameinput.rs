@@ -324,8 +324,11 @@ impl PadActivity {
         match mode {
             mouse::ControlsMode::Auto => !self.0.iter().any(|until| now < until.load(Ordering::Relaxed)),
             mouse::ControlsMode::Mnk => true,
-            // Preserve the legacy keyboard stand-in in pad mode.
-            mouse::ControlsMode::Pad => !ever_used,
+            // Controller mode: the keyboard plays no part (only the F1-F12 hotkeys, read apart, stay).
+            mouse::ControlsMode::Pad => {
+                let _ = ever_used;
+                false
+            }
         }
     }
 }

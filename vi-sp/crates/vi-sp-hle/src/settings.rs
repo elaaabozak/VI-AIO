@@ -415,9 +415,37 @@ fn ours_status(target: Target) -> String {
 
 pub use extra::{env_chooses, set_by_menu, shader_heap_is};
 
-/// The menu's own file beside the settings file (`menu::menu_file`).
+/// The settings file's name: `settings.ini` for the solo game, `settings-mp.ini` for VI-MP's
+/// (VI_MODE=mp), so each keeps its own choices. VI-MP's starts as a copy of the solo one.
+pub fn settings_file_name() -> &'static str {
+    if std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp")) {
+        "settings-mp.ini"
+    } else {
+        "settings.ini"
+    }
+}
+
+/// `dir`'s settings file for this mode; VI-MP's is made from the solo one the first time.
+pub fn settings_file_in(dir: &Path) -> PathBuf {
+    let path = dir.join(settings_file_name());
+    if settings_file_name() != "settings.ini" && !path.exists() {
+        let _ = std::fs::copy(dir.join("settings.ini"), &path);
+    }
+    path
+}
+
+/// The menu's own file, kept out of sight in the title's `temp` folder beside the settings file
+/// (`menu::menu_file`). One left beside the settings file by an older build is moved there.
 fn menu_path(settings: &Path) -> PathBuf {
-    settings.with_file_name("menu_style.ini")
+    let path = settings.with_file_name("temp").join("menu_style.ini");
+    let old = settings.with_file_name("menu_style.ini");
+    if old.exists() {
+        let _ = std::fs::create_dir_all(settings.with_file_name("temp"));
+        if path.exists() || std::fs::rename(&old, &path).is_err() {
+            let _ = std::fs::remove_file(&old);
+        }
+    }
+    path
 }
 
 /// A settings file's text, decoded as `controls.ini` is
@@ -529,7 +557,8 @@ mod layer_tests {
         std::fs::write(&settings, b"pipeline_cache_dir = D:\\cach\xE9\n").unwrap();
         let a_code_page_path = layer_value(&settings, "pipeline_cache_dir");
 
-        std::fs::write(dir.join("menu_style.ini"), utf16("console = series-s\n")).unwrap();
+        std::fs::create_dir_all(dir.join("temp")).unwrap();
+        std::fs::write(dir.join("temp").join("menu_style.ini"), utf16("console = series-s\n")).unwrap();
         let menu = menu_value(&settings, "console");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -569,6 +598,9 @@ pub fn console_from_command_line(given: bool) {
 
 /// Writes the file's text, through a new file put in its place.
 fn save(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let new = path.with_extension("ini.new");
     std::fs::write(&new, text)?;
     std::fs::rename(&new, path)

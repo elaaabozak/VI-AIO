@@ -36,7 +36,7 @@ pub fn run(
     let manifest =
         std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
     let title = vi_sp_hle::runtime::Title::from_manifest(&manifest);
-    let settings = cfg.data_dir.join(format!("{:08X}", title.id)).join("settings.ini");
+    let settings = vi_sp_hle::settings::settings_file_in(&cfg.data_dir.join(format!("{:08X}", title.id)));
     let keep = vi_sp_hle::settings::layer_value(&settings, "keep_graphics_pipelines");
     let keep_env = std::env::var_os("LARP_KEEP_GRAPHICS_PIPELINES");
     vi_sp_hle::modules::d3d12x::configure_graphics_pipeline_residency(keep_graphics_pipelines(
@@ -241,7 +241,18 @@ pub fn run(
     }
     drop(original);
     vi_sp_loader::report_crashes();
-    vi_sp_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+    // Crash reports go to Content\logs\crash-vi-sp.log (crash-vi-mp.log for VI-MP's game), beside
+    // the other logs; data\<title> keeps no crash file.
+    let mp = std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"));
+    let crash_file = match temp.parent().and_then(|t| t.parent()).and_then(|d| d.parent()) {
+        Some(content) => {
+            let logs = content.join("logs");
+            let _ = std::fs::create_dir_all(&logs);
+            logs.join(if mp { "crash-vi-mp.log" } else { "crash-vi-sp.log" })
+        }
+        None => temp.with_file_name("crashes.log"),
+    };
+    vi_sp_loader::log_crashes_to(crash_file);
     vi_sp_hle::modules::kernel::report_host_aborts();
     vi_sp_hle::runtime::use_console_timers();
     // Every thread's stack when the title stops for good (the stall observer).
@@ -944,7 +955,7 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
     let manifest = std::fs::read_to_string(title_dir.join("MicrosoftGame.config")).unwrap_or_default();
     let title = vi_sp_hle::runtime::Title::from_manifest(&manifest);
     let Ok(storage) = cfg.data_subdir(&format!("{:08X}/storage", title.id)) else { return (stream, card) };
-    let settings = storage.with_file_name("settings.ini");
+    let settings = vi_sp_hle::settings::settings_file_in(storage.parent().unwrap_or(Path::new(".")));
     let value = |key: &str| vi_sp_hle::settings::menu_value(&settings, key);
     let vars: [(&str, &'static str, fn(&str) -> Option<&'static str>); 18] = [
         ("controls", "LARP_CONTROLS", |v| match v {

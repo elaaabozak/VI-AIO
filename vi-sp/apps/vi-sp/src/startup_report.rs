@@ -64,8 +64,8 @@ fn find_log(cwd: &Path, bin: &Path) -> Option<PathBuf> {
     [root, Some(bin), Some(cwd)]
         .into_iter()
         .flatten()
-        .filter_map(|dir| {
-            let path = dir.join("logs/play.log");
+        .flat_map(|dir| ["logs/VI-SP.log", "logs/VI-MP.log", "logs/play.log"].map(|name| dir.join(name)))
+        .filter_map(|path| {
             let meta = fs::metadata(&path).ok()?;
             meta.is_file()
                 .then(|| (meta.modified().unwrap_or(UNIX_EPOCH), path))

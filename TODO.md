@@ -44,7 +44,7 @@
 
 | Item | State | Where |
 | --- | --- | --- |
-| Server resources (FiveM style) | Done 2026-12-10: Lua 5.4 per resource, fxmanifest.lua, FiveM's server API (events, commands, players, threads, json, convars), chat /commands, console (status, start/stop/restart, kick, say); example `basic` | `vi-mp/server/scripting.cpp`, `vi-mp/server/resources/README.md` |
+| Server resources (Lua) | Done 2026-12-10: Lua 5.4 per resource, fxmanifest.lua, a server API (events, commands, players, threads, json, convars), chat /commands, console (status, start/stop/restart, kick, say); example `basic` | `vi-mp/server/scripting.cpp`, `vi-mp/server/resources/README.md` |
 | Loading screen | Done 2026-12-10: "12 345 / 19 200 pipelines" under the bar | `vi_loading.rs` |
 | Dev build | `DEV-INSTALL.bat`: BUILD.bat + cargo + copy into D:\Games\BozakVI, log in dev-install.log | `DEV-INSTALL.bat` |
 | Dedicated server `Server\Launch Server.exe` | Done: TCP 30120, player list, chat, password, hidden/listed, `server.cfg` questions, `resources\` (listed only) | `vi-mp/server/server.cpp` |
