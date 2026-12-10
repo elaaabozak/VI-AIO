@@ -411,6 +411,7 @@ namespace
     bool g_seriesS = false;                 // Performance Mode (Series S); Quality Mode (Series X) otherwise
     int g_controls = 0;                     // 0 automatic, 1 controller only (no mouse), 2 keyboard and mouse
     int g_display = 0;                      // 0 full screen, 1 windowed, 2 borderless (VI-SP)
+    bool g_fps = false;                     // the FPS counter in the game's top right corner (Settings)
     bool g_logs = false;                    // Content\logs\play.log written (Settings > Advanced; off: no log, crashes still reported)
     std::wstring g_playerName = L"Username";
     std::wstring g_rate = L"60";            // options.ini frame_rate
@@ -443,6 +444,8 @@ namespace
                 lang = line.find("fr") != std::string::npos ? 1 : 0;
             else if (line.rfind("display=", 0) == 0)
                 g_display = line.find("windowed") != std::string::npos ? 1 : line.find("borderless") != std::string::npos ? 2 : 0;
+            else if (line.rfind("fps=", 0) == 0)
+                g_fps = line.find("on") != std::string::npos;
             else if (line.rfind("logs=", 0) == 0)
                 g_logs = line.find("on") != std::string::npos;
             else if (line.rfind("controls=", 0) == 0)
@@ -461,6 +464,7 @@ namespace
         out << "lang=" << (g_lang == 1 ? "fr" : "en") << "\n";
         out << "controls=" << (g_controls == 1 ? "pad" : g_controls == 2 ? "mnk" : "auto") << "\n";
         out << "display=" << (g_display == 1 ? "windowed" : g_display == 2 ? "borderless" : "fullscreen") << "\n";
+        out << "fps=" << (g_fps ? "on" : "off") << "\n";
         out << "logs=" << (g_logs ? "on" : "off") << "\n";
     }
 
@@ -966,6 +970,12 @@ namespace
         // VI-SP: started from VI-MP (window title and icon).
         if (IsMp())
             vars.push_back(L"VI_MODE=mp");
+        // Show FPS (Settings): the runner's small performance line (rate, frame time, 1 % low), top right.
+        if (g_fps)
+        {
+            vars.push_back(P + L"PERF_OVERLAY=mini");
+            vars.push_back(P + L"PANEL_CORNER=top-right");
+        }
         // Logs off: only errors are even formatted (a little less work per frame).
         if (!g_logs)
             vars.push_back(P + L"LOG=error");
@@ -1613,7 +1623,7 @@ namespace
     }
 
     // --- Settings list (VI Launcher) ---------------------------------------------------
-    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Logs, Back };
+    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Fps, Logs, Back };
     struct Row
     {
         RowKind kind;
@@ -1636,6 +1646,7 @@ namespace
         g_rows.push_back({ RowKind::Name });
         g_rows.push_back({ RowKind::Controls });
         g_rows.push_back({ RowKind::Display });
+        g_rows.push_back({ RowKind::Fps });
         g_rows.push_back({ RowKind::Lang });
         std::wstring section = L"-";
         for (std::size_t i = 0; i < g_options.size(); ++i)
@@ -1681,6 +1692,7 @@ namespace
         case RowKind::Controls: return T(L"Controls", L"Contrôles");
         case RowKind::Display: return T(L"Display", L"Affichage");
         case RowKind::Lang: return T(L"Language", L"Langue");
+        case RowKind::Fps: return T(L"Show FPS", L"Afficher les FPS");
         case RowKind::Logs: return T(L"Logs", L"Journaux (logs)");
         case RowKind::Back: return T(L"Back", L"Retour");
         case RowKind::Option:
@@ -1715,6 +1727,9 @@ namespace
             return T(L"How the game is shown: full screen (a borderless window over the whole screen), in a window, or borderless in its window size.",
                      L"Comment le jeu s'affiche : plein écran (une fenêtre sans bordure sur tout l'écran), en fenêtre, ou sans bordure à la taille de sa fenêtre.");
         case RowKind::Lang: return T(L"Language of the launcher.", L"Langue du launcher.");
+        case RowKind::Fps:
+            return T(L"Shows the frame rate in the top right corner of the game: FPS, frame time (ms) and 1 % low.",
+                     L"Affiche les images par seconde en haut à droite du jeu : FPS, temps par image (ms) et 1 % low.");
         case RowKind::Logs:
             return T(L"Enable only if asked, for troubleshooting. Off: no log file (a little faster); crashes are still reported.",
                      L"À activer seulement si on te le demande, pour le dépannage. Désactivé : aucun fichier log (un peu plus rapide) ; les plantages sont quand même enregistrés.");
@@ -1733,7 +1748,7 @@ namespace
         }
     }
 
-    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Display || r.kind == RowKind::Logs || r.kind == RowKind::Option; }
+    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Display || r.kind == RowKind::Fps || r.kind == RowKind::Logs || r.kind == RowKind::Option; }
 
     std::wstring RowValue(const Row& r)
     {
@@ -1744,6 +1759,7 @@ namespace
         case RowKind::Display: return g_display == 1 ? T(L"Windowed", L"Fenêtre") : g_display == 2 ? T(L"Borderless", L"Sans bordure") : T(L"Full screen", L"Plein écran");
         case RowKind::Controls: return g_controls == 1 ? T(L"Controller", L"Manette") : g_controls == 2 ? T(L"Keyboard and mouse", L"Clavier et souris") : T(L"Automatic", L"Automatique");
         case RowKind::Lang: return g_lang == 1 ? L"Français" : L"English";
+        case RowKind::Fps: return g_fps ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
         case RowKind::Logs: return g_logs ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
         case RowKind::Name: return g_playerName;
         case RowKind::Option: return ShowValue(g_options[r.option].value);
@@ -1773,6 +1789,10 @@ namespace
         }
         case RowKind::Display:
             g_display = (g_display + dir + 3) % 3;
+            WritePrefs();
+            break;
+        case RowKind::Fps:
+            g_fps = !g_fps;
             WritePrefs();
             break;
         case RowKind::Logs:
