@@ -46,7 +46,7 @@ set "LARP_KEYBOARD_DRIVING=0"
 set "LARP_DISPLAY_MODE=borderless"
 set "LARP_PRELOAD_THREADS=high"
 
-echo Starting Larp (Series S, PlayStation DualSense/DS4)...
+echo Starting ViSp (Series S, PlayStation DualSense/DS4)...
 echo Game:     %LARP_GAME_DIR%
 echo Mode:     PlayStation Gamepad (Cross/Circle/Square/Triangle + DualSense triggers)
 echo Data:     %LARP_DATA_DIR%
@@ -55,13 +55,13 @@ echo In-game:  F10 = Settings, F9 = Overlay, F7 = 1st-Person, Alt+Enter = Fullsc
 echo.
 
 pushd "%LARP_ROOT%"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$log = Join-Path (Join-Path $env:LARP_ROOT 'logs') ('larp-seriess-ps-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date)); Write-Host ('Log: ' + $log); & (Join-Path $env:LARP_ROOT 'bin\larp.exe') run $env:LARP_GAME_EXE --console series-s --execute 2>&1 | Tee-Object -LiteralPath $log; exit $LASTEXITCODE"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$log = Join-Path (Join-Path $env:LARP_ROOT 'logs') ('vi-sp-seriess-ps-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date)); Write-Host ('Log: ' + $log); & (Join-Path $env:LARP_ROOT 'bin\VI-SP.exe') run $env:LARP_GAME_EXE --console series-s --execute 2>&1 | Tee-Object -LiteralPath $log; exit $LASTEXITCODE"
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" (
     echo.
-    echo Larp ended with code %RC%. Bundling the logs for a bug report:
-    "%LARP_ROOT%\bin\larp.exe" zip-logs
+    echo ViSp ended with code %RC%. Bundling the logs for a bug report:
+    "%LARP_ROOT%\bin\VI-SP.exe" zip-logs
     echo Attach the zip named above to your report. Review it for personal information first.
     pause
 )

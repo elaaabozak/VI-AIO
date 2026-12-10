@@ -50,8 +50,8 @@ jobs:
             // GitHub returns at most 3,000 files, even with pagination.
             const filesComplete = files.length >= pr.changed_files;
             const reviewPaths = files.flatMap(f => f.previous_filename ? [f.filename, f.previous_filename] : [f.filename]);
-            const isShaderPath = name => name.startsWith('crates/larp-shader/') ||
-              name.startsWith('shaders/') || name === 'crates/larp-gpu/src/shader_cache.rs';
+            const isShaderPath = name => name.startsWith('crates/vi-sp-shader/') ||
+              name.startsWith('shaders/') || name === 'crates/vi-sp-gpu/src/shader_cache.rs';
             const touchesShader = reviewPaths.some(isShaderPath);
             const touchesBlobs = reviewPaths.some(n => n.includes('pipeline/blobs'));
             const touchesLinux = reviewPaths.some(n => n.startsWith('linux/'));
@@ -87,7 +87,7 @@ jobs:
             }
 
             const notes = [];
-            if (touchesShader) notes.push('- **Cache impact:** changes the shader translator, replacement shaders, or `crates/larp-gpu/src/shader_cache.rs`. Classify as **PARTIAL or FULL** for milestone batching.');
+            if (touchesShader) notes.push('- **Cache impact:** changes the shader translator, replacement shaders, or `crates/vi-sp-gpu/src/shader_cache.rs`. Classify as **PARTIAL or FULL** for milestone batching.');
             else if (filesComplete) notes.push('- **Cache impact:** `NONE` (no shader translator, replacement shader, or GPU shader cache files changed).');
             else notes.push('- **Cache impact:** the changed-file list is incomplete. Please classify the cache impact manually.');
             if (touchesBlobs) notes.push('- **Review gate:** modifies `pipeline/blobs*` — requires admin review to preserve PR #376 scoping.');
@@ -119,7 +119,7 @@ jobs:
               }
             }
 
-            const marker = '<!-- larp-pr-guardrails -->';
+            const marker = '<!-- vi-sp-pr-guardrails -->';
             const body = `${marker}\n### Automated PR Summary\n${notes.join('\n')}`;
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner,

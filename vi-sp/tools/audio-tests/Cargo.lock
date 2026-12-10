@@ -3,15 +3,15 @@
 version = 4
 
 [[package]]
-name = "larp-audio-tests"
+name = "vi-sp-audio-tests"
 version = "0.0.0"
 dependencies = [
- "larp-formats",
+ "vi-sp-formats",
  "tracing",
 ]
 
 [[package]]
-name = "larp-formats"
+name = "vi-sp-formats"
 version = "0.1.0"
 
 [[package]]

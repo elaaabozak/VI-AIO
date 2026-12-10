@@ -1,0 +1,58 @@
+[package]
+name = "vi-sp"
+description = "Command-line front end: inspect, census, convert, run."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+autobins = false
+
+[[bin]]
+# VI-SP: the program is VI-SP.exe.
+name = "VI-SP"
+path = "src/main.rs"
+
+[build-dependencies]
+embed-resource = "3"
+
+[dependencies]
+vi-sp-core.workspace = true
+vi-sp-pe.workspace = true
+vi-sp-loader.workspace = true
+vi-sp-hle.workspace = true
+vi-sp-shader = { workspace = true, features = ["host"] }
+vi-sp-game.workspace = true
+# Only for the diagnostics build's counting allocator (`main.rs` `HEAP`).
+vi-sp-gpu.workspace = true
+mimalloc.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+iced-x86.workspace = true
+memchr.workspace = true
+clap.workspace = true
+walkdir.workspace = true
+vi-sp-tracy.workspace = true
+tracing.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemInformation"] }
+
+[features]
+# Debug-level logs and the debugging switches (frame capture, stack dumps,
+# the host debug layer, scripted keys). Off in a plain release build.
+diagnostics = [
+    "vi-sp-core/diagnostics",
+    "vi-sp-gpu/diagnostics",
+    "vi-sp-hle/diagnostics",
+    "vi-sp-loader/diagnostics",
+    "vi-sp-shader/diagnostics",
+]
+# A Tracy profiler client (`vi-sp-tracy`): zones, frame marks, plots and
+# thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
+# release and diag builds.
+tracy = ["vi-sp-tracy/tracy"]
+# NVIDIA's Aftermath on Windows (`vi-sp-gpu` `aftermath.rs`, `LARP_AFTERMATH`): built only
+# when asked for (`--features aftermath`).
+aftermath = ["vi-sp-hle/aftermath"]
+
+[lints]
+workspace = true
