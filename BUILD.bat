@@ -5,7 +5,7 @@ rem  VI Launcher - one double-click build
 rem  Requires  : Visual Studio 2022 (Community is enough) with the
 rem              "Desktop development with C++" workload (CMake and Windows SDK included).
 rem
-rem  Result    : BozakXBX\VI Launcher.exe (next to the Content folder).
+rem  Result    : build\out\VI Launcher.exe, VI-MP.exe, Server\ (copy them next to Content).
 rem  Build files go to Developper\build (nothing to change there).
 rem  This file lives in Developper\ with src\ and CMakeLists.txt.
 rem  Option    : BUILD.bat /nopause  (no pause at the end, for scripts)
@@ -49,8 +49,8 @@ if errorlevel 1 goto failed
 
 echo.
 echo  Done! The launcher is ready here:
-echo    %~dp0..\VI\VI Launcher.exe
-echo  Double-click it to play.
+echo    %~dp0build\out\VI Launcher.exe
+echo  Copy VI Launcher.exe, VI-MP.exe and Server\ next to your game's Content folder.
 echo.
 if not defined NOPAUSE pause
 exit /b 0

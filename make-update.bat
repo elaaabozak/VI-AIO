@@ -8,8 +8,9 @@ rem    Setup\Private\VI-Setup-<v>-private.exe    (your pictures; Discord only, n
 rem    Update\Public\VI-Update-<v>-public.exe    public update installer
 rem    Update\Private\VI-Update-<v>-private.exe  private update installer (Discord only)
 rem  Needs: Visual Studio 2022, the runner files (DLLs, D3D12, dlss, fsr, Streamline,
-rem  shader-replace) in ..\VI\Content\bin, else the copy kept in release\runner
-rem  (made once from the last private payload); VI-SP.exe from vi-sp\target\release.
+rem  shader-replace) kept in release\runner (made once from the last private payload or
+rem  from VI_GAME_DIR\Content\bin); VI-SP.exe from vi-sp\target\release.
+rem  Nothing is written outside Developper.
 rem ==========================================================================
 cd /d "%~dp0"
 for /f "tokens=3" %%v in ('findstr /c:"#define VI_VERSION_STR" src\common\version.h') do set "V=%%~v"
@@ -18,18 +19,18 @@ echo  ===== VI Launcher %V%: release build =====
 set "CMAKE=cmake"
 where cmake >nul 2>nul || for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "CMAKE=%%i\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 
-rem 1. Launchers: private (your assets, into ..\VI) and public (no pictures).
+rem 1. Launchers: private (your assets, into build\out) and public (no pictures, build-public\out).
 call "%~dp0BUILD.bat" /nopause || goto failed
 "%CMAKE%" -S . -B build-public -DVI_PUBLIC=ON >nul || goto failed
 "%CMAKE%" --build build-public --config Release || goto failed
 
-rem 2. Payload folders, laid out as installed. The runner's files: the installed game's,
-rem else release\runner (kept from the last private payload, before it is rebuilt).
-set "RUNNER=..\VI\Content\bin"
-if not exist "..\VI\Content\bin\D3D12\" (
-    if not exist "release\runner\D3D12\" robocopy "release\payload-private\Content\bin" "release\runner" /E /NFL /NDL /NJH /NJS >nul
-    set "RUNNER=release\runner"
-)
+rem 2. Payload folders, laid out as installed. The runner's files come from release\runner,
+rem made once from the last private payload, else from the game's install
+rem (VI_GAME_DIR, default D:\Games\BozakVI; only read, never written).
+if not defined VI_GAME_DIR set "VI_GAME_DIR=D:\Games\BozakVI"
+set "RUNNER=release\runner"
+if not exist "release\runner\D3D12\" if exist "release\payload-private\Content\bin\D3D12\" robocopy "release\payload-private\Content\bin" "release\runner" /E /NFL /NDL /NJH /NJS >nul
+if not exist "release\runner\D3D12\" if exist "%VI_GAME_DIR%\Content\bin\D3D12\" robocopy "%VI_GAME_DIR%\Content\bin" "release\runner" /E /XF *.log *.dmp /NFL /NDL /NJH /NJS >nul
 if not exist "%RUNNER%\D3D12\" goto failed
 echo  Runner files from %RUNNER%
 for %%k in (public private) do (
@@ -46,13 +47,13 @@ rem The loading screen's picture (VI-SP draws a gradient without it): private bu
 copy /y "%RUNNER%\loading.bmp" "release\payload-private\Content\bin\" >nul
 copy /y "build-public\out\VI Launcher.exe" "release\payload-public\" >nul
 copy /y "build-public\out\VI-MP.exe" "release\payload-public\" >nul
-copy /y "..\VI\VI Launcher.exe" "release\payload-private\" >nul
-copy /y "..\VI\VI-MP.exe" "release\payload-private\" >nul
+copy /y "build\out\VI Launcher.exe" "release\payload-private\" >nul
+copy /y "build\out\VI-MP.exe" "release\payload-private\" >nul
 rem The VI-MP dedicated server: Server\Launch Server.exe and an example settings file
 rem (its server.cfg, resources and discord.secret are made on the player's PC, never shipped).
 for %%k in (public private) do mkdir "release\payload-%%k\Server"
 copy /y "build-public\out\Server\Launch Server.exe" "release\payload-public\Server\" >nul
-copy /y "..\VI\Server\Launch Server.exe" "release\payload-private\Server\" >nul
+copy /y "build\out\Server\Launch Server.exe" "release\payload-private\Server\" >nul
 for %%k in (public private) do copy /y "src\server\server.cfg.example" "release\payload-%%k\Server\" >nul
 
 rem 3. Setup, uninstaller and update installer for each variant.

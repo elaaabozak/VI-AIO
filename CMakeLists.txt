@@ -1,4 +1,4 @@
-# VI Launcher ("VI Launcher.exe") and VI-MP ("VI-MP.exe"), built into ..\VI next to Content\.
+# VI Launcher ("VI Launcher.exe") and VI-MP ("VI-MP.exe"), built into <build>\out (copy them next to Content\).
 # Both come from src/launcher/launcher.cpp; VI-MP.exe is built with VI_MP defined.
 cmake_minimum_required(VERSION 3.21)
 project(VILauncher LANGUAGES CXX)
@@ -65,7 +65,7 @@ function(vi_exe target output)
     endif()
     set_target_properties(${target} PROPERTIES
         OUTPUT_NAME "${output}"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE $<IF:$<BOOL:${VI_PUBLIC}>,${CMAKE_CURRENT_BINARY_DIR}/out,${CMAKE_CURRENT_SOURCE_DIR}/../VI>
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out
     )
 endfunction()
 
@@ -87,6 +87,6 @@ if(MSVC)
 endif()
 set_target_properties(vi_mp_server PROPERTIES
     OUTPUT_NAME "Launch Server"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE $<IF:$<BOOL:${VI_PUBLIC}>,${CMAKE_CURRENT_BINARY_DIR}/out/Server,${CMAKE_CURRENT_SOURCE_DIR}/../VI/Server>
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/Server
 )
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT vi_launcher)
