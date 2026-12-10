@@ -2893,6 +2893,7 @@ namespace
     // A line from the server.
     void OnNetLine(HWND hwnd, const std::wstring& line)
     {
+        static std::wstring noAuth;   // NOAUTH comes before WELCOME: shown in the lobby's chat then
         const std::vector<std::wstring> f = Fields(line);
         const std::wstring& cmd = f[0];
         if ((cmd == L"LOGINCODE" || cmd == L"LOGINFAILED") && IsIconic(hwnd))
@@ -2926,6 +2927,9 @@ namespace
                                      : T(L"Discord sign-in cancelled.", L"Connexion Discord annulée.");
             NetLeave();
         }
+        else if (cmd == L"NOAUTH")
+            noAuth = T(L"* Discord sign-in not available yet (official service coming soon): local / LAN game without Discord.",
+                               L"* Connexion Discord pas encore disponible (service officiel bientôt) : partie locale / LAN sans Discord.");
         else if (cmd == L"AUTHOK" && f.size() >= 2)
             g_discordName = f[1];
         else if (cmd == L"AUTHFAIL" || cmd == L"KICK")
@@ -2935,6 +2939,9 @@ namespace
             g_lobbyName = f.size() >= 2 ? f[1] : L"";
             g_lobbyMotd = f.size() >= 3 ? f[2] : L"";
             g_chat.clear();
+            if (!noAuth.empty())
+                g_chat.push_back(noAuth);
+            noAuth.clear();
             g_status.clear();
             g_screen = Screen::Lobby;
         }
