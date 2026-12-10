@@ -2,6 +2,18 @@
 #include <winver.h>
 #include "version.h"
 
+// VI-MP (VI-MP.exe and Launch Server.exe) has its own version.
+#if defined(VI_MP) || defined(VI_SERVER)
+#undef VI_VERSION_MAJOR
+#undef VI_VERSION_MINOR
+#undef VI_VERSION_PATCH
+#undef VI_VERSION_STR
+#define VI_VERSION_MAJOR 0
+#define VI_VERSION_MINOR 1
+#define VI_VERSION_PATCH 0
+#define VI_VERSION_STR "0.1.0"
+#endif
+
 #if defined(VI_MP)
 #define VI_DESC "VI-MP server browser (fan project)"
 #define VI_NAME "VI-MP.exe"

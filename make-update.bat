@@ -60,6 +60,8 @@ for %%k in (public private) do mkdir "release\payload-%%k\Server"
 copy /y "build-public\out\Server\Launch Server.exe" "release\payload-public\Server\" >nul
 copy /y "build\out\Server\Launch Server.exe" "release\payload-private\Server\" >nul
 for %%k in (public private) do copy /y "vi-mp\server\server.cfg.example" "release\payload-%%k\Server\" >nul
+rem The example resources (resources\basic ...); a server owner's own resources are never touched.
+for %%k in (public private) do robocopy "vi-mp\server\resources" "release\payload-%%k\Server\resources" /E /NFL /NDL /NJH /NJS >nul
 
 rem 3. Setup, uninstaller and update installer for each variant.
 for %%k in (public private) do (

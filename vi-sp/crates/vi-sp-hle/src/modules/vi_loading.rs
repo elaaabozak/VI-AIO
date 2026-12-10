@@ -4,7 +4,8 @@
 //! runner's overlay ([`vi_sp_gpu::overlay::show_painted`]) covers each presented frame with
 //! an opaque picture painted here: the loading picture (`loading.bmp` beside the exe, else
 //! a pink and violet gradient), a spinning arc with "Compiling shaders", and on the right a
-//! bar with the real share of pipelines made ([`vi_sp_gpu::pipeline::loading_progress`]).
+//! bar with the real share of pipelines made ([`vi_sp_gpu::pipeline::loading_progress`]) and,
+//! under it, how many of how many ("12 345 / 19 200 pipelines").
 //! The title's own screens (its profile / PLAYER prompt) are therefore never seen. When the
 //! hold ends (the pipelines are made) the title's first screens are confirmed for the player
 //! ([`confirm_now`]: the pad's A, through the runner's own pad state), and the cover goes
@@ -105,8 +106,13 @@ pub fn is_title_window(hwnd: HWND) -> bool {
     !hwnd.is_null() && PARENT.load(Ordering::Relaxed) == hwnd as usize
 }
 
-fn french() -> bool {
-    std::env::var("VI_LANG").map(|v| v.trim().eq_ignore_ascii_case("fr")).unwrap_or(false)
+/// The launcher's language (`VI_LANG`): 0 English, 1 French, 2 Russian.
+fn lang() -> u8 {
+    match std::env::var("VI_LANG").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Ok("fr") => 1,
+        Ok("ru") => 2,
+        _ => 0,
+    }
 }
 
 /// Whether the game was started from VI-MP (`VI_MODE=mp`), or runs as VI-MP's own game
@@ -188,10 +194,14 @@ fn estimate(t: u64, made: u64, of: u64) {
 }
 
 /// "About 12 min remaining" (rounded: seconds under a minute, then minutes, then "1 h 05").
-fn time_left(french: bool) -> String {
+fn time_left(lang: u8) -> String {
     let s = ETA_S.load(Ordering::Relaxed);
     if s == u64::MAX {
-        return if french { "Estimation du temps restant...".into() } else { "Estimating time remaining...".into() };
+        return match lang {
+            1 => "Estimation du temps restant...".into(),
+            2 => "Оценка оставшегося времени...".into(),
+            _ => "Estimating time remaining...".into(),
+        };
     }
     let amount = if s < 60 {
         format!("{} s", s.div_ceil(5) * 5)
@@ -201,7 +211,24 @@ fn time_left(french: bool) -> String {
         let m = s.div_ceil(60);
         format!("{} h {:02}", m / 60, m % 60)
     };
-    if french { format!("Environ {amount} restantes") } else { format!("About {amount} remaining") }
+    match lang {
+        1 => format!("Environ {amount} restantes"),
+        2 => format!("Осталось примерно {}", amount.replace("min", "мин").replace(" s", " с").replace(" h ", " ч ")),
+        _ => format!("About {amount} remaining"),
+    }
+}
+
+/// 12345 -> "12 345" (a space between thousands).
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -341,12 +368,14 @@ fn paint(width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let bold = font(-px(26.0), FW_BOLD as i32);
         let of = SelectObject(dc, normal);
         let done = DONE.load(Ordering::Relaxed);
-        let fr = french();
-        let message = match (done, fr) {
-            (true, true) => "Lancement du jeu...".to_owned(),
-            (true, false) => "Starting the game...".to_owned(),
-            (false, true) => format!("Compilation des shaders, patiente. {}", time_left(true)),
-            (false, false) => format!("Compiling shaders, please wait. {}", time_left(false)),
+        let lang = lang();
+        let message = match (done, lang) {
+            (true, 1) => "Lancement du jeu...".to_owned(),
+            (true, 2) => "Запуск игры...".to_owned(),
+            (true, _) => "Starting the game...".to_owned(),
+            (false, 1) => format!("Compilation des shaders, patiente. {}", time_left(1)),
+            (false, 2) => format!("Компиляция шейдеров, подождите. {}", time_left(2)),
+            (false, _) => format!("Compiling shaders, please wait. {}", time_left(0)),
         };
         text(
             dc,
@@ -355,8 +384,8 @@ fn paint(width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             rgb(255, 255, 255),
         );
-        // Bottom right: the real share of pipelines made.
-        let (_, total) = vi_sp_gpu::pipeline::loading_progress();
+        // Bottom right: the real share of pipelines made, and under the bar how many of how many.
+        let (made, total) = vi_sp_gpu::pipeline::loading_progress();
         if total > 0 || done {
             let share = SHOWN.load(Ordering::Relaxed) as f64 / 10_000.0;
             let bar = RECT { left: w - px(70.0) - px(360.0), top: cy - px(4.0), right: w - px(70.0), bottom: cy + px(4.0) };
@@ -375,6 +404,16 @@ fn paint(width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
                 DT_RIGHT | DT_SINGLELINE,
                 rgb(255, 255, 255),
             );
+            if total > 0 {
+                SelectObject(dc, normal);
+                text(
+                    dc,
+                    &format!("{} / {} pipelines", grouped(if done { total } else { made.min(total) }), grouped(total)),
+                    RECT { left: bar.left - px(120.0), top: cy + px(10.0), right: bar.right, bottom: cy + px(40.0) },
+                    DT_RIGHT | DT_SINGLELINE,
+                    rgb(235, 225, 245),
+                );
+            }
         }
         SelectObject(dc, of);
         DeleteObject(normal);
