@@ -2837,6 +2837,11 @@ namespace
     {
         const std::vector<std::wstring> f = Fields(line);
         const std::wstring& cmd = f[0];
+        if ((cmd == L"LOGINCODE" || cmd == L"LOGINFAILED") && IsIconic(hwnd))
+        {
+            ShowWindow(hwnd, SW_RESTORE);   // back from the browser
+            SetForegroundWindow(hwnd);
+        }
         if (cmd == L"NEEDAUTH" && f.size() >= 5)
         {
             g_authUrl = Narrow(f[3]);
