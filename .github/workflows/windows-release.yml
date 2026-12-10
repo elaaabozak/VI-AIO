@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: recursive   # vi-mp/ (VI-MP's client, server and mod)
 
       - name: Configure
         run: cmake -S . -B build -DVI_PUBLIC=ON -A x64
@@ -52,4 +54,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: VI-Launcher-Windows-x64.zip
-          generate_release_notes: true
+          generate_release_notes: ${{ !contains(github.ref_name, '-') }}   # a pre-release keeps its own text
+          # A tag with a suffix (v1.2.0-testing) is a pre-release: never "latest", so the
+          # launcher's update check (releases/latest) does not offer it to everyone.
+          prerelease: ${{ contains(github.ref_name, '-') }}
