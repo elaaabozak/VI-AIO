@@ -54,3 +54,6 @@ vendor/larp-main/
 
 # VI-SP builds need its icons (our own logos)
 !vi-sp/apps/larp/resources/*.ico
+
+# Our own pictures (VI-MP's cards) are in the repository
+!src/launcher/art/*.jpg

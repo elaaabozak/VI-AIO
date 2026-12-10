@@ -1,7 +1,7 @@
 # VI Launcher ("VI Launcher.exe") and VI-MP ("VI-MP.exe"), built into <build>\out (copy them next to Content\).
 # Both come from src/launcher/launcher.cpp; VI-MP.exe is built with VI_MP defined.
 cmake_minimum_required(VERSION 3.21)
-project(VILauncher LANGUAGES CXX)
+project(VILauncher LANGUAGES C CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "The launcher is a Windows program.")
@@ -53,13 +53,15 @@ foreach(tile continue updates vimp settings)
     endif()
     math(EXPR VI_TILE_ID "${VI_TILE_ID} + 1")
 endforeach()
+# VI-MP's cards: our own pictures (src/launcher/art, made by make_art.py), in every build.
+string(APPEND VI_RC "20 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_play.jpg\"\n21 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_host.jpg\"\n")
 set(VI_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
 file(CONFIGURE OUTPUT ${VI_GENERATED}/vi.rc CONTENT "${VI_RC}")
 
 function(vi_exe target output)
     add_executable(${target} WIN32 src/launcher/launcher.cpp ${VI_GENERATED}/vi.rc src/common/version.rc src/common/app.manifest)
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN ${ARGN})
-    target_link_libraries(${target} PRIVATE windowscodecs ole32 user32 gdi32 msimg32 winmm advapi32 ws2_32 xinput shell32 winhttp)
+    target_link_libraries(${target} PRIVATE windowscodecs ole32 user32 gdi32 msimg32 winmm advapi32 ws2_32 xinput shell32 winhttp crypt32)
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
     endif()
@@ -79,9 +81,13 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/branding/vi-mp.ico)
     set(VI_SERVER_RC "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/branding/vi-mp.ico\"\n")
 endif()
 file(CONFIGURE OUTPUT ${VI_GENERATED}/server.rc CONTENT "${VI_SERVER_RC}")
-add_executable(vi_mp_server vi-mp/server/server.cpp ${VI_GENERATED}/server.rc src/common/version.rc src/common/app.manifest)
+# Lua 5.4 (vi-mp/server/lua, MIT) for the server's resources.
+file(GLOB VI_LUA_SOURCES CONFIGURE_DEPENDS vi-mp/server/lua/*.c)
+add_library(vi_lua STATIC ${VI_LUA_SOURCES})
+target_compile_definitions(vi_lua PRIVATE _CRT_SECURE_NO_WARNINGS)
+add_executable(vi_mp_server vi-mp/server/server.cpp vi-mp/server/scripting.cpp ${VI_GENERATED}/server.rc src/common/version.rc src/common/app.manifest)
 target_compile_definitions(vi_mp_server PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN VI_SERVER)
-target_link_libraries(vi_mp_server PRIVATE ws2_32 winhttp bcrypt)
+target_link_libraries(vi_mp_server PRIVATE vi_lua ws2_32 winhttp bcrypt)
 if(MSVC)
     target_compile_options(vi_mp_server PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
 endif()
@@ -89,4 +95,25 @@ set_target_properties(vi_mp_server PROPERTIES
     OUTPUT_NAME "Launch Server"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/Server
 )
+# The example resources beside it: out\Server\resources\basic ...
+add_custom_command(TARGET vi_mp_server POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/vi-mp/server/resources $<TARGET_FILE_DIR:vi_mp_server>/resources)
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT vi_launcher)
+
+# VI-MP in game: ScriptHookVI (vi-mp/shvi, MIT, nanoeray) and VI-MP's mod on it (vi-mp/plugin).
+# Only VI-MP Game.exe loads them, from Content\bin\mp\ (never solo VI-SP.exe).
+add_library(vi_shvi SHARED vi-mp/shvi/src/core.cpp src/common/version.rc)
+target_compile_definitions(vi_shvi PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(vi_shvi PRIVATE user32)
+add_library(vi_mp_mod SHARED vi-mp/plugin/vimp_sync.cpp src/common/version.rc)
+target_include_directories(vi_mp_mod PRIVATE vi-mp/shvi/sdk)
+target_link_libraries(vi_mp_mod PRIVATE vi_shvi ws2_32)
+if(MSVC)
+    target_compile_options(vi_shvi PRIVATE /utf-8 /EHa /std:c++17 $<$<CONFIG:Release>:/O2>)
+    target_compile_options(vi_mp_mod PRIVATE /utf-8 /EHa $<$<CONFIG:Release>:/O2>)
+endif()
+set_target_properties(vi_shvi PROPERTIES OUTPUT_NAME "ScriptHookVI"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/mp
+    ARCHIVE_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/lib)
+set_target_properties(vi_mp_mod PROPERTIES OUTPUT_NAME "VI-MP" SUFFIX ".asi"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/mp/mods/VI-MP)
