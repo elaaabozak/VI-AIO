@@ -1,6 +1,7 @@
 # VI-AIO
 
 <img width="1211" height="723" alt="Screenshot 2026-12-10 122858" src="https://github.com/user-attachments/assets/269bfc15-23f8-4075-aae2-6cd2899bd7b1" />
+<img width="842" height="495" alt="Screenshot 2026-12-10 210450" src="https://github.com/user-attachments/assets/1361cca6-9f3d-433f-8444-f9a3c3cab845" />
 
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
@@ -8,6 +9,14 @@ No game files are included or linked here: you need your own, legally obtained c
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
 
 [English](#english) · [Français](#français) · [Русский](#русский)
+
+<img width="1280" height="640" alt="social-vi-sp" src="https://github.com/user-attachments/assets/09b0a18b-9042-431b-9d99-9a5ee4e6238d" />
+<img width="1280" height="640" alt="social-vi-mp" src="https://github.com/user-attachments/assets/e1ca2db7-fc40-407c-8d83-721f40c7ff96" />
+
+<img width="1914" height="1077" alt="Screenshot 2026-12-11 002648" src="https://github.com/user-attachments/assets/638bd034-ad6b-4493-a773-58477f05d8d8" />
+<img width="2104" height="1053" alt="Screenshot 2026-12-10 235103" src="https://github.com/user-attachments/assets/23ac77b3-9c63-400e-a7d6-9b50cd64607c" />
+<img width="1214" height="714" alt="Screenshot 2026-12-10 212719" src="https://github.com/user-attachments/assets/0057721a-22ec-4364-ba2d-34817e12f86e" />
+<img width="2559" height="1439" alt="Screenshot 2026-12-10 211811" src="https://github.com/user-attachments/assets/0da66db8-2924-4cab-b06f-ea5561ea0888" />
 
 ---
 
