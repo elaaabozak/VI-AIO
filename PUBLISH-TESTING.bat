@@ -20,9 +20,8 @@ if not "%B1%"=="mp-sync" (echo VI-SP is not on the branch mp-sync ^(%B1%^) >> "%
 if not "%B2%"=="mp-sync" (echo VI-MP is not on the branch mp-sync ^(%B2%^) >> "%LOG%" & goto failed)
 
 echo [1/4] Release build (make-update.bat, a few minutes)...
-call "%~dp0make-update.bat" >> "%LOG%" 2>&1 || goto failed
-if not exist "release\Setup\Public\VI-Setup-%V%-public.exe" goto failed
-powershell -NoProfile -Command "Get-ChildItem 'release\Setup\Public','release\Update\Public' -Filter '*%V%*.exe' | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + '  ' + $_.Name }" > "release\SHA256SUMS-%V%-public.txt"
+call "%~dp0make-update.bat" Testing >> "%LOG%" 2>&1 || goto failed
+if not exist "release\Setup\Public\VI-AIO-%V%-Testing.exe" goto failed
 
 (
 echo VI-MP 0.1.0 ^(testing^): FiveM-style menu, Discord sign-in, server list, friends, bans
@@ -62,7 +61,7 @@ git push origin mp-sync >> "%LOG%" 2>&1 || goto failed
 echo [4/4] Tag %TAG% and the pre-release...
 git tag -a %TAG% -m "%TITLE%" >> "%LOG%" 2>&1
 git push origin %TAG% >> "%LOG%" 2>&1 || goto failed
-set "FILES="release\Setup\Public\VI-Setup-%V%-public.exe" "release\Update\Public\VI-Update-%V%-public.exe" "release\SHA256SUMS-%V%-public.txt""
+set "FILES="release\Setup\Public\VI-AIO-%V%-Testing.exe" "release\Update\Public\VI-AIO-Update-%V%-Testing.exe" "release\SHA256SUMS-%V%-Testing.txt""
 where gh >nul 2>nul || goto browser
 gh release create %TAG% --repo elaaabozak/VI-SP --prerelease --verify-tag --title "%TITLE%" --notes-file docs\releases\1.2.0-testing.md %FILES% >> "%LOG%" 2>&1 && goto done
 rem Already made by the CI (the tag's push): its files and text added to it.
@@ -73,13 +72,13 @@ goto done
 :browser
 echo No GitHub CLI: the release page opens; drop the 3 files of the folder that opens. >> "%LOG%"
 start "" "https://github.com/elaaabozak/VI-SP/releases/new?tag=%TAG%&prerelease=1"
-start "" explorer /select,"%~dp0release\Setup\Public\VI-Setup-%V%-public.exe"
+start "" explorer /select,"%~dp0release\Setup\Public\VI-AIO-%V%-Testing.exe"
 echo.
 echo  Code pushed and tag %TAG% made. On the page that opened: title "%TITLE%",
 echo  text from docs\releases\1.2.0-testing.md, tick "Set as a pre-release", drop:
-echo    release\Setup\Public\VI-Setup-%V%-public.exe
-echo    release\Update\Public\VI-Update-%V%-public.exe
-echo    release\SHA256SUMS-%V%-public.txt
+echo    release\Setup\Public\VI-AIO-%V%-Testing.exe
+echo    release\Update\Public\VI-AIO-Update-%V%-Testing.exe
+echo    release\SHA256SUMS-%V%-Testing.txt
 echo PUBLISH OK (release page to finish in the browser) >> "%LOG%"
 pause
 exit /b 0

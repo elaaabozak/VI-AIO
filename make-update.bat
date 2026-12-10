@@ -2,11 +2,12 @@
 setlocal
 rem ==========================================================================
 rem  make-update.bat - builds everything for the current version
-rem  (src\common\version.h) into Developper\release:
-rem    Setup\Public\VI-Setup-<v>-public.exe      (neutral pictures, our music)
-rem    Setup\Private\VI-Setup-<v>-private.exe    (your pictures; Discord only, never GitHub)
-rem    Update\Public\VI-Update-<v>-public.exe    public update installer
-rem    Update\Private\VI-Update-<v>-private.exe  private update installer (Discord only)
+rem  (src\common\version.h) into Developper\release. VI-AIO: the installer with solo (VI-SP) and
+rem  multiplayer (VI-MP); its channel is Testing (default) or Release: make-update.bat Release
+rem    Setup\Public\VI-AIO-<v>-<channel>.exe                 (neutral pictures, our music)
+rem    Setup\Private\VI-AIO-<v>-Private-<channel>.exe        (your pictures; Discord only, never GitHub)
+rem    Update\Public\VI-AIO-Update-<v>-<channel>.exe         public update installer
+rem    Update\Private\VI-AIO-Update-<v>-Private-<channel>.exe private update installer (Discord only)
 rem  Needs: Visual Studio 2022, the runner files (DLLs, D3D12, dlss, fsr, Streamline,
 rem  shader-replace) kept in release\runner (made once from the last private payload or
 rem  from VI_GAME_DIR\Content\bin); VI-SP.exe from vi-sp\target\release.
@@ -14,7 +15,9 @@ rem  Nothing is written outside Developper.
 rem ==========================================================================
 cd /d "%~dp0"
 for /f "tokens=3" %%v in ('findstr /c:"#define VI_VERSION_STR" src\common\version.h') do set "V=%%~v"
-echo  ===== VI Launcher %V%: release build =====
+set "CHANNEL=Testing"
+if /i "%~1"=="Release" set "CHANNEL=Release"
+echo  ===== VI-AIO %V%-%CHANNEL%: release build =====
 
 set "CMAKE=cmake"
 where cmake >nul 2>nul || for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "CMAKE=%%i\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
@@ -70,15 +73,17 @@ for %%k in (public private) do (
     "%CMAKE%" --build build-setup-%%k --config Release --target vi_setup vi_patch || goto failed
 )
 for %%d in (Setup\Public Setup\Private Update\Public Update\Private) do if not exist "release\%%d" mkdir "release\%%d"
-copy /y "build-setup-public\out\VI-Setup.exe" "release\Setup\Public\VI-Setup-%V%-public.exe" >nul
-copy /y "build-setup-public\out\VI-Update-%V%.exe" "release\Update\Public\VI-Update-%V%-public.exe" >nul
-copy /y "build-setup-private\out\VI-Setup.exe" "release\Setup\Private\VI-Setup-%V%-private.exe" >nul
-copy /y "build-setup-private\out\VI-Update-%V%.exe" "release\Update\Private\VI-Update-%V%-private.exe" >nul
+copy /y "build-setup-public\out\VI-Setup.exe" "release\Setup\Public\VI-AIO-%V%-%CHANNEL%.exe" >nul
+copy /y "build-setup-public\out\VI-Update-%V%.exe" "release\Update\Public\VI-AIO-Update-%V%-%CHANNEL%.exe" >nul
+copy /y "build-setup-private\out\VI-Setup.exe" "release\Setup\Private\VI-AIO-%V%-Private-%CHANNEL%.exe" >nul
+copy /y "build-setup-private\out\VI-Update-%V%.exe" "release\Update\Private\VI-AIO-Update-%V%-Private-%CHANNEL%.exe" >nul
 
 echo.
 echo  Done. In release\Setup and release\Update:
-powershell -NoProfile -Command "Get-ChildItem 'release\Setup','release\Update' -Recurse -Filter '*%V%*.exe' | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + '  ' + $_.Name }" > "release\SHA256SUMS-%V%.txt"
-type "release\SHA256SUMS-%V%.txt"
+rem All four (kept here), and the public ones alone (for GitHub).
+powershell -NoProfile -Command "Get-ChildItem 'release\Setup','release\Update' -Recurse -Filter 'VI-AIO*%V%*%CHANNEL%.exe' | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + '  ' + $_.Name }" > "release\SHA256SUMS-%V%-%CHANNEL%-all.txt"
+powershell -NoProfile -Command "Get-ChildItem 'release\Setup\Public','release\Update\Public' -Filter 'VI-AIO*%V%*%CHANNEL%.exe' | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + '  ' + $_.Name }" > "release\SHA256SUMS-%V%-%CHANNEL%.txt"
+type "release\SHA256SUMS-%V%-%CHANNEL%-all.txt"
 exit /b 0
 
 :failed
