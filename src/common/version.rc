@@ -8,6 +8,9 @@
 #elif defined(VI_UNINSTALL)
 #define VI_DESC "VI Launcher uninstaller (fan project)"
 #define VI_NAME "VI-Uninstall.exe"
+#elif defined(VI_SERVER)
+#define VI_DESC "VI-MP dedicated server: Launch Server (fan project)"
+#define VI_NAME "Launch Server.exe"
 #elif defined(VI_PATCH)
 #define VI_DESC "VI Launcher update (fan project)"
 #define VI_NAME "VI-Update.exe"

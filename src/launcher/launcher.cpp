@@ -9,9 +9,10 @@
 // "Play" and the key of the connected input, and fades when that key is pressed (the
 // key goes on to the game, which never loses the focus to the cover).
 //
-// VI-MP: the server browser (Content-relative servers.json), Join or Host: the same
-// launch as PLAY, plus the multiplayer layer (a placeholder for now: it logs, and Host
-// listens on TCP 7777) for as long as the game runs.
+// VI-MP: the server browser (servers.json beside VI-MP.exe). Join connects to a VI-MP server
+// (TCP 30120 by default); Host starts Server\Launch Server.exe on this PC and joins it. The
+// lobby shows the players and the chat; Play starts the game as PLAY does.
+
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -409,6 +410,8 @@ namespace
     // --- launcher.ini (shared by VI Launcher and VI-MP) ------------------------------
     bool g_seriesS = false;                 // Performance Mode (Series S); Quality Mode (Series X) otherwise
     int g_controls = 0;                     // 0 automatic, 1 controller only (no mouse), 2 keyboard and mouse
+    int g_display = 0;                      // 0 full screen, 1 windowed, 2 borderless (VI-SP)
+    bool g_logs = false;                    // Content\logs\play.log written (Settings > Advanced; off: no log, crashes still reported)
     std::wstring g_playerName = L"Username";
     std::wstring g_rate = L"60";            // options.ini frame_rate
 
@@ -438,6 +441,10 @@ namespace
                 g_playerName = CleanName(Widen(line.substr(5)));
             else if (line.rfind("lang=", 0) == 0)
                 lang = line.find("fr") != std::string::npos ? 1 : 0;
+            else if (line.rfind("display=", 0) == 0)
+                g_display = line.find("windowed") != std::string::npos ? 1 : line.find("borderless") != std::string::npos ? 2 : 0;
+            else if (line.rfind("logs=", 0) == 0)
+                g_logs = line.find("on") != std::string::npos;
             else if (line.rfind("controls=", 0) == 0)
                 g_controls = line.find("pad") != std::string::npos ? 1 : line.find("mnk") != std::string::npos ? 2 : 0;
         }
@@ -453,6 +460,8 @@ namespace
         out << "name=" << Narrow(g_playerName.empty() ? std::wstring(L"Username") : g_playerName) << "\n";
         out << "lang=" << (g_lang == 1 ? "fr" : "en") << "\n";
         out << "controls=" << (g_controls == 1 ? "pad" : g_controls == 2 ? "mnk" : "auto") << "\n";
+        out << "display=" << (g_display == 1 ? "windowed" : g_display == 2 ? "borderless" : "fullscreen") << "\n";
+        out << "logs=" << (g_logs ? "on" : "off") << "\n";
     }
 
     // --- Content\options.ini: exactly two lines --------------------------------------
@@ -704,17 +713,19 @@ namespace
 
     // --- Starting the game ---------------------------------------------------------
     // Content\bin\IVGame.exe (else larp.exe) runs Content\game_scarlett_master.exe:
-    //   run "<game>" --execute [--console series-s] --stream-budget N -- -skipToIIS
+    //   run "<game>" --execute [--console series-s] --stream-budget N   (the intro video plays)
     // in Content\, with only these LARP_* variables: cache and data folders in Content\,
     // the frame rate, the DLSS/FSR folders, DS triggers, automatic prompts, trainer.
     // Output goes to Content\logs\play.log, written anew.
     fs::path RunnerPath()
     {
         const fs::path bin = g_content / L"bin";
+        if (fs::exists(bin / L"VI-SP.exe"))
+            return bin / L"VI-SP.exe";
         return fs::exists(bin / L"IVGame.exe") ? bin / L"IVGame.exe" : bin / L"larp.exe";
     }
 
-    bool IsRunnerName(const wchar_t* exe) { return _wcsicmp(exe, L"IVGame.exe") == 0 || _wcsicmp(exe, L"larp.exe") == 0; }
+    bool IsRunnerName(const wchar_t* exe) { return _wcsicmp(exe, L"VI-SP.exe") == 0 || _wcsicmp(exe, L"IVGame.exe") == 0 || _wcsicmp(exe, L"larp.exe") == 0; }
 
     // The game: the runner this launcher started; else (a game already running, started by
     // VI-MP or the other launcher) the owner of a visible window whose program is the runner.
@@ -903,6 +914,8 @@ namespace
                                                     L"Réglage NVIDIA non appliqué (droits administrateur refusés ?).");
     }
 
+    fs::path ExtractMusic();
+
     bool Launch()
     {
         if (FindGamePid())
@@ -918,8 +931,8 @@ namespace
         {
             g_status = fs::exists(runner) ? T(L"Game not found: put VI Launcher in the folder that holds Content with your game files.",
                                               L"Jeu introuvable : place VI Launcher dans le dossier qui contient Content avec les fichiers du jeu.")
-                                          : T(L"Content\\bin\\IVGame.exe not found: copy it from the VI Launcher zip.",
-                                              L"Content\\bin\\IVGame.exe introuvable : copie-le depuis le zip de VI Launcher.");
+                                          : T(L"Content\\bin\\VI-SP.exe not found: install VI Launcher again.",
+                                              L"Content\\bin\\VI-SP.exe introuvable : réinstalle VI Launcher.");
             return false;
         }
         EnsureNvidiaHeap(runner);   // NVIDIA: the shader heap at 2048 MiB (asks once if needed)
@@ -932,20 +945,34 @@ namespace
         if (wchar_t* env = GetEnvironmentStringsW())
         {
             for (const wchar_t* v = env; *v; v += wcslen(v) + 1)
-                if (_wcsnicmp(v, L"LARP_", 5) != 0)
+                if (_wcsnicmp(v, L"LARP_", 5) != 0 && _wcsnicmp(v, L"VI_", 3) != 0)
                     vars.emplace_back(v);
             FreeEnvironmentStringsW(env);
         }
-        vars.push_back(L"LARP_CACHE_DIR=" + (content / L"cache").wstring());
-        vars.push_back(L"LARP_DATA_DIR=" + (content / L"data").wstring());
-        vars.push_back(L"LARP_FRAME_RATE=" + g_rate);
-        vars.push_back(L"LARP_DLSS_PATH=" + (bin / L"dlss").wstring());
-        vars.push_back(L"LARP_FSR_PATH=" + (bin / L"fsr").wstring());
-        vars.push_back(L"LARP_DS_TRIGGERS=1");
+        // VI-SP reads VI_<NAME> (its own names); an older runner (IVGame / larp) LARP_<NAME>.
+        const std::wstring P = _wcsicmp(runner.filename().c_str(), L"VI-SP.exe") == 0 ? L"VI_" : L"LARP_";
+        vars.push_back(P + L"CACHE_DIR=" + (content / L"cache").wstring());
+        vars.push_back(P + L"DATA_DIR=" + (content / L"data").wstring());
+        vars.push_back(P + L"FRAME_RATE=" + g_rate);
+        vars.push_back(P + L"DLSS_PATH=" + (bin / L"dlss").wstring());
+        vars.push_back(P + L"FSR_PATH=" + (bin / L"fsr").wstring());
+        vars.push_back(P + L"DS_TRIGGERS=1");
         // Controls (Settings): the runner's own switch; "pad" never captures the mouse.
-        vars.push_back(std::wstring(L"LARP_CONTROLS=") + (g_controls == 1 ? L"pad" : g_controls == 2 ? L"mnk" : L"auto"));
-        vars.push_back(std::wstring(L"LARP_PROMPTS=") + (g_controls == 2 ? L"keys" : L"auto"));
-        vars.push_back(L"LARP_TRAINER=1");
+        vars.push_back(P + L"CONTROLS=" + (g_controls == 1 ? L"pad" : g_controls == 2 ? L"mnk" : L"auto"));
+        vars.push_back(P + L"PROMPTS=" + (g_controls == 2 ? L"keys" : L"auto"));
+        vars.push_back(P + L"TRAINER=1");
+        // Display mode (Settings): windowed, borderless, or full screen (a borderless window over the monitor).
+        vars.push_back(P + L"DISPLAY_MODE=" + (g_display == 1 ? L"windowed" : g_display == 2 ? L"borderless" : L"fullscreen"));
+        // VI-SP: started from VI-MP (window title and icon), and the loading screen's music.
+        if (IsMp())
+            vars.push_back(L"VI_MODE=mp");
+        if (const fs::path music = ExtractMusic(); !music.empty())
+            vars.push_back(L"VI_MUSIC=" + music.wstring());
+        // Logs off: only errors are even formatted (a little less work per frame).
+        if (!g_logs)
+            vars.push_back(P + L"LOG=error");
+        // The loading screen's language (VI-SP).
+        vars.push_back(std::wstring(L"VI_LANG=") + (g_lang == 1 ? L"fr" : L"en"));
         std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
         std::wstring block;
         for (const std::wstring& v : vars)
@@ -959,11 +986,14 @@ namespace
         if (g_seriesS)
             cmd += L" --console series-s";
         cmd += L" --stream-budget " + Budget();
-        cmd += L" -- -skipToIIS";
+        // No -skipToIIS: the intro video plays (VI-SP shows it after its loading screen).
 
         SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
-        HANDLE log = CreateFileW((content / L"logs" / L"play.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, CREATE_ALWAYS,
-                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+        // Logs off (Settings > Advanced): the runner's output goes nowhere; its crash reports
+        // still go to Content\data\<title>\crashes.log.
+        HANDLE log = g_logs ? CreateFileW((content / L"logs" / L"play.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                          CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)
+                            : CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
         STARTUPINFOW si{ sizeof(si) };
         si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
         si.wShowWindow = SW_SHOWNORMAL;
@@ -1243,6 +1273,23 @@ namespace
         return fs::path(temp) / (std::wstring(kAppTitle) + L" splash.mp3");
     }
 
+    // The splash music (RCDATA 2) written to MusicFile(); empty when there is none.
+    fs::path ExtractMusic()
+    {
+        HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(2), RT_RCDATA);
+        HGLOBAL data = res ? LoadResource(nullptr, res) : nullptr;
+        if (!data)
+            return {};
+        const fs::path music = MusicFile();
+        std::error_code ec;
+        if (fs::file_size(music, ec) == SizeofResource(nullptr, res))
+            return music;   // already written (VI-SP may be playing it)
+        std::ofstream out(music, std::ios::binary | std::ios::trunc);
+        out.write(static_cast<const char*>(LockResource(data)), SizeofResource(nullptr, res));
+        out.close();
+        return out ? music : fs::path();
+    }
+
     LRESULT CALLBACK SplashProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         switch (msg)
@@ -1327,20 +1374,15 @@ namespace
         ShowWindow(g_splash.hwnd, SW_SHOWNOACTIVATE);
         SetTimer(g_splash.hwnd, kSplashTimer, 50, nullptr);
         // Music (assets/SplashAudio.mp3, RCDATA 2) looped at 5 % until the cover fades.
-        if (HRSRC res = FindResourceW(nullptr, MAKEINTRESOURCEW(2), RT_RCDATA))
-            if (HGLOBAL data = LoadResource(nullptr, res))
+        if (const fs::path music = ExtractMusic(); !music.empty())
+        {
+            const std::wstring open = L"open \"" + music.wstring() + L"\" type mpegvideo alias bzmusic";
+            if (mciSendStringW(open.c_str(), nullptr, 0, nullptr) == 0)
             {
-                const fs::path music = MusicFile();
-                std::ofstream out(music, std::ios::binary | std::ios::trunc);
-                out.write(static_cast<const char*>(LockResource(data)), SizeofResource(nullptr, res));
-                out.close();
-                const std::wstring open = L"open \"" + music.wstring() + L"\" type mpegvideo alias bzmusic";
-                if (out && mciSendStringW(open.c_str(), nullptr, 0, nullptr) == 0)
-                {
-                    mciSendStringW(L"setaudio bzmusic volume to 50", nullptr, 0, nullptr);
-                    mciSendStringW(L"play bzmusic repeat", nullptr, 0, nullptr);
-                }
+                mciSendStringW(L"setaudio bzmusic volume to 50", nullptr, 0, nullptr);
+                mciSendStringW(L"play bzmusic repeat", nullptr, 0, nullptr);
             }
+        }
     }
 
     // --- Animations ----------------------------------------------------------------
@@ -1573,7 +1615,7 @@ namespace
     }
 
     // --- Settings list (VI Launcher) ---------------------------------------------------
-    enum class RowKind { Header, Mode, Rate, Controls, Name, Lang, Option, Back };
+    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Logs, Back };
     struct Row
     {
         RowKind kind;
@@ -1595,6 +1637,7 @@ namespace
         g_rows.push_back({ RowKind::Rate });
         g_rows.push_back({ RowKind::Name });
         g_rows.push_back({ RowKind::Controls });
+        g_rows.push_back({ RowKind::Display });
         g_rows.push_back({ RowKind::Lang });
         std::wstring section = L"-";
         for (std::size_t i = 0; i < g_options.size(); ++i)
@@ -1606,6 +1649,8 @@ namespace
             }
             g_rows.push_back({ RowKind::Option, i });
         }
+        g_rows.push_back({ RowKind::Header, 0, L"advanced" });
+        g_rows.push_back({ RowKind::Logs });
         g_rowAnim.assign(g_rows.size(), Anim{});
         g_rowFocus = 1;
         g_scroll = 0;
@@ -1617,6 +1662,8 @@ namespace
             return T(L"LAUNCHER", L"LAUNCHER");
         if (h == L"picture")
             return T(L"PICTURE", L"IMAGE");
+        if (h == L"advanced")
+            return T(L"ADVANCED", L"AVANCÉ");
         if (h == L"untested")
             return T(L"ADVANCED SETTINGS", L"PARAMÈTRES AVANCÉS");
         std::wstring u = h;
@@ -1634,7 +1681,9 @@ namespace
         case RowKind::Rate: return T(L"Frame rate", L"Images par seconde");
         case RowKind::Name: return T(L"Player name", L"Nom du joueur");
         case RowKind::Controls: return T(L"Controls", L"Contrôles");
+        case RowKind::Display: return T(L"Display", L"Affichage");
         case RowKind::Lang: return T(L"Language", L"Langue");
+        case RowKind::Logs: return T(L"Logs", L"Journaux (logs)");
         case RowKind::Back: return T(L"Back", L"Retour");
         case RowKind::Option:
         {
@@ -1664,7 +1713,13 @@ namespace
         case RowKind::Controls:
             return T(L"Controller: the game is played with a pad only; the mouse is never captured, so it cannot take over from the pad.\n\nKeyboard and mouse: the game is played with keyboard and mouse, keys shown on screen.\n\nAutomatic: keyboard and mouse until a pad is used.",
                      L"Manette : le jeu se joue uniquement à la manette ; la souris n'est jamais capturée, elle ne peut donc plus prendre la main sur la manette.\n\nClavier et souris : le jeu se joue au clavier et à la souris, avec les touches affichées à l'écran.\n\nAutomatique : clavier et souris jusqu'à ce qu'une manette soit utilisée.");
+        case RowKind::Display:
+            return T(L"How the game is shown: full screen (a borderless window over the whole screen), in a window, or borderless in its window size.",
+                     L"Comment le jeu s'affiche : plein écran (une fenêtre sans bordure sur tout l'écran), en fenêtre, ou sans bordure à la taille de sa fenêtre.");
         case RowKind::Lang: return T(L"Language of the launcher.", L"Langue du launcher.");
+        case RowKind::Logs:
+            return T(L"Enable only if asked, for troubleshooting. Off: no log file (a little faster); crashes are still reported.",
+                     L"À activer seulement si on te le demande, pour le dépannage. Désactivé : aucun fichier log (un peu plus rapide) ; les plantages sont quand même enregistrés.");
         case RowKind::Back: return T(L"Back to the main menu.", L"Retour au menu principal.");
         case RowKind::Option:
         {
@@ -1680,7 +1735,7 @@ namespace
         }
     }
 
-    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Option; }
+    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Display || r.kind == RowKind::Logs || r.kind == RowKind::Option; }
 
     std::wstring RowValue(const Row& r)
     {
@@ -1688,8 +1743,10 @@ namespace
         {
         case RowKind::Mode: return g_seriesS ? L"Performance" : T(L"Quality", L"Qualité");
         case RowKind::Rate: return g_rate;
+        case RowKind::Display: return g_display == 1 ? T(L"Windowed", L"Fenêtre") : g_display == 2 ? T(L"Borderless", L"Sans bordure") : T(L"Full screen", L"Plein écran");
         case RowKind::Controls: return g_controls == 1 ? T(L"Controller", L"Manette") : g_controls == 2 ? T(L"Keyboard and mouse", L"Clavier et souris") : T(L"Automatic", L"Automatique");
         case RowKind::Lang: return g_lang == 1 ? L"Français" : L"English";
+        case RowKind::Logs: return g_logs ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
         case RowKind::Name: return g_playerName;
         case RowKind::Option: return ShowValue(g_options[r.option].value);
         default: return {};
@@ -1716,6 +1773,14 @@ namespace
             WriteOptions();
             break;
         }
+        case RowKind::Display:
+            g_display = (g_display + dir + 3) % 3;
+            WritePrefs();
+            break;
+        case RowKind::Logs:
+            g_logs = !g_logs;
+            WritePrefs();
+            break;
         case RowKind::Controls:
             g_controls = (g_controls + dir + 3) % 3;
             WritePrefs();
@@ -1863,7 +1928,7 @@ namespace
     }
 
     // --- Main menu (VI Launcher) ----------------------------------------------------------
-    enum class Screen { Menu, Settings, Updates, Browser };
+    enum class Screen { Menu, Settings, Updates, Browser, Lobby };
     Screen g_screen = IsMp() ? Screen::Browser : Screen::Menu;
     RECT g_tiles[4]{};
     Anim g_tileAnim[4];
@@ -2079,7 +2144,9 @@ namespace
     };
     std::vector<ServerRow> g_servers;
     std::wstring g_address;            // Direct connect
-    RECT g_serverList{}, g_side{}, g_addressBox{}, g_buttons[4]{};
+    RECT g_serverList{}, g_side{}, g_addressBox{}, g_buttons[5]{}, g_lobbyButtons[2]{}, g_chatBox{};
+    Anim g_lobbyAnim[2];
+    int g_lobbyFocus = 0;              // 0 Play, 1 Leave
     Anim g_serverAnim[10], g_buttonAnim[5];
     int g_mpFocus = 0;                 // 0..n-1 servers, n address, n+1.. buttons
     int g_selected = -1;
@@ -2119,7 +2186,7 @@ namespace
             std::ofstream out(ServersJson(), std::ios::trunc);
             out << "{\n  \"_comment\": \"EXAMPLES only: replace with real servers. Fields: name, address (host:port), mode, players, max_players.\",\n"
                    "  \"servers\": [\n"
-                   "    { \"name\": \"Local server (example)\", \"address\": \"127.0.0.1:7777\", \"mode\": \"Free roam\", \"players\": 0, \"max_players\": 32 }\n"
+                   "    { \"name\": \"Local server (example)\", \"address\": \"127.0.0.1:30120\", \"mode\": \"Free roam\", \"players\": 0, \"max_players\": 32 }\n"
                    "  ]\n}\n";
         }
         std::ifstream in(ServersJson(), std::ios::binary);
@@ -2203,40 +2270,202 @@ namespace
         out << stamp << Narrow(text) << "\n";
     }
 
-    void StartHost()
+    // --- VI-MP networking: our dedicated server (Server\Launch Server.exe, src/server/server.cpp) ----
+    // One TCP connection; lines "<COMMAND>\t<fields...>\n" both ways. The reading thread posts
+    // each line to the window (kNetLine). Discord sign-in, when the server asks: the browser
+    // opens Discord's authorize page, which sends the player back to 127.0.0.1:53134/callback;
+    // the code goes to the server, which alone holds the app's secret.
+    constexpr UINT kNetLine = WM_APP + 4;
+    constexpr int kDefaultPort = 30120;
+    SOCKET g_net = INVALID_SOCKET;
+    HANDLE g_serverProc = nullptr;     // the server Host started
+    std::wstring g_lobbyName, g_lobbyMotd, g_netStatus, g_chatInput, g_discordName;
+    std::vector<std::wstring> g_lobbyPlayers, g_chat;
+
+    void NetSend(const std::wstring& line)
     {
-        g_listen = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_port = htons(7777);
-        a.sin_addr.s_addr = INADDR_ANY;
-        if (g_listen == INVALID_SOCKET || bind(g_listen, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || listen(g_listen, 8) != 0)
-        {
-            LayerLog(L"host: could not listen on TCP 7777");
+        if (g_net == INVALID_SOCKET)
             return;
-        }
-        LayerLog(L"host: listening on TCP 7777 as " + g_playerName);
-        CreateThread(nullptr, 0, [](LPVOID) -> DWORD
-        {
-            for (;;)
-            {
-                sockaddr_in from{};
-                int len = sizeof(from);
-                SOCKET c = accept(g_listen, reinterpret_cast<sockaddr*>(&from), &len);
-                if (c == INVALID_SOCKET)
-                    return 0;
-                char ip[64] = {};
-                inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
-                LayerLog(L"host: connection from " + Widen(ip));
-                closesocket(c);
-            }
-        }, nullptr, 0, nullptr);
+        const std::string data = Narrow(line) + "\n";
+        send(g_net, data.data(), static_cast<int>(data.size()), 0);
     }
 
-    void StartJoin(const std::wstring& address)
+    void PostLine(const std::string& line)
     {
-        const int ms = TcpPing(address);
-        LayerLog(L"join: " + address + L" as " + g_playerName + (ms >= 0 ? L", server reached in " + std::to_wstring(ms) + L" ms" : L", server not reached"));
+        auto* copy = new std::wstring(Widen(line));
+        if (!PostMessageW(g_main, kNetLine, 0, reinterpret_cast<LPARAM>(copy)))
+            delete copy;
+    }
+
+    // Connects to host[:port] and reads lines until the server closes (then "CLOSED").
+    void NetConnect(const std::wstring& address)
+    {
+        auto* job = new std::wstring(address);
+        CreateThread(nullptr, 0, [](LPVOID p) -> DWORD
+        {
+            std::wstring address = *static_cast<std::wstring*>(p);
+            delete static_cast<std::wstring*>(p);
+            // password@host:port: a server with a password.
+            std::wstring password;
+            if (const auto at = address.rfind(L'@'); at != std::wstring::npos)
+            {
+                password = address.substr(0, at);
+                address = address.substr(at + 1);
+            }
+            std::wstring host = address, port = std::to_wstring(kDefaultPort);
+            if (const auto colon = address.rfind(L':'); colon != std::wstring::npos)
+            {
+                host = address.substr(0, colon);
+                port = address.substr(colon + 1);
+            }
+            addrinfo hints{}, *res = nullptr;
+            hints.ai_family = AF_UNSPEC;
+            hints.ai_socktype = SOCK_STREAM;
+            if (getaddrinfo(Narrow(host).c_str(), Narrow(port).c_str(), &hints, &res) != 0 || !res)
+            {
+                PostLine("FAILED");
+                return 0;
+            }
+            SOCKET s = INVALID_SOCKET;
+            for (addrinfo* a = res; a && s == INVALID_SOCKET; a = a->ai_next)
+            {
+                s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+                if (s != INVALID_SOCKET && connect(s, a->ai_addr, static_cast<int>(a->ai_addrlen)) != 0)
+                {
+                    closesocket(s);
+                    s = INVALID_SOCKET;
+                }
+            }
+            freeaddrinfo(res);
+            if (s == INVALID_SOCKET)
+            {
+                PostLine("FAILED");
+                return 0;
+            }
+            g_net = s;
+            NetSend(L"HELLO\t1\t" + g_playerName + (password.empty() ? L"" : L"\t" + password));
+            std::string buffer;
+            char chunk[2048];
+            for (int n; (n = recv(s, chunk, sizeof(chunk), 0)) > 0;)
+            {
+                buffer.append(chunk, n);
+                for (auto nl = buffer.find('\n'); nl != std::string::npos; nl = buffer.find('\n'))
+                {
+                    std::string line = buffer.substr(0, nl);
+                    buffer.erase(0, nl + 1);
+                    if (!line.empty() && line.back() == '\r')
+                        line.pop_back();
+                    PostLine(line);
+                }
+            }
+            closesocket(s);
+            if (g_net == s)
+                g_net = INVALID_SOCKET;
+            PostLine("CLOSED");
+            return 0;
+        }, job, 0, nullptr);
+    }
+
+    void NetLeave()
+    {
+        if (g_net != INVALID_SOCKET)
+        {
+            NetSend(L"BYE");
+            shutdown(g_net, SD_BOTH);
+        }
+        if (g_serverProc)
+        {
+            TerminateProcess(g_serverProc, 0);   // the server this VI-MP started (by its handle)
+            CloseHandle(g_serverProc);
+            g_serverProc = nullptr;
+        }
+    }
+
+    // Discord sign-in: the browser, then the code caught on 127.0.0.1:53134 and sent to the server.
+    void DiscordLogin(const std::wstring& clientId, const std::wstring& redirect)
+    {
+        auto* job = new std::wstring(redirect);
+        SOCKET listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(53134);
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (listener == INVALID_SOCKET || bind(listener, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || listen(listener, 1) != 0)
+        {
+            if (listener != INVALID_SOCKET)
+                closesocket(listener);
+            delete job;
+            g_netStatus = T(L"Discord sign-in: port 53134 is busy.", L"Connexion Discord : le port 53134 est occupé.");
+            return;
+        }
+        std::wstring encoded;
+        for (wchar_t ch : redirect)
+        {
+            if (iswalnum(ch) || ch == L'-' || ch == L'_' || ch == L'.' || ch == L'~')
+                encoded += ch;
+            else
+            {
+                wchar_t hex[4];
+                swprintf_s(hex, L"%%%02X", static_cast<unsigned>(ch) & 0xFF);
+                encoded += hex;
+            }
+        }
+        const std::wstring url = L"https://discord.com/oauth2/authorize?client_id=" + clientId + L"&response_type=code&scope=identify&redirect_uri=" + encoded;
+        ShellExecuteW(g_main, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        g_netStatus = T(L"Sign in with Discord in your browser...", L"Connecte-toi avec Discord dans ton navigateur...");
+        static SOCKET s_listener;
+        s_listener = listener;
+        CreateThread(nullptr, 0, [](LPVOID p) -> DWORD
+        {
+            delete static_cast<std::wstring*>(p);
+            const SOCKET l = s_listener;
+            fd_set set;
+            FD_ZERO(&set);
+            FD_SET(l, &set);
+            timeval tv{ 180, 0 };
+            std::string code;
+            if (select(0, &set, nullptr, nullptr, &tv) > 0)
+            {
+                SOCKET c = accept(l, nullptr, nullptr);
+                char buf[4096] = {};
+                const int n = c == INVALID_SOCKET ? 0 : recv(c, buf, sizeof(buf) - 1, 0);
+                const std::string req(buf, n > 0 ? n : 0);
+                if (const auto at = req.find("code="); at != std::string::npos)
+                    code = req.substr(at + 5, req.find_first_of("& \r\n", at + 5) - at - 5);
+                const std::string page = code.empty() ? "Sign-in cancelled. / Connexion annulée." : "VI-MP: you are signed in, you can close this tab. / Tu es connecté, tu peux fermer cet onglet.";
+                const std::string reply = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
+                                          std::to_string(page.size()) + "\r\n\r\n" + page;
+                if (c != INVALID_SOCKET)
+                {
+                    send(c, reply.data(), static_cast<int>(reply.size()), 0);
+                    closesocket(c);
+                }
+            }
+            closesocket(l);
+            PostLine(code.empty() ? "LOGINFAILED" : "LOGINCODE\t" + code);
+            return 0;
+        }, job, 0, nullptr);
+    }
+
+    std::vector<std::wstring> Fields(const std::wstring& line)
+    {
+        std::vector<std::wstring> f;
+        std::size_t at = 0;
+        for (auto tab = line.find(L'\t'); ; tab = line.find(L'\t', at))
+        {
+            f.push_back(line.substr(at, tab == std::wstring::npos ? std::wstring::npos : tab - at));
+            if (tab == std::wstring::npos)
+                break;
+            at = tab + 1;
+        }
+        return f;
+    }
+
+    void AddChat(const std::wstring& text)
+    {
+        g_chat.push_back(text);
+        if (g_chat.size() > 60)
+            g_chat.erase(g_chat.begin());
     }
 
     int ServerCount() { return static_cast<int>(g_servers.size()); }
@@ -2247,6 +2476,7 @@ namespace
         case 0: return T(L"JOIN", L"REJOINDRE");
         case 1: return T(L"HOST", L"HÉBERGER");
         case 2: return T(L"REFRESH", L"ACTUALISER");
+        case 3: return T(L"SETTINGS", L"PARAMÈTRES");
         default: return T(L"BACK", L"RETOUR");
         }
     }
@@ -2332,7 +2562,7 @@ namespace
         SelectObject(dc, g_font.normal);
         ShadowText(dc, addr, RECT{ g_addressBox.left + 12, g_addressBox.top, g_addressBox.right - 8, g_addressBox.bottom }, DT_LEFT | DT_VCENTER | DT_SINGLELINE,
                    g_address.empty() && !addrFocus ? RGB(190, 175, 205) : kWhite);
-        for (int b = 0; b < 4; ++b)
+        for (int b = 0; b < 5; ++b)
         {
             const Anim& a = g_buttonAnim[b];
             const int grow = static_cast<int>(a.hover * 3.0f - a.press * 3.0f);
@@ -2373,8 +2603,88 @@ namespace
         g_addressBox = { g_side.left + 22, g_side.top + 112, g_side.right - 22, g_side.top + 150 };
         const int by = g_addressBox.bottom + 26;
         g_buttons[0] = { g_side.left + 22, by, g_side.right - 22, by + 70 };
-        for (int b = 1; b < 4; ++b)
-            g_buttons[b] = { g_side.left + 22, by + 70 + 14 + (b - 1) * 56, g_side.right - 22, by + 70 + 14 + (b - 1) * 56 + 46 };
+        for (int b = 1; b < 5; ++b)
+            g_buttons[b] = { g_side.left + 22, by + 82 + (b - 1) * 46, g_side.right - 22, by + 82 + (b - 1) * 46 + 38 };
+        // VI-MP lobby: the chat on the left (its input at the bottom), players and buttons on the right.
+        g_chatBox = { g_serverList.left + 18, g_serverList.bottom - 56, g_serverList.right - 18, g_serverList.bottom - 18 };
+        g_lobbyButtons[0] = { g_side.left + 22, g_side.bottom - 150, g_side.right - 22, g_side.bottom - 80 };
+        g_lobbyButtons[1] = { g_side.left + 22, g_side.bottom - 66, g_side.right - 22, g_side.bottom - 22 };
+    }
+
+    // VI-MP lobby: the server's name and message, the chat, the players, Play and Leave.
+    void PaintLobby(HDC dc)
+    {
+        BlendRect(dc, g_serverList, RGB(16, 8, 24), 150);
+        SelectObject(dc, g_font.big);
+        ShadowText(dc, g_lobbyName, RECT{ g_serverList.left + 24, g_serverList.top + 14, g_serverList.right - 24, g_serverList.top + 46 },
+                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, kPink);
+        SelectObject(dc, g_font.normal);
+        ShadowText(dc, g_lobbyMotd, RECT{ g_serverList.left + 24, g_serverList.top + 46, g_serverList.right - 24, g_serverList.top + 72 },
+                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, RGB(220, 205, 235));
+        // Chat lines, newest at the bottom.
+        int y = g_chatBox.top - 12;
+        for (auto it = g_chat.rbegin(); it != g_chat.rend() && y - 24 > g_serverList.top + 84; ++it, y -= 26)
+            ShadowText(dc, *it, RECT{ g_serverList.left + 24, y - 24, g_serverList.right - 24, y }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        BlendRect(dc, g_chatBox, kWhite, 50);
+        Outline(dc, g_chatBox, kWhite, 200, 1);
+        std::wstring input = g_chatInput.empty() ? std::wstring(T(L"Type a message, Enter to send", L"Écris un message, Entrée pour envoyer")) : g_chatInput;
+        if ((GetTickCount64() / 500) % 2 == 0)
+            input += g_chatInput.empty() ? L"" : L"|";
+        ShadowText(dc, input, RECT{ g_chatBox.left + 12, g_chatBox.top, g_chatBox.right - 8, g_chatBox.bottom }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                   g_chatInput.empty() ? RGB(190, 175, 205) : kWhite);
+        // Players and buttons.
+        BlendRect(dc, g_side, RGB(16, 8, 24), 150);
+        SelectObject(dc, g_font.tiny);
+        ShadowText(dc, std::wstring(T(L"PLAYERS", L"JOUEURS")) + L"  " + std::to_wstring(g_lobbyPlayers.size()),
+                   RECT{ g_side.left + 22, g_side.top + 14, g_side.right, g_side.top + 34 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE, RGB(255, 120, 190));
+        SelectObject(dc, g_font.bold);
+        int py = g_side.top + 42;
+        for (const std::wstring& p : g_lobbyPlayers)
+        {
+            if (py + 30 > g_lobbyButtons[0].top - 10)
+                break;
+            ShadowText(dc, (p == g_playerName ? L"\x25B8 " : L"  ") + p, RECT{ g_side.left + 22, py, g_side.right - 20, py + 28 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            py += 30;
+        }
+        if (!g_discordName.empty())
+        {
+            SelectObject(dc, g_font.tiny);
+            ShadowText(dc, L"Discord : " + g_discordName, RECT{ g_side.left + 22, g_lobbyButtons[0].top - 30, g_side.right - 20, g_lobbyButtons[0].top - 8 },
+                       DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, RGB(200, 180, 215));
+        }
+        const wchar_t* labels[2] = { T(L"PLAY", L"JOUER"), T(L"LEAVE", L"QUITTER") };
+        for (int b = 0; b < 2; ++b)
+        {
+            const Anim& a = g_lobbyAnim[b];
+            const int grow = static_cast<int>(a.hover * 3.0f - a.press * 3.0f);
+            const RECT r{ g_lobbyButtons[b].left - grow, g_lobbyButtons[b].top - grow, g_lobbyButtons[b].right + grow, g_lobbyButtons[b].bottom + grow };
+            if (b == 0)
+                BlendGradient(dc, r, kPink, kPurple, static_cast<BYTE>(200 + 55 * a.hover), static_cast<BYTE>(150 + 60 * a.hover));
+            else
+                BlendRect(dc, r, RGB(40, 24, 56), 170);
+            if (a.hover > 0.01f)
+                Outline(dc, r, kWhite, static_cast<BYTE>(255 * a.hover), 3);
+            SelectObject(dc, b == 0 ? g_font.play : g_font.bold);
+            ShadowText(dc, labels[b], r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+    }
+
+    void AfterLaunch(HWND hwnd);
+
+    void LobbyButton(HWND hwnd, int b)
+    {
+        if (b == 0)
+        {
+            AllowSetForegroundWindow(ASFW_ANY);
+            if (Launch())
+                AfterLaunch(hwnd);   // VI-MP stays (hidden) with the connection while the game runs
+        }
+        else
+        {
+            NetLeave();
+            g_screen = Screen::Browser;
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
     }
 
     void Paint(HWND hwnd)
@@ -2415,6 +2725,10 @@ namespace
             PaintBrowser(dc);
             DrawHints(dc, client, T(L"Select", L"Choisir"), T(L"Back", L"Retour"));
             break;
+        case Screen::Lobby:
+            PaintLobby(dc);
+            DrawHints(dc, client, T(L"Send", L"Envoyer"), T(L"Leave", L"Quitter"));
+            break;
         }
         BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
         SelectObject(dc, oldFrame);
@@ -2440,6 +2754,30 @@ namespace
         return true;
     }
 
+    // After a launch: VI-SP shows its own loading screen in the game's window, so the launcher
+    // just goes (VI-MP stays, hidden, for the multiplayer layer, until the game ends). An older
+    // runner (IVGame / larp) still gets the launcher's full-screen cover.
+    void AfterLaunch(HWND hwnd)
+    {
+        ShowWindow(hwnd, SW_HIDE);
+        if (_wcsicmp(RunnerPath().filename().c_str(), L"VI-SP.exe") != 0)
+        {
+            ShowSplash();
+            return;
+        }
+        if (IsMp() && g_runner)
+        {
+            CreateThread(nullptr, 0, [](LPVOID) -> DWORD
+            {
+                WaitForSingleObject(g_runner, INFINITE);
+                PostMessageW(g_main, kGameEnded, 0, 0);
+                return 0;
+            }, nullptr, 0, nullptr);
+            return;
+        }
+        DestroyWindow(hwnd);
+    }
+
     void Play(HWND hwnd)
     {
         if (g_iniDirty)
@@ -2447,8 +2785,7 @@ namespace
         AllowSetForegroundWindow(ASFW_ANY);
         if (Launch())
         {
-            ShowWindow(hwnd, SW_HIDE);
-            ShowSplash();
+            AfterLaunch(hwnd);
         }
         InvalidateRect(hwnd, nullptr, FALSE);
     }
@@ -2486,40 +2823,101 @@ namespace
     {
         switch (b)
         {
-        case 0:   // Join
+        case 0:   // Join: the server, then its lobby (players, chat); the game from the lobby's Play
             if (g_address.empty())
                 g_status = T(L"Choose a server or type an address.", L"Choisis un serveur ou tape une adresse.");
-            else
+            else if (g_net == INVALID_SOCKET)
             {
-                const std::wstring address = g_address;
-                AllowSetForegroundWindow(ASFW_ANY);
-                if (Launch())
+                g_netStatus = T(L"Connecting...", L"Connexion...");
+                g_status = g_netStatus;
+                NetConnect(g_address);
+            }
+            break;
+        case 1:   // Host: our dedicated server on this PC, then join it
+        {
+            const fs::path server = ExeDirectory() / L"Server" / L"Launch Server.exe";
+            if (!fs::exists(server))
+            {
+                g_status = T(L"Server\\Launch Server.exe not found next to VI-MP.exe.", L"Server\\Launch Server.exe introuvable à côté de VI-MP.exe.");
+                break;
+            }
+            if (!g_serverProc)
+            {
+                // Hidden, no setup questions: server.cfg is written with defaults the first time.
+                std::wstring cmd = L"\"" + server.wstring() + L"\" --no-setup";
+                STARTUPINFOW si{ sizeof(si) };
+                PROCESS_INFORMATION pi{};
+                if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, server.parent_path().c_str(), &si, &pi))
                 {
-                    StartJoin(address);
-                    ShowWindow(hwnd, SW_HIDE);
-                    ShowSplash();
+                    CloseHandle(pi.hThread);
+                    g_serverProc = pi.hProcess;
+                    Sleep(600);   // the server listens
                 }
             }
+            g_address = L"127.0.0.1:" + std::to_wstring(kDefaultPort);
+            g_netStatus = T(L"Starting your server...", L"Démarrage de ton serveur...");
+            g_status = g_netStatus;
+            NetConnect(g_address);
             break;
-        case 1:   // Host: the same launch, plus a listen server
-            AllowSetForegroundWindow(ASFW_ANY);
-            if (Launch())
-            {
-                StartHost();
-                ShowWindow(hwnd, SW_HIDE);
-                ShowSplash();
-            }
-            break;
+        }
         case 2:
             RefreshPings();
             break;
+        case 3:
+            ShowScreen(hwnd, Screen::Settings);
+            break;
         default:
+            NetLeave();
             StartSibling(L"VI Launcher.exe");
             DestroyWindow(hwnd);
             break;
         }
         InvalidateRect(hwnd, nullptr, FALSE);
     }
+
+    // A line from the server.
+    void OnNetLine(HWND hwnd, const std::wstring& line)
+    {
+        const std::vector<std::wstring> f = Fields(line);
+        const std::wstring& cmd = f[0];
+        if (cmd == L"NEEDAUTH" && f.size() >= 3)
+            DiscordLogin(f[1], f[2]);
+        else if (cmd == L"LOGINCODE" && f.size() >= 2)
+            NetSend(L"AUTH\t" + f[1]);
+        else if (cmd == L"LOGINFAILED")
+        {
+            g_status = T(L"Discord sign-in cancelled.", L"Connexion Discord annulée.");
+            NetLeave();
+        }
+        else if (cmd == L"AUTHOK" && f.size() >= 2)
+            g_discordName = f[1];
+        else if (cmd == L"AUTHFAIL" || cmd == L"KICK")
+            g_status = f.size() >= 2 ? f[1] : cmd;
+        else if (cmd == L"WELCOME")
+        {
+            g_lobbyName = f.size() >= 2 ? f[1] : L"";
+            g_lobbyMotd = f.size() >= 3 ? f[2] : L"";
+            g_chat.clear();
+            g_status.clear();
+            g_screen = Screen::Lobby;
+        }
+        else if (cmd == L"PLAYERS")
+            g_lobbyPlayers.assign(f.begin() + 1, f.end());
+        else if (cmd == L"CHAT" && f.size() >= 3)
+            AddChat(f[1] == L"*" ? L"\x2022 " + f[2] : f[1] + L" : " + f[2]);
+        else if (cmd == L"FAILED")
+            g_status = T(L"Could not reach the server.", L"Impossible de joindre le serveur.");
+        else if (cmd == L"CLOSED")
+        {
+            if (g_screen == Screen::Lobby)
+                g_screen = Screen::Browser;
+            if (g_status.empty())
+                g_status = T(L"Disconnected from the server.", L"Déconnecté du serveur.");
+            g_lobbyPlayers.clear();
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
 
     void OnAct(HWND hwnd, Act act)
     {
@@ -2554,7 +2952,7 @@ namespace
             {
                 if (g_iniDirty)
                     SaveSettingsIni();
-                g_screen = Screen::Menu;
+                g_screen = IsMp() ? Screen::Browser : Screen::Menu;
                 g_tileFocus = 3;
             }
             break;
@@ -2567,7 +2965,7 @@ namespace
             break;
         case Screen::Browser:
         {
-            const int n = ServerCount(), total = n + 5;   // servers, address, 4 buttons
+            const int n = ServerCount(), total = n + 6;   // servers, address, 5 buttons
             if (act == Act::Up || act == Act::Down)
                 g_mpFocus = (g_mpFocus + (act == Act::Up ? total - 1 : 1)) % total;
             else if (act == Act::Ok)
@@ -2584,9 +2982,22 @@ namespace
                     MpButton(hwnd, g_mpFocus - n - 1);
             }
             else if (act == Act::Back)
-                MpButton(hwnd, 3);
+                MpButton(hwnd, 4);
             break;
         }
+        case Screen::Lobby:
+            if (act == Act::Up || act == Act::Down)
+                g_lobbyFocus = 1 - g_lobbyFocus;
+            else if (act == Act::Ok && !g_chatInput.empty())
+            {
+                NetSend(L"CHAT	" + g_chatInput);
+                g_chatInput.clear();
+            }
+            else if (act == Act::Ok)
+                LobbyButton(hwnd, g_lobbyFocus);
+            else if (act == Act::Back)
+                LobbyButton(hwnd, 1);
+            break;
         }
         InvalidateRect(hwnd, nullptr, FALSE);
     }
@@ -2620,11 +3031,16 @@ namespace
             }
             if (PtInRect(&g_addressBox, pt))
                 g_mpFocus = n;
-            for (int b = 0; b < 4; ++b)
+            for (int b = 0; b < 5; ++b)
                 if (PtInRect(&g_buttons[b], pt))
                     g_mpFocus = n + 1 + b;
             break;
         }
+        case Screen::Lobby:
+            for (int b = 0; b < 2; ++b)
+                if (PtInRect(&g_lobbyButtons[b], pt))
+                    g_lobbyFocus = b;
+            break;
         default:
             break;
         }
@@ -2656,6 +3072,8 @@ namespace
                     return true;
             return false;
         }
+        case Screen::Lobby:
+            return PtInRect(&g_lobbyButtons[0], pt) || PtInRect(&g_lobbyButtons[1], pt);
         default:
             return false;
         }
@@ -2734,8 +3152,11 @@ namespace
                 for (int i = 0; i < 4; ++i)
                     g_tileAnim[i].down = PtInRect(&g_tiles[i], pt) != 0;
             if (g_screen == Screen::Browser)
-                for (int b = 0; b < 4; ++b)
+                for (int b = 0; b < 5; ++b)
                     g_buttonAnim[b].down = PtInRect(&g_buttons[b], pt) != 0;
+            if (g_screen == Screen::Lobby)
+                for (int b = 0; b < 2; ++b)
+                    g_lobbyAnim[b].down = PtInRect(&g_lobbyButtons[b], pt) != 0;
             return 0;
         }
         case WM_LBUTTONUP:
@@ -2801,7 +3222,7 @@ namespace
                         g_address = g_servers[i].address;
                     }
                 }
-                for (int b = 0; b < 4; ++b)
+                for (int b = 0; b < 5; ++b)
                     if (g_buttonAnim[b].down)
                     {
                         g_buttonAnim[b].down = false;
@@ -2810,6 +3231,17 @@ namespace
                     }
                 break;
             }
+            case Screen::Lobby:
+                for (int b = 0; b < 2; ++b)
+                    if (g_lobbyAnim[b].down)
+                    {
+                        g_lobbyAnim[b].down = false;
+                        if (PtInRect(&g_lobbyButtons[b], pt))
+                            LobbyButton(hwnd, b);
+                    }
+                break;
+            default:
+                break;
             }
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
@@ -2839,6 +3271,16 @@ namespace
                 field = &g_playerName;
             else if (g_screen == Screen::Browser && g_mpFocus == ServerCount())
                 field = &g_address;
+            else if (g_screen == Screen::Lobby)
+            {
+                // The chat line: any printable character (Enter sends, from WM_KEYDOWN).
+                if (ch == 8 && !g_chatInput.empty())
+                    g_chatInput.pop_back();
+                else if (ch >= 32 && g_chatInput.size() < 200)
+                    g_chatInput += ch;
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (!field)
                 return 0;
             if (ch == 8)
@@ -2852,6 +3294,14 @@ namespace
                 *field += ch;
             if (field == &g_playerName && !g_playerName.empty())
                 WritePrefs();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        case kNetLine:
+        {
+            auto* line = reinterpret_cast<std::wstring*>(lp);
+            OnNetLine(hwnd, *line);
+            delete line;
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -2908,13 +3358,18 @@ namespace
                     g_serverAnim[i].hot = g_screen == Screen::Browser && g_mpFocus == i && i < ServerCount();
                     moved = StepAnim(g_serverAnim[i], 0.016f) || moved;
                 }
-                for (int b = 0; b < 4; ++b)
+                for (int b = 0; b < 5; ++b)
                 {
                     g_buttonAnim[b].hot = g_screen == Screen::Browser && g_mpFocus == ServerCount() + 1 + b;
                     moved = StepAnim(g_buttonAnim[b], 0.016f) || moved;
                 }
+                for (int b = 0; b < 2; ++b)
+                {
+                    g_lobbyAnim[b].hot = g_screen == Screen::Lobby && g_lobbyFocus == b;
+                    moved = StepAnim(g_lobbyAnim[b], 0.016f) || moved;
+                }
                 const bool typing = (g_screen == Screen::Settings && !g_rows.empty() && g_rows[g_rowFocus].kind == RowKind::Name) ||
-                                    (g_screen == Screen::Browser && g_mpFocus == ServerCount());
+                                    (g_screen == Screen::Browser && g_mpFocus == ServerCount()) || g_screen == Screen::Lobby;
                 static std::uint64_t lastBlink = 0;
                 if (typing && GetTickCount64() / 500 != lastBlink)
                 {

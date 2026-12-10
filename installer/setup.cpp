@@ -14,6 +14,7 @@
 #include <ShObjIdl.h>
 #include <shellapi.h>
 #include "../src/common/version.h"
+#define VI_SP_EXE L"Content\\bin\\VI-SP.exe"
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -204,7 +205,7 @@ namespace
             {
                 Text(dc, T(L"Remove VI Launcher", L"Retirer VI Launcher"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
                 r.top += 50;
-                Text(dc, T(L"This removes VI Launcher, VI-MP, IVGame and their shortcuts from:\n", L"Ceci retire VI Launcher, VI-MP, IVGame et leurs raccourcis de :\n") +
+                Text(dc, T(L"This removes VI Launcher, VI-MP, VI-SP and their shortcuts from:\n", L"Ceci retire VI Launcher, VI-MP, VI-SP et leurs raccourcis de :\n") +
                              g_dir.wstring() + T(L"\n\nYour game files and saves are not touched.", L"\n\nTes fichiers du jeu et tes sauvegardes ne sont pas touchés."),
                      r, g_text, RGB(235, 225, 245), DT_LEFT | DT_WORDBREAK);
                 g_check[0] = RECT{ r.left, r.top + 150, r.right, r.top + 184 };
@@ -217,10 +218,10 @@ namespace
             {
                 Text(dc, T(L"Welcome", L"Bienvenue"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
                 r.top += 50;
-                Text(dc, T(L"This installs VI Launcher, VI-MP and the IVGame runner next to the Content folder of your own copy of the game.\n\n"
+                Text(dc, T(L"This installs VI Launcher, VI-MP and the VI-SP runner next to the Content folder of your own copy of the game.\n\n"
                            L"Unofficial fan project, not affiliated with Rockstar Games or Take-Two Interactive. No game files are included: "
                            L"you need your own, legally obtained copy of the game. Your game files and saves are never changed.",
-                           L"Ceci installe VI Launcher, VI-MP et le lanceur IVGame à côté du dossier Content de ta propre copie du jeu.\n\n"
+                           L"Ceci installe VI Launcher, VI-MP et le lanceur VI-SP à côté du dossier Content de ta propre copie du jeu.\n\n"
                            L"Projet de fan non officiel, sans lien avec Rockstar Games ou Take-Two Interactive. Aucun fichier du jeu n'est inclus : "
                            L"il te faut ta propre copie du jeu, obtenue légalement. Tes fichiers du jeu et tes sauvegardes ne sont jamais modifiés."),
                      r, g_text, RGB(235, 225, 245), DT_LEFT | DT_WORDBREAK);
@@ -345,7 +346,7 @@ namespace
     // Our own files at the folder's root: never moved into Content (a second install).
     bool OursAtRoot(const std::wstring& name)
     {
-        for (const wchar_t* n : { L"VI Launcher.exe", L"VI-MP.exe", L"VI-Uninstall.exe", L"README.txt", L"vi-installed.txt", L"launcher.ini", L"servers.json" })
+        for (const wchar_t* n : { L"VI Launcher.exe", L"VI-MP.exe", L"VI-Uninstall.exe", L"README.txt", L"vi-installed.txt", L"launcher.ini", L"servers.json", L"Server" })
             if (_wcsicmp(name.c_str(), n) == 0)
                 return true;
         return false;
@@ -783,6 +784,10 @@ namespace
             written.push_back(it.path);
             ++g_done;
         }
+        // 1.1.0: the runner is VI-SP.exe; the older one (ours) goes.
+        for (const wchar_t* old : { L"Content\\bin\\IVGame.exe", L"Content\\bin\\IVGame-LICENSE.txt" })
+            if (fs::exists(g_dir / VI_SP_EXE, ec))
+                fs::remove(g_dir / old, ec);
         fs::remove_all(backup, ec);
         // The uninstaller's list: the new files too.
         {

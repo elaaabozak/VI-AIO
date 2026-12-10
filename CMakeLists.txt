@@ -71,4 +71,22 @@ endfunction()
 
 vi_exe(vi_launcher "VI Launcher")
 vi_exe(vi_mp "VI-MP" VI_MP)
+
+# VI-MP dedicated server (console): Server\Launch Server.exe, with its server.cfg, resources\
+# and discord.secret in that folder. The VI-MP icon when branding\vi-mp.ico is there.
+set(VI_SERVER_RC "")
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/branding/vi-mp.ico)
+    set(VI_SERVER_RC "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/branding/vi-mp.ico\"\n")
+endif()
+file(CONFIGURE OUTPUT ${VI_GENERATED}/server.rc CONTENT "${VI_SERVER_RC}")
+add_executable(vi_mp_server src/server/server.cpp ${VI_GENERATED}/server.rc src/common/version.rc src/common/app.manifest)
+target_compile_definitions(vi_mp_server PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN VI_SERVER)
+target_link_libraries(vi_mp_server PRIVATE ws2_32 winhttp)
+if(MSVC)
+    target_compile_options(vi_mp_server PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
+endif()
+set_target_properties(vi_mp_server PROPERTIES
+    OUTPUT_NAME "Launch Server"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE $<IF:$<BOOL:${VI_PUBLIC}>,${CMAKE_CURRENT_BINARY_DIR}/out/Server,${CMAKE_CURRENT_SOURCE_DIR}/../VI/Server>
+)
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT vi_launcher)

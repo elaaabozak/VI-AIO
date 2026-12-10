@@ -38,3 +38,19 @@ release/
 build-setup*/
 !docs/
 !docs/*.png
+
+# VI-MP server: its secret and local settings never in the repository
+discord.secret
+**/discord.secret
+server.cfg
+!src/server/server.cfg.example
+/Server/
+
+# VI-SP build output
+vi-sp/target/
+
+# The upstream LarpCity clone used to make vi-sp/ (vi-sp/ holds the full source)
+vendor/larp-main/
+
+# VI-SP builds need its icons (our own logos)
+!vi-sp/apps/larp/resources/*.ico

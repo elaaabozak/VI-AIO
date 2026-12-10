@@ -8,7 +8,7 @@ rem    VI-Setup-<v>-private.exe    private (your pictures; Discord only, never G
 rem    VI-Update-<v>.exe           public update installer
 rem    VI-Update-<v>-private.exe   private update installer (Discord only)
 rem  Needs: Visual Studio 2022, the runner files in ..\VI\Content\bin
-rem  (IVGame.exe, DLLs, D3D12, dlss, fsr, Streamline, shader-replace).
+rem  (DLLs, D3D12, dlss, fsr, Streamline, shader-replace); VI-SP.exe from vi-sp\target\release.
 rem ==========================================================================
 cd /d "%~dp0"
 for /f "tokens=3" %%v in ('findstr /c:"#define VI_VERSION_STR" src\common\version.h') do set "V=%%~v"
@@ -26,14 +26,25 @@ rem 2. Payload folders, laid out as installed.
 for %%k in (public private) do (
     if exist "release\payload-%%k" rmdir /s /q "release\payload-%%k"
     mkdir "release\payload-%%k\Content\bin"
-    robocopy "..\VI\Content\bin" "release\payload-%%k\Content\bin" /E /XF launch.ps1 larp.exe /NFL /NDL /NJH /NJS >nul
+    rem The runner's folders and DLLs; VI-SP.exe from its own build, not an older runner.
+    robocopy "..\VI\Content\bin" "release\payload-%%k\Content\bin" /E /XF launch.ps1 larp.exe IVGame.exe IVGame-LICENSE.txt loading.bmp VI-SP.exe /NFL /NDL /NJH /NJS >nul
+    copy /y "vi-sp\target\release\VI-SP.exe" "release\payload-%%k\Content\bin\" >nul
+    copy /y "vi-sp\LICENSE" "release\payload-%%k\Content\bin\VI-SP-LICENSE.txt" >nul
     copy /y "release\VI-Launcher-v1.0-FULL\README.txt" "release\payload-%%k\" >nul
     copy /y "release\VI-Launcher-v1.0-FULL\Content\bin\THIRD-PARTY.txt" "release\payload-%%k\Content\bin\" >nul
 )
+rem The loading screen's picture (VI-SP draws a gradient without it): private build only.
+copy /y "..\VI\Content\bin\loading.bmp" "release\payload-private\Content\bin\" >nul
 copy /y "build-public\out\VI Launcher.exe" "release\payload-public\" >nul
 copy /y "build-public\out\VI-MP.exe" "release\payload-public\" >nul
 copy /y "..\VI\VI Launcher.exe" "release\payload-private\" >nul
 copy /y "..\VI\VI-MP.exe" "release\payload-private\" >nul
+rem The VI-MP dedicated server: Server\Launch Server.exe and an example settings file
+rem (its server.cfg, resources and discord.secret are made on the player's PC, never shipped).
+for %%k in (public private) do mkdir "release\payload-%%k\Server"
+copy /y "build-public\out\Server\Launch Server.exe" "release\payload-public\Server\" >nul
+copy /y "..\VI\Server\Launch Server.exe" "release\payload-private\Server\" >nul
+for %%k in (public private) do copy /y "src\server\server.cfg.example" "release\payload-%%k\Server\" >nul
 
 rem 3. Setup, uninstaller and update installer for each variant.
 for %%k in (public private) do (
