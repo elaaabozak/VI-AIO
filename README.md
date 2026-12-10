@@ -113,5 +113,5 @@ Télécharge **`VI-Launcher-v1.0-FULL.zip`**, range les fichiers de ton jeu dans
 Actus, aide et retours sur notre Discord : https://discord.gg/nRYZYmhGqx
 
 ### Crédits et licence
-- **IVGame** est le [lanceur LarpCity](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) avec `vendor/ivgame.patch` (fenêtre « VI », menus F9/F10 coupés). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.
+- **VI-SP / VI-MP** est le [lanceur LarpCity](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.
 - Ce dépôt est distribué sous licence GNU GPL v3 (`LICENSE`).
