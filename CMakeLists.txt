@@ -25,7 +25,7 @@ endif()
 file(GLOB VI_ASSET_FILES CONFIGURE_DEPENDS ${VI_ASSETS}/*)   # a picture added or removed: reconfigured
 set(VI_RC "5 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/settings_default.ini\"
 ")   # the runner's default settings.ini
-foreach(entry "1 ICON bozak.ico" "2 RCDATA SplashAudio.mp3" "3 RCDATA loading.png" "4 RCDATA Launcher.jpg")
+foreach(entry "2 RCDATA SplashAudio.mp3" "3 RCDATA loading.png" "4 RCDATA Launcher.jpg")
     string(REPLACE " " ";" parts "${entry}")
     list(GET parts 0 id)
     list(GET parts 1 kind)
@@ -56,10 +56,35 @@ endforeach()
 # VI-MP's cards: our own pictures (src/launcher/art, made by make_art.py), in every build.
 string(APPEND VI_RC "20 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_play.jpg\"\n21 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_host.jpg\"\n")
 set(VI_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
-file(CONFIGURE OUTPUT ${VI_GENERATED}/vi.rc CONTENT "${VI_RC}")
+# Each exe its own icon (branding/, made by branding/make_logos.py): VI Launcher's neon palm "VI",
+# VI-MP's online one (cyan); assets/bozak.ico when branding/ has none.
+set(VI_LAUNCHER_ICON ${CMAKE_CURRENT_SOURCE_DIR}/branding/vi-launcher.ico)
+if(NOT EXISTS ${VI_LAUNCHER_ICON})
+    set(VI_LAUNCHER_ICON ${VI_ASSETS}/bozak.ico)
+endif()
+set(VI_MP_ICON ${CMAKE_CURRENT_SOURCE_DIR}/branding/vi-mp.ico)
+if(NOT EXISTS ${VI_MP_ICON})
+    set(VI_MP_ICON ${VI_LAUNCHER_ICON})
+endif()
+set(VI_LAUNCHER_RC "${VI_RC}")
+if(EXISTS ${VI_LAUNCHER_ICON})
+    string(PREPEND VI_LAUNCHER_RC "1 ICON \"${VI_LAUNCHER_ICON}\"\n")
+endif()
+# VI-MP alone: its menus' music (assets/vimp_music.bin, scrambled by src/launcher/scramble_music.py).
+set(VI_MP_RC "${VI_RC}")
+if(EXISTS ${VI_MP_ICON})
+    string(PREPEND VI_MP_RC "1 ICON \"${VI_MP_ICON}\"\n")
+endif()
+# VI-MP's menus background (src/launcher/art/vimp_bg.jpg, made by make_mp_bg.py).
+string(APPEND VI_MP_RC "23 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_bg.jpg\"\n")
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets/vimp_music.bin)
+    string(APPEND VI_MP_RC "22 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/assets/vimp_music.bin\"\n")
+endif()
+file(CONFIGURE OUTPUT ${VI_GENERATED}/vi_mp.rc CONTENT "${VI_MP_RC}")
+file(CONFIGURE OUTPUT ${VI_GENERATED}/vi.rc CONTENT "${VI_LAUNCHER_RC}")
 
-function(vi_exe target output)
-    add_executable(${target} WIN32 src/launcher/launcher.cpp ${VI_GENERATED}/vi.rc src/common/version.rc src/common/app.manifest)
+function(vi_exe target output rc)
+    add_executable(${target} WIN32 src/launcher/launcher.cpp ${VI_GENERATED}/${rc} src/common/version.rc src/common/app.manifest)
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN ${ARGN})
     target_link_libraries(${target} PRIVATE windowscodecs ole32 user32 gdi32 msimg32 winmm advapi32 ws2_32 xinput shell32 winhttp crypt32)
     if(MSVC)
@@ -71,8 +96,21 @@ function(vi_exe target output)
     )
 endfunction()
 
-vi_exe(vi_launcher "VI Launcher")
-vi_exe(vi_mp "VI-MP" VI_MP)
+vi_exe(vi_launcher "VI Launcher" vi.rc)
+vi_exe(vi_mp "VI-MP" vi_mp.rc VI_MP)
+
+# VI-MP and Discord's Social SDK (friends, Rich Presence, global chat): only when the SDK, from
+# Discord's developer portal, is in assets\DiscordSocialSdk-<version>\ (it is not in the repository).
+file(GLOB VI_SOCIAL_SDK_DIRS LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/assets/DiscordSocialSdk-*/discord_social_sdk)
+if(VI_SOCIAL_SDK_DIRS)
+    list(GET VI_SOCIAL_SDK_DIRS 0 VI_SOCIAL_SDK)
+    message(STATUS "VI-MP: Discord Social SDK found (${VI_SOCIAL_SDK})")
+    target_compile_definitions(vi_mp PRIVATE VIMP_SOCIAL_SDK)
+    target_include_directories(vi_mp PRIVATE ${VI_SOCIAL_SDK}/include)
+    target_link_libraries(vi_mp PRIVATE ${VI_SOCIAL_SDK}/lib/release/discord_partner_sdk.lib)
+    add_custom_command(TARGET vi_mp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${VI_SOCIAL_SDK}/bin/release/discord_partner_sdk.dll $<TARGET_FILE_DIR:vi_mp>)
+endif()
 
 # VI-MP dedicated server (console): Server\Launch Server.exe, with its server.cfg, resources\
 # and discord.secret in that folder. The VI-MP icon when branding\vi-mp.ico is there.
@@ -117,3 +155,8 @@ set_target_properties(vi_shvi PROPERTIES OUTPUT_NAME "ScriptHookVI"
     ARCHIVE_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/lib)
 set_target_properties(vi_mp_mod PROPERTIES OUTPUT_NAME "VI-MP" SUFFIX ".asi"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/mp/mods/VI-MP)
+
+# mp_icon: VI-MP's game program made from VI-SP.exe with VI-MP's icon (DEV-INSTALL, make-update).
+add_executable(vi_mp_icon src/tools/mp_icon.cpp)
+target_compile_definitions(vi_mp_icon PRIVATE UNICODE _UNICODE)
+set_target_properties(vi_mp_icon PROPERTIES OUTPUT_NAME "mp_icon" RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/tools)

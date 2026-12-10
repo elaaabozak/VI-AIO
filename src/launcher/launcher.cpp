@@ -42,6 +42,13 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <deque>
+#include <memory>
+#if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
+// Discord's Social SDK (assets\DiscordSocialSdk-*, see CMakeLists.txt): friends, Rich Presence, global chat.
+#define DISCORDPP_IMPLEMENTATION
+#include "discordpp.h"
+#endif
 
 namespace
 {
@@ -60,6 +67,8 @@ namespace
     constexpr const wchar_t* kMutexName = L"Local\\VI-Launcher.SingleInstance";
 #endif
     bool IsMp() { static volatile bool mp = kMp; return mp; }   // kMp, read at run time (no constant-condition warning)
+    // The game's log in Content\logs: VI-SP.log for the solo game, VI-MP.log for VI-MP's.
+    const wchar_t* RunLogName() { return IsMp() ? L"VI-MP.log" : L"VI-SP.log"; }
 
     constexpr int kWidth = 1200, kHeight = 675;
     // VI-MP: the menus are drawn at the screen's DPI scale (GDI's world transform, so text and
@@ -689,6 +698,7 @@ namespace
 
     Image g_background;          // Launcher.jpg (RCDATA 4)
     Image g_loading;             // loading.png (RCDATA 3)
+    Image g_serverCover;         // VI-MP: the joined server's loading picture (LOADING), if it has one
     Image g_tileImage[4];        // optional tile_*.jpg (RCDATA 10..13)
     Image g_mpCard[2];           // VI-MP's cards, our own pictures (RCDATA 20, 21)
     fs::path g_content;
@@ -815,26 +825,53 @@ namespace
         return d;
     }
 
-    // --- launcher.ini (shared by VI Launcher and VI-MP) ------------------------------
+    // --- launcher.ini (VI Launcher) / VI-MP.ini (VI-MP) -------------------------------
     bool g_seriesS = false;                 // Performance Mode (Series S); Quality Mode (Series X) otherwise
     int g_controls = 0;                     // 0 automatic, 1 controller only (no mouse), 2 keyboard and mouse
     int g_display = 0;                      // 0 full screen, 1 windowed, 2 borderless (VI-SP)
     int g_mpDisplay = 0;                    // VI-MP: 0 full screen, 1 borderless (full screen, not on top), 2 window (Settings)
     int g_music = 50;                       // the music's volume, 0..100 (Settings)
+    bool g_menuMusicOn = true;              // VI-MP: its menus' music (the button at the top right)
+    int g_menuMusicVol = 1;                 // VI-MP: that music's volume, 0..100 (very low at first)
     bool g_fps = false;                     // the FPS counter in the game's top right corner (Settings)
     std::wstring g_benchName;               // a benchmark runs: its files' name (benchmark-<date>_<time>)
     std::atomic<bool> g_benchActive{ false };   // from the start of a benchmark until its results screen is closed
     std::wstring g_benchReport;             // the results screen's text
+    int g_benchScroll = 0, g_benchMax = 0;  // the results text, scrolled (pixels)
     bool g_benchOk = false;                 // the benchmark went to the end (there are results)
     constexpr int kBenchSeconds = 240;      // the benchmark's recorded play (4 minutes)
-    bool g_logs = false;                    // Content\logs\play.log written (Settings > Advanced; off: no log, crashes still reported)
+    bool g_logs = false;                    // Content\logs\VI-SP.log (VI-MP.log in multiplayer) written (Settings > Advanced; off: no log, crashes still reported)
     std::wstring g_playerName = L"Username";
     std::wstring g_mpServer, g_mpSession;   // VI-MP: the joined server and our session (vimp_client.inc)
+    std::wstring g_lobbyName;               // VI-MP: the joined server's name (WELCOME)
+    // VI-MP: the joined server's loading screen (LOADING): its picture and music (by hash, kept in
+    // Content\data\servers), its line and its Discord invite.
+    struct ServerLoading { std::string image, music; std::wstring text, discord; bool known = false; } g_srvLoading;
+    fs::path ServerFile(const std::string& hash, const wchar_t* ext) { return g_content / L"data" / L"servers" / (Widen(hash) + ext); }
+    fs::path ServerMusicFile()
+    {
+        std::error_code ec;
+        const fs::path f = g_srvLoading.music.empty() ? fs::path() : ServerFile(g_srvLoading.music, L".mp3");
+        return !f.empty() && fs::exists(f, ec) ? f : fs::path();
+    }
     std::string g_masterUrl = "http://127.0.0.1:30110";   // VI-MP: the master server list (launcher.ini master_list=)
     constexpr const wchar_t* kMpVersion = L"0.1.0";      // VI-MP's own version
+    void LayerLog(const std::wstring& text);   // Content\logs\VI-Launcher.log (vimp_client.inc)
+    void MenuMusicStop();                      // VI-MP's menus' music (vimp_client.inc)
+    void MenuMusicApply();
     std::wstring g_rate = L"60";            // options.ini frame_rate
 
-    fs::path PrefsFile() { return ExeDirectory() / L"launcher.ini"; }
+    // VI Launcher's choices in launcher.ini, VI-MP's in VI-MP.ini (made from launcher.ini the first time).
+    fs::path PrefsFile()
+    {
+        if (!IsMp())
+            return ExeDirectory() / L"launcher.ini";
+        const fs::path mp = ExeDirectory() / L"VI-MP.ini";
+        std::error_code ec;
+        if (!fs::exists(mp, ec))
+            fs::copy_file(ExeDirectory() / L"launcher.ini", mp, ec);
+        return mp;
+    }
 
     std::wstring CleanName(const std::wstring& s)
     {
@@ -864,6 +901,10 @@ namespace
                 g_display = line.find("windowed") != std::string::npos ? 1 : line.find("borderless") != std::string::npos ? 2 : 0;
             else if (line.rfind("mp_display=", 0) == 0)
                 g_mpDisplay = line.find("window") != std::string::npos ? 2 : line.find("borderless") != std::string::npos ? 1 : 0;
+            else if (line.rfind("menu_music=", 0) == 0)
+                g_menuMusicOn = line.find("off") == std::string::npos;
+            else if (line.rfind("menu_music_volume=", 0) == 0)
+                g_menuMusicVol = std::clamp(atoi(line.c_str() + 18), 0, 100);
             else if (line.rfind("music=", 0) == 0)
                 g_music = std::clamp(atoi(line.c_str() + 6), 0, 100) / 25 * 25;
             else if (line.rfind("fps=", 0) == 0)
@@ -890,6 +931,11 @@ namespace
         out << "display=" << (g_display == 1 ? "windowed" : g_display == 2 ? "borderless" : "fullscreen") << "\n";
         out << "mp_display=" << (g_mpDisplay == 2 ? "window" : g_mpDisplay == 1 ? "borderless" : "fullscreen") << "\n";
         out << "music=" << g_music << "\n";
+        if (IsMp())
+        {
+            out << "menu_music=" << (g_menuMusicOn ? "on" : "off") << "\n";
+            out << "menu_music_volume=" << g_menuMusicVol << "\n";
+        }
         out << "fps=" << (g_fps ? "on" : "off") << "\n";
         out << "logs=" << (g_logs ? "on" : "off") << "\n";
         out << "master_list=" << g_masterUrl << "\n";
@@ -1173,11 +1219,11 @@ namespace
     //   run "<game>" --execute [--console series-s] --stream-budget N   (the intro video plays)
     // in Content\, with only these LARP_* variables: cache and data folders in Content\,
     // the frame rate, the DLSS/FSR folders, DS triggers, automatic prompts, trainer.
-    // Output goes to Content\logs\play.log, written anew.
-    // VI-MP plays with its own game program, Content\bin\VI-MP Game.exe: the same program as
+    // Output goes to Content\logs\VI-SP.log (VI-MP.log for VI-MP), written anew.
+    // VI-MP plays with its own game program, Content\bin\VI-MP.exe: the same program as
     // VI-SP.exe under another name (VI-MP's title and icon), so both share the shader and
     // pipeline caches (Content\cache). Solo plays with VI-SP.exe.
-    constexpr const wchar_t* kMpRunner = L"VI-MP Game.exe";
+    constexpr const wchar_t* kMpRunner = L"VI-MP.exe";   // in Content\bin (VI-MP's menus are the VI-MP.exe beside Content)
     fs::path RunnerPath()
     {
         const fs::path bin = g_content / L"bin";
@@ -1188,7 +1234,7 @@ namespace
         return fs::exists(bin / L"IVGame.exe") ? bin / L"IVGame.exe" : bin / L"larp.exe";
     }
 
-    // VI-SP itself (VI-SP.exe or VI-MP Game.exe), not an older runner.
+    // VI-SP itself (VI-SP.exe or Content\bin\VI-MP.exe), not an older runner.
     bool IsViSp(const fs::path& runner) { return _wcsicmp(runner.filename().c_str(), L"VI-SP.exe") == 0 || _wcsicmp(runner.filename().c_str(), kMpRunner) == 0; }
 
     bool IsRunnerName(const wchar_t* exe) { return _wcsicmp(exe, L"VI-SP.exe") == 0 || _wcsicmp(exe, kMpRunner) == 0 || _wcsicmp(exe, L"IVGame.exe") == 0 || _wcsicmp(exe, L"larp.exe") == 0; }
@@ -1196,6 +1242,20 @@ namespace
     // The game: the runner this launcher started; else (a game already running, started by
     // VI-MP or the other launcher) the owner of a visible window whose program is the runner.
     // No list of every process is taken.
+    // Launch Server.exe already running (started from its folder or by Host).
+    bool ServerRunning()
+    {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE)
+            return false;
+        PROCESSENTRY32W e{ sizeof(e) };
+        bool found = false;
+        for (BOOL ok = Process32FirstW(snap, &e); ok && !found; ok = Process32NextW(snap, &e))
+            found = _wcsicmp(e.szExeFile, L"Launch Server.exe") == 0;
+        CloseHandle(snap);
+        return found;
+    }
+
     DWORD FindGamePid()
     {
         if (g_runner && WaitForSingleObject(g_runner, 0) == WAIT_TIMEOUT)
@@ -1212,7 +1272,9 @@ namespace
                 return TRUE;
             wchar_t path[MAX_PATH] = {};
             DWORD n = MAX_PATH;
-            const bool runner = QueryFullProcessImageNameW(proc, 0, path, &n) && IsRunnerName(fs::path(path).filename().c_str());
+            // A runner in Content\bin only (VI-MP's menus are a VI-MP.exe too, beside Content).
+            const bool runner = QueryFullProcessImageNameW(proc, 0, path, &n) && IsRunnerName(fs::path(path).filename().c_str()) &&
+                                _wcsicmp(fs::path(path).parent_path().c_str(), (g_content / L"bin").c_str()) == 0;
             CloseHandle(proc);
             if (runner)
             {
@@ -1573,6 +1635,7 @@ namespace
             return;
         }
         g_benchReport = BenchReport(r);
+        g_benchScroll = 0;
         std::ofstream out(dir / (name + L".txt"), std::ios::binary | std::ios::trunc);
         const std::string utf8 = Narrow(g_benchReport);
         out.write("\xEF\xBB\xBF", 3);
@@ -1628,13 +1691,25 @@ namespace
         vars.push_back(P + L"DISPLAY_MODE=" + (g_display == 1 ? L"windowed" : g_display == 2 ? L"borderless" : L"fullscreen"));
         // VI-SP: started from VI-MP (window title and icon).
         if (IsMp())
+        {
             vars.push_back(L"VI_MODE=mp");
+            vars.push_back(L"VI_SKIP_INTRO=1");   // VI-MP: no intro movie
+        }
         // VI-MP in a server's lobby: VI-MP.asi joins the same server as the game (walking sync).
         if (IsMp() && !g_mpSession.empty() && !g_mpServer.empty())
         {
             vars.push_back(L"VI_MP_SERVER=" + g_mpServer);
             vars.push_back(L"VI_MP_SESSION=" + g_mpSession);
             vars.push_back(L"VI_MP_NAME=" + g_playerName);
+            // The server's loading screen, drawn by VI-SP while the game loads.
+            vars.push_back(L"VI_LOADING_TITLE=" + g_lobbyName);
+            if (!g_srvLoading.text.empty())
+                vars.push_back(L"VI_LOADING_TEXT=" + g_srvLoading.text);
+            if (!g_srvLoading.discord.empty())
+                vars.push_back(L"VI_LOADING_DISCORD=" + g_srvLoading.discord);
+            std::error_code noFile;
+            if (!g_srvLoading.image.empty() && fs::exists(ServerFile(g_srvLoading.image, L".bmp"), noFile))
+                vars.push_back(L"VI_LOADING_IMAGE=" + ServerFile(g_srvLoading.image, L".bmp").wstring());
         }
         // Show FPS (Settings): the runner's small performance line (rate, frame time, 1 % low), top right.
         if (g_benchName.size())
@@ -1667,6 +1742,10 @@ namespace
         block += L'\0';
 
         std::wstring cmd = L"\"" + runner.wstring() + L"\" run \"" + title.wstring() + L"\" --execute";
+        if (IsMp())
+            MenuMusicStop();   // the game has its own music
+        if (IsMp())
+            LayerLog(L"launch " + runner.filename().wstring() + L", server " + (g_mpServer.empty() ? L"-" : g_mpServer) + L", session " + (g_mpSession.empty() ? L"no" : L"yes"));
         if (g_seriesS)
             cmd += L" --console series-s";
         cmd += L" --stream-budget " + Budget();
@@ -1675,7 +1754,7 @@ namespace
         SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
         // Logs off (Settings > Advanced): the runner's output goes nowhere; its crash reports
         // still go to Content\data\<title>\crashes.log.
-        HANDLE log = g_logs ? CreateFileW((content / L"logs" / L"play.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+        HANDLE log = g_logs ? CreateFileW((content / L"logs" / RunLogName()).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)
                             : CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
         STARTUPINFOW si{ sizeof(si) };
@@ -1721,7 +1800,7 @@ namespace
 
     void ReadPlayLog()
     {
-        const fs::path path = g_content / L"logs" / L"play.log";
+        const fs::path path = g_content / L"logs" / RunLogName();
         std::error_code ec;
         const std::uintmax_t size = fs::file_size(path, ec);
         if (ec || size <= g_splash.logRead)
@@ -1769,11 +1848,27 @@ namespace
         HBRUSH black = CreateSolidBrush(RGB(8, 6, 12));
         FillRect(mem, &c, black);
         DeleteObject(black);
-        if (g_loading || g_background)
+        if (IsMp() && g_serverCover)
+            DrawCover(mem, c, g_serverCover);
+        else if (g_loading || g_background)
             DrawCover(mem, c, g_loading ? g_loading : g_background);
         else
             Backdrop(mem, c, 0);
         const int cy = c.bottom - 60;
+        if (IsMp() && !g_lobbyName.empty())
+        {
+            // VI-MP: the joined server, its line and its Discord, top left.
+            SelectObject(mem, g_font.play);
+            ShadowText(mem, g_lobbyName, RECT{ 68, 54, c.right - 68, 110 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            SelectObject(mem, g_font.normal);
+            int y = 116;
+            for (const std::wstring& line : { g_srvLoading.text, g_srvLoading.discord.empty() ? std::wstring() : L"Discord : " + g_srvLoading.discord })
+                if (!line.empty())
+                {
+                    ShadowText(mem, line, RECT{ 70, y, c.right - 68, y + 30 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    y += 32;
+                }
+        }
         if (!g_splash.ready)
         {
             // Bottom left: a small spinning pink arc and the message.
@@ -1907,6 +2002,16 @@ namespace
                     keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
                     SendInput(2, keys, sizeof(INPUT));
                     g_splash.autoConfirmed = true;
+                    if (IsMp())
+                    {
+                        // VI-MP goes straight into the game: the loading music stops now (not at the intro).
+                        if (HANDLE stop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\VI-SP.MusicStop"))
+                        {
+                            SetEvent(stop);
+                            CloseHandle(stop);
+                        }
+                        mciSendStringW(L"stop bzmusic", nullptr, 0, nullptr);
+                    }
                     g_splash.autoConfirmAt = now + 1200;   // then the cover fades
                 }
                 else
@@ -2058,7 +2163,7 @@ namespace
         ShowWindow(g_splash.hwnd, SW_SHOWNOACTIVATE);
         SetTimer(g_splash.hwnd, kSplashTimer, 50, nullptr);
         // Music (assets/SplashAudio.mp3, RCDATA 2) looped at 5 % until the cover fades.
-        if (const fs::path music = ExtractMusic(); !music.empty())
+        if (const fs::path music = IsMp() && !ServerMusicFile().empty() ? ServerMusicFile() : ExtractMusic(); !music.empty())
         {
             const std::wstring open = L"open \"" + music.wstring() + L"\" type mpegvideo alias bzmusic";
             if (mciSendStringW(open.c_str(), nullptr, 0, nullptr) == 0)
@@ -2278,7 +2383,12 @@ namespace
             HBRUSH b = CreateSolidBrush(RGB(10, 8, 16));
             FillRect(mem, &all, b);
             DeleteObject(b);
-            if (soft)
+            if (IsMp() && g_background)
+            {
+                // VI-MP: its own violet sky with palms (RCDATA 23), as it is: the game's menus' look.
+                DrawCover(mem, all, g_background);
+            }
+            else if (soft)
             {
                 // Blurred: drawn at a quarter of the size (smoothly), blurred there, then brought back
                 // to full size with a bilinear filter: soft, no blocks.
@@ -2357,10 +2467,13 @@ namespace
             // Darker top (the title) and bottom (the hints), and darker sides (in screen pixels).
             const int k = std::max(1, static_cast<int>(dev.w * 1000 / std::max<LONG>(1, client.right)));   // per mille: layout units to pixels
             auto U = [&](int v) { return v * k / 1000; };
-            BlendGradient(mem, RECT{ 0, 0, dev.w, U(150) }, RGB(8, 6, 14), RGB(8, 6, 14), 150, 0, 1.0f, true);
-            BlendGradient(mem, RECT{ 0, dev.h - U(240), dev.w, dev.h }, RGB(8, 6, 14), RGB(8, 6, 14), 0, 190, 1.3f, true);
-            BlendGradient(mem, RECT{ 0, 0, U(220), dev.h }, RGB(8, 6, 14), RGB(8, 6, 14), 120, 0, 1.2f);
-            BlendGradient(mem, RECT{ dev.w - U(220), 0, dev.w, dev.h }, RGB(8, 6, 14), RGB(8, 6, 14), 0, 120, 1.0f / 1.2f);
+            if (!(IsMp() && g_background))
+            {
+                BlendGradient(mem, RECT{ 0, 0, dev.w, U(150) }, RGB(8, 6, 14), RGB(8, 6, 14), 150, 0, 1.0f, true);
+                BlendGradient(mem, RECT{ 0, dev.h - U(240), dev.w, dev.h }, RGB(8, 6, 14), RGB(8, 6, 14), 0, 190, 1.3f, true);
+                BlendGradient(mem, RECT{ 0, 0, U(220), dev.h }, RGB(8, 6, 14), RGB(8, 6, 14), 120, 0, 1.2f);
+                BlendGradient(mem, RECT{ dev.w - U(220), 0, dev.w, dev.h }, RGB(8, 6, 14), RGB(8, 6, 14), 0, 120, 1.0f / 1.2f);
+            }
             SelectObject(mem, old);
             DeleteDC(mem);
         }
@@ -2383,6 +2496,13 @@ namespace
     // A panel: near-opaque dark, a hairline border, a pink-to-purple line on top.
     void Panel(HDC dc, const RECT& r)
     {
+        if (IsMp())
+        {
+            // VI-MP, like the game's own menus: a light violet veil, a thin line, no box.
+            FillBox(dc, r, 0, RGB(46, 18, 58), 120);
+            BlendRect(dc, RECT{ r.left, r.top, r.right, r.top + 1 }, kWhite, 60);
+            return;
+        }
         FillBox(dc, r, 0, kPanel, 222);
         BoxOutline(dc, r, 0, kWhite, 22, 1);
         BoxShape(dc, RECT{ r.left, r.top, r.right, r.top + 3 }, 0, kPink, kPurple, 255, 255);
@@ -2915,7 +3035,7 @@ namespace
     enum class Screen { Menu, Settings, Updates, Browser, Lobby, Bench, Profile, Friends, Init };
 
     // The benchmark's results screen: the report, and Copy for Discord / Open the folder / Close.
-    RECT g_benchPanel{}, g_benchSide{}, g_benchButtons[3]{};
+    RECT g_benchPanel{}, g_benchSide{}, g_benchButtons[3]{}, g_benchView{};
     Anim g_benchAnim[3];
     int g_benchFocus = 0;
     bool g_benchCopied = false;
@@ -3126,6 +3246,9 @@ namespace
     }
 
 #include "../../vi-mp/client/vimp_client.inc"
+#if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
+#include "../../vi-mp/client/vimp_social.inc"
+#endif
 
     // --- Layout ---------------------------------------------------------------------------
     void Layout(const RECT& c)
@@ -3289,10 +3412,29 @@ namespace
                   RECT{ g_benchPanel.left + 24, g_benchPanel.top + 36, g_benchPanel.right - 24, g_benchPanel.top + 66 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE, kWhite);
         Rule(dc, g_benchPanel.left + 24, g_benchPanel.right - 24, g_benchPanel.top + 76, 22);
         SelectObject(dc, g_font.tiny);
-        RECT body{ g_benchPanel.left + 24, g_benchPanel.top + 88, g_benchPanel.right - 24, g_benchPanel.bottom - 16 };
+        // The report scrolls (mouse wheel, pad up/down, or the bar on the right).
+        const RECT view{ g_benchPanel.left + 24, g_benchPanel.top + 88, g_benchPanel.right - 40, g_benchPanel.bottom - 16 };
+        RECT measure{ view.left, 0, view.right, 0 };
+        DrawTextW(dc, g_benchReport.c_str(), -1, &measure, DT_LEFT | DT_WORDBREAK | DT_EXPANDTABS | DT_CALCRECT);
+        g_benchView = view;
+        g_benchMax = std::max(0, static_cast<int>(measure.bottom - measure.top) - static_cast<int>(view.bottom - view.top));
+        g_benchScroll = std::clamp(g_benchScroll, 0, g_benchMax);
+        const int saved = SaveDC(dc);
+        IntersectClipRect(dc, view.left, view.top, view.right, view.bottom);
+        RECT body{ view.left, view.top - g_benchScroll, view.right, view.top - g_benchScroll + (measure.bottom - measure.top) + 4 };
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(214, 206, 228));
-        DrawTextW(dc, g_benchReport.c_str(), -1, &body, DT_LEFT | DT_WORDBREAK | DT_EXPANDTABS | DT_END_ELLIPSIS);
+        DrawTextW(dc, g_benchReport.c_str(), -1, &body, DT_LEFT | DT_WORDBREAK | DT_EXPANDTABS);
+        RestoreDC(dc, saved);
+        if (g_benchMax > 0)
+        {
+            const RECT track{ view.right + 10, view.top, view.right + 16, view.bottom };
+            const int th = track.bottom - track.top;
+            const int h = std::max(30, th * th / (th + g_benchMax));
+            const int y = track.top + (th - h) * g_benchScroll / g_benchMax;
+            FillBox(dc, track, 0, kWhite, 22);
+            BoxShape(dc, RECT{ track.left, y, track.right, y + h }, 0, kPink, kPurple, 240, 240, true);
+        }
         Panel(dc, g_benchSide);
         Label(dc, T(L"Saved in", L"Enregistré dans"), RECT{ g_benchSide.left + 20, g_benchSide.top + 16, g_benchSide.right - 20, g_benchSide.top + 36 });
         SelectObject(dc, g_font.normal);
@@ -3341,7 +3483,12 @@ namespace
         {
             AllowSetForegroundWindow(ASFW_ANY);
             if (Launch())
+            {
+#if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
+                social::Presence(g_lobbyName, static_cast<int>(g_lobbyPlayers.size()), 0);   // "VI-MP | server | players" on Discord
+#endif
                 AfterLaunch(hwnd);   // VI-MP stays (hidden) with the connection while the game runs
+            }
         }
         else if (b == 1)
             ShowScreen(hwnd, Screen::Settings);   // still connected; Back comes back to the lobby
@@ -3631,7 +3778,7 @@ namespace
         const bool mp = IsMp();
         if (HANDLE t = CreateThread(nullptr, 0, [](LPVOID mpFlag) -> DWORD
             {
-                const fs::path music = ExtractMusic();
+                const fs::path music = mpFlag && !ServerMusicFile().empty() ? ServerMusicFile() : ExtractMusic();
                 const bool playing = g_music > 0 && !music.empty() &&
                     mciSendStringW((L"open \"" + music.wstring() + L"\" type mpegvideo alias vimusic").c_str(), nullptr, 0, nullptr) == 0;
                 if (playing)
@@ -3648,7 +3795,7 @@ namespace
                     for (int v = g_music; v > 0; v -= 5)
                     {
                         mciSendStringW((L"setaudio vimusic volume to " + std::to_wstring(v)).c_str(), nullptr, 0, nullptr);
-                        Sleep(100);
+                        Sleep(mpFlag ? 25 : 100);   // VI-MP: a quick fade, the game starts at once
                     }
                     mciSendStringW(L"close vimusic", nullptr, 0, nullptr);
                 }
@@ -3812,7 +3959,7 @@ namespace
                 NetConnect(g_address);
             }
             break;
-        case 1:   // Host: our dedicated server on this PC, then join it
+        case 1:   // Host: Launch Server in its own window (its console: commands, players, bans), then join it
         {
             const fs::path server = ExeDirectory() / L"Server" / L"Launch Server.exe";
             if (!fs::exists(server))
@@ -3820,17 +3967,17 @@ namespace
                 g_status = T(L"Server\\Launch Server.exe not found next to VI-MP.exe.", L"Server\\Launch Server.exe introuvable à côté de VI-MP.exe.");
                 break;
             }
-            if (!g_serverProc)
+            if (!ServerRunning())
             {
-                // Hidden, no setup questions: server.cfg is written with defaults the first time.
+                // Its own console window, as when started from the folder; it keeps running after VI-MP closes.
                 std::wstring cmd = L"\"" + server.wstring() + L"\" --no-setup";
                 STARTUPINFOW si{ sizeof(si) };
                 PROCESS_INFORMATION pi{};
-                if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, server.parent_path().c_str(), &si, &pi))
+                if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, server.parent_path().c_str(), &si, &pi))
                 {
                     CloseHandle(pi.hThread);
-                    g_serverProc = pi.hProcess;
-                    Sleep(600);   // the server listens
+                    CloseHandle(pi.hProcess);
+                    Sleep(800);   // the server listens
                 }
             }
             g_address = L"127.0.0.1:" + std::to_wstring(kDefaultPort);
@@ -3988,6 +4135,9 @@ namespace
         }
         else if (cmd == L"DISCORDOK" && f.size() >= 3)
         {
+#if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
+            social::Start();   // friends, Rich Presence and the global chat (linked once on this PC)
+#endif
             g_discordId = Narrow(f[1]);
             g_discordName = f[2];
             g_discordAvatar = f.size() >= 4 ? Narrow(f[3]) : std::string();
@@ -4083,11 +4233,24 @@ namespace
             g_status.clear();
             g_screen = Screen::Lobby;
             RememberServer(g_mpServer, g_lobbyName);   // the list keeps the servers joined
+            g_srvLoading = {};
+            g_autoPlay = true;                         // no lobby: the game starts once ready
         }
         else if (cmd == L"SERVERADDR" && f.size() >= 2)
             g_mpServer = f[1];
         else if (cmd == L"SESSION" && f.size() >= 2)
             g_mpSession = f[1];
+        else if (cmd == L"LOADING")
+        {
+            OnServerLoading(f);
+            MaybeAutoPlay(hwnd);
+        }
+        else if (cmd == L"ASSETDATA" || cmd == L"ASSETEND")
+        {
+            OnServerAsset(f, cmd == L"ASSETEND");
+            if (cmd == L"ASSETEND")
+                MaybeAutoPlay(hwnd);
+        }
         else if (cmd == L"PLAYERS")
             g_lobbyPlayers.assign(f.begin() + 1, f.end());
         else if (cmd == L"CHAT" && f.size() >= 3)
@@ -4237,6 +4400,8 @@ namespace
             const int first = g_benchOk ? 0 : 1;
             if (act == Act::Up || act == Act::Down)
                 g_benchFocus = std::clamp(g_benchFocus + (act == Act::Up ? -1 : 1), first, 2);
+            else if (act == Act::PrevTab || act == Act::NextTab)   // PgUp/PgDn, LB/RB: the report scrolls
+                g_benchScroll = std::clamp(g_benchScroll + (act == Act::PrevTab ? -240 : 240), 0, g_benchMax);
             else if (act == Act::Ok)
                 BenchButton(hwnd, std::max(g_benchFocus, first));
             else if (act == Act::Back)
@@ -4451,6 +4616,11 @@ namespace
                 g_scroll = std::clamp(g_scroll - GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * 3, 0, MaxScroll());
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
+            else if (g_screen == Screen::Bench)
+            {
+                g_benchScroll = std::clamp(g_benchScroll - GET_WHEEL_DELTA_WPARAM(wp) * 60 / WHEEL_DELTA, 0, g_benchMax);
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
             return 0;
         case WM_LBUTTONDOWN:
         {
@@ -4460,6 +4630,12 @@ namespace
             {
                 g_dragThumb = true;
                 ScrollTo(pt.y);
+                return 0;
+            }
+            if (IsMp() && g_screen != Screen::Init && MusicClick(pt))
+            {
+                ReleaseCapture();
+                InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
             HoverAt(pt);
@@ -4788,6 +4964,9 @@ namespace
         case WM_TIMER:
             if (wp == kAnimTimer)
             {
+#if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
+                social::Tick();   // the Social SDK's callbacks, also while the game runs (VI-MP hidden)
+#endif
                 if (IsWindowVisible(hwnd))
                 {
                     OnAct(hwnd, PollPad());
@@ -4881,6 +5060,7 @@ namespace
         case WM_ERASEBKGND:
             return 1;
         case WM_DESTROY:
+            MenuMusicStop();
             if (g_iniDirty)
                 SaveSettingsIni();
             if (!g_splash.hwnd || !IsWindow(g_splash.hwnd))
@@ -4926,6 +5106,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     g_hasSave = HasSave();
     g_pad = DetectPad();
     g_background = LoadImageResource(4, 1920);
+    if (IsMp())
+        if (Image mp = LoadImageResource(23, 1920))
+            g_background = mp;   // VI-MP: its violet sky with palms (src/launcher/art/vimp_bg.jpg)
     g_loading = LoadImageResource(3, 2560);
     for (int i = 0; i < 4; ++i)
         g_tileImage[i] = LoadImageResource(10 + i, 1280);
@@ -5025,6 +5208,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         ApplyMpDisplay(hwnd);
     if (IsMp())
         StartInit(hwnd);   // "VI-MP - Initialisation": Discord sign-in, then the menus
+        MenuMusicApply();
     if (const wchar_t* t = wcsstr(cmd, L"--test-full="))
     {
         // test: full-screen drawing at a given size, behind the other windows (for a capture).

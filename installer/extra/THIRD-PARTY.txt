@@ -11,9 +11,13 @@ https://github.com/larpcity/larp/releases/tag/v1.3.0). They belong to their owne
 VI-SP.exe is a modified version of LarpCity, GPL-3.0 (VI-SP-LICENSE.txt),
 source: https://github.com/elaaabozak/VI-SP
 
-VI-MP in game (Content\bin\mp\, loaded only by VI-MP Game.exe):
+VI-MP in game (Content\bin\mp\, loaded only by Content\bin\VI-MP.exe):
 - ScriptHookVI.dll  ScriptHookVI by nanoeray, MIT (https://github.com/nanoeray/ScriptHookVI).
 - mods\VI-MP\VI-MP.asi  VI-MP's own mod, GPL-3.0. The game's native hashes and argument layouts it
   uses were identified by VIMenu (https://github.com/Geckomacabre/VIMenu), ReVIved-MP
   (https://github.com/DerpyLeader/ReVIved-MP, GPL-3.0) and nanoeray's ScriptHookVI; its sync design
   follows vimp (https://github.com/Geckomacabre/vimp, GPL-3.0). Only facts are taken from them, no code.
+  The way it asks the game to make a ped (the running script's ped task token, the task pinned until
+  done, the ped read from the finished task) and the list of everyday character models follow VISE by
+  letilav0 (https://github.com/letilav0/VISE, MIT License, Copyright (c) 2026 letilav0), whose model
+  list derives from ACDevkit/Kerosene (MIT).

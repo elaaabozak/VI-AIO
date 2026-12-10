@@ -20,10 +20,14 @@ if not "%B1%"=="mp-sync" goto failed
 if not "%B2%"=="mp-sync" goto failed
 
 git -C vi-mp add -u >> "%LOG%" 2>&1 || goto failed
+rem New files of the code folders too (.gitignore keeps builds, logs and secrets out).
+git -C vi-mp add client plugin server shvi docs >> "%LOG%" 2>&1
 git -C vi-mp diff --cached --quiet || git -C vi-mp commit -F "%MSGFILE%" >> "%LOG%" 2>&1
 git -C vi-mp push origin mp-sync >> "%LOG%" 2>&1 || goto failed
 
 git add -u >> "%LOG%" 2>&1 || goto failed
+rem New files of the code folders too (.gitignore keeps builds, logs, assets and secrets out).
+git add src branding docs installer >> "%LOG%" 2>&1
 rem Our scripts next to this one (new ones too).
 git add -- *.bat >> "%LOG%" 2>&1
 git add vi-mp >> "%LOG%" 2>&1

@@ -892,7 +892,7 @@ mod tests {
         );
         let outcome = apply(&mut s, plan(&parse(&text).unwrap()));
         let saved = std::fs::read_to_string(&path).unwrap_or_default();
-        let menu_file = std::fs::read_to_string(dir.join("menu_style.ini")).unwrap_or_default();
+        let menu_file = std::fs::read_to_string(dir.join("temp").join("menu_style.ini")).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!((outcome.applied, outcome.skipped.len(), outcome.ignored), (2, 1, 1));
         assert_eq!(s.opts[gamma].wanted, Some(0));

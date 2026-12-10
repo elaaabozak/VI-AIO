@@ -116,7 +116,7 @@ fn lang() -> u8 {
 }
 
 /// Whether the game was started from VI-MP (`VI_MODE=mp`), or runs as VI-MP's own game
-/// program (`VI-MP Game.exe`: the same program as VI-SP.exe under another name, so both
+/// program (`Content\bin\VI-MP.exe`: the same program as VI-SP.exe under another name, so both
 /// share the shader and pipeline caches): its window then has VI-MP's title and icon.
 fn multiplayer() -> bool {
     std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"))
@@ -239,14 +239,17 @@ fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     r as u32 | (g as u32) << 8 | (b as u32) << 16
 }
 
-/// The loading picture, `loading.bmp` beside the exe (loaded once; null when none).
+/// The loading picture (loaded once; null when none): in VI-MP the joined server's own one
+/// (`VI_LOADING_IMAGE`, a .bmp VI-MP made from the server's picture), else `loading.bmp`
+/// beside the exe.
 fn picture() -> HBITMAP {
     static PICTURE: AtomicUsize = AtomicUsize::new(usize::MAX);
     let p = PICTURE.load(Ordering::Relaxed);
     if p != usize::MAX {
         return p as HBITMAP;
     }
-    let path = std::env::current_exe().ok().map(|e| e.with_file_name("loading.bmp"));
+    let server = std::env::var_os("VI_LOADING_IMAGE").map(std::path::PathBuf::from).filter(|p| p.exists());
+    let path = server.or_else(|| std::env::current_exe().ok().map(|e| e.with_file_name("loading.bmp")));
     let bmp = path
         .filter(|p| p.exists())
         .map(|p| {
@@ -369,7 +372,30 @@ fn paint(width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let of = SelectObject(dc, normal);
         let done = DONE.load(Ordering::Relaxed);
         let lang = lang();
+        // VI-MP: the joined server's name, its line and its Discord, top left.
+        let server = std::env::var("VI_LOADING_TITLE").ok().filter(|t| !t.trim().is_empty());
+        if multiplayer() {
+            if let Some(name) = &server {
+                let big = font(-px(44.0), FW_BOLD as i32);
+                SelectObject(dc, big);
+                text(dc, name, RECT { left: px(68.0), top: px(54.0), right: w - px(68.0), bottom: px(110.0) }, DT_LEFT | DT_SINGLELINE, rgb(255, 255, 255));
+                SelectObject(dc, normal);
+                let mut y = px(116.0);
+                for key in ["VI_LOADING_TEXT", "VI_LOADING_DISCORD"] {
+                    if let Some(line) = std::env::var(key).ok().filter(|t| !t.trim().is_empty()) {
+                        let line = if key == "VI_LOADING_DISCORD" { format!("Discord : {line}") } else { line };
+                        text(dc, &line, RECT { left: px(70.0), top: y, right: w - px(68.0), bottom: y + px(30.0) }, DT_LEFT | DT_SINGLELINE, rgb(255, 170, 215));
+                        y += px(32.0);
+                    }
+                }
+                DeleteObject(big);
+            }
+        }
+        let joining = multiplayer() && server.is_some();
         let message = match (done, lang) {
+            (true, 1) if joining => format!("Connexion à {}...", server.as_deref().unwrap_or("")),
+            (true, 2) if joining => format!("Подключение к {}...", server.as_deref().unwrap_or("")),
+            (true, _) if joining => format!("Joining {}...", server.as_deref().unwrap_or("")),
             (true, 1) => "Lancement du jeu...".to_owned(),
             (true, 2) => "Запуск игры...".to_owned(),
             (true, _) => "Starting the game...".to_owned(),
@@ -643,8 +669,10 @@ pub fn attach(parent: HWND) {
         let mut music = true;
         loop {
             let on = step();
-            // The music goes (faded by the launcher) when the intro plays or the cover goes.
-            if music && (!on || (DONE.load(Ordering::Relaxed) && super::bink::intro_playing())) {
+            // The music goes (faded by the launcher) when the intro plays or the cover goes; in
+            // VI-MP (no intro) as soon as the game is confirmed into, when the pipelines are made.
+            let done = DONE.load(Ordering::Relaxed);
+            if music && (!on || (done && (multiplayer() || super::bink::intro_playing()))) {
                 stop_music();
                 music = false;
             }

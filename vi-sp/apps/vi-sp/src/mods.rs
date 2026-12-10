@@ -430,7 +430,7 @@ pub fn load_all(host: crate::host_name::Guard) {
     drop(host);
 }
 
-/// VI-MP: `VI-MP Game.exe` (or `VI_MODE=mp`) loads ScriptHookVI from `mp\ScriptHookVI.dll`
+/// VI-MP: `Content\bin\VI-MP.exe` (or `VI_MODE=mp`) loads ScriptHookVI from `mp\ScriptHookVI.dll`
 /// beside it, which then loads VI-MP's mod from `mp\mods\`. Solo (`VI-SP.exe`) never does.
 fn load_multiplayer() {
     let Ok(exe) = std::env::current_exe() else { return };
@@ -441,19 +441,40 @@ fn load_multiplayer() {
     if !(named_mp || mode_mp) {
         return;
     }
-    let Some(dll) = exe.parent().map(|d| d.join("mp").join("ScriptHookVI.dll")) else { return };
+    let Some(bin) = exe.parent() else { return };
+    let dll = bin.join("mp").join("ScriptHookVI.dll");
+    // Always written (Logs on or off): Content\logs\vi-mp-game.log, what the multiplayer layer did.
+    let say = |line: &str| {
+        use std::io::Write;
+        let logs = bin.parent().map(|c| c.join("logs"));
+        if let Some(logs) = logs {
+            let _ = std::fs::create_dir_all(&logs);
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(logs.join("vi-mp-game.log")) {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+    };
+    say(&format!(
+        "VI-MP game: {} (named {named_mp}, VI_MODE mp {mode_mp}), server {:?}, session {}",
+        exe.display(),
+        std::env::var("VI_MP_SERVER").unwrap_or_default(),
+        if std::env::var("VI_MP_SESSION").is_ok_and(|s| !s.is_empty()) { "yes" } else { "no" }
+    ));
     if !dll.is_file() {
         tracing::info!(path = %dll.display(), "VI-MP: no ScriptHookVI, multiplayer layer off");
+        say(&format!("VI-MP game: {} missing: multiplayer layer off", dll.display()));
         return;
     }
     match load_library(&dll) {
         Ok(()) => {
             tracing::info!(path = %dll.display(), "VI-MP: ScriptHookVI loaded");
             eprintln!("VI-MP: ScriptHookVI loaded ({}).", dll.display());
+            say(&format!("VI-MP game: ScriptHookVI loaded ({})", dll.display()));
         }
         Err(code) => {
             tracing::warn!(path = %dll.display(), code, "VI-MP: ScriptHookVI failed to load");
             eprintln!("VI-MP: ScriptHookVI failed to load ({}, error {code}).", dll.display());
+            say(&format!("VI-MP game: ScriptHookVI failed to load ({}, Windows error {code})", dll.display()));
         }
     }
 }

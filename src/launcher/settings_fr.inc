@@ -10,7 +10,7 @@
     { L"directional_screen_space_shadow_quality", L"Ombres solaires écran", L"Qualité des ombres solaires en espace écran." },
     { L"directional_shadow_quality", L"Ombres du soleil", L"Qualité des ombres du soleil." },
     { L"exposure", L"Exposition (EV)", L"Décalage de luminosité en direct en EV pour l'image finale (-2,0 à +2,0 EV). Sans redémarrage." },
-    { L"first_person", L"Vue à la première personne", L"Vue depuis les yeux du personnage, à pied et en conduisant (présente dans le jeu, sans commande pour l'activer). F7 la bascule aussi. Version du jeu 1.0.2.1 uniquement." },
+    { L"first_person", L"Vue à la première personne", L"Vue depuis les yeux du personnage, à pied et en conduisant (présente dans le jeu, sans commande pour l'activer). F7 en jeu y passe à tout moment, même si cette option est désactivée. Version du jeu 1.0.2.1 uniquement." },
     { L"frame_generation", L"Génération d'images", L"Images générées entre chaque image du titre : 1 à 3 (2x à 4x ; FSR en génère 1). Nécessite DLSS ou FSR." },
     { L"frame_generator", L"Générateur d'images", L"Générateur d'images intermédiaires : NVIDIA DLSS ou AMD FSR. Compatible avec les deux upscalers." },
     { L"frame_rate", L"Limite d'IPS", L"Images par seconde visées : définit l'intervalle d'image et le pas minimal de l'horloge du jeu." },

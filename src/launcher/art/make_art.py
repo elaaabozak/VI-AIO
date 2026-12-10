@@ -213,8 +213,10 @@ def host():
         person(d, x, y+4*S, r*0.62, (255, 255, 255))
     return img
 
-for name, fn in [('vimp_play', play_online), ('vimp_host', host)]:
-    im = fn().resize((W, H), Image.LANCZOS)
-    im.save(f'/home/claude/art/{name}.jpg', quality=90)
-    im.resize((W//3, H//3)).save(f'/home/claude/art/{name}_small.png')
-print('ok')
+if __name__ == '__main__':
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name, fn in [('vimp_play', play_online), ('vimp_host', host)]:
+        im = fn().resize((W, H), Image.LANCZOS)
+        im.save(os.path.join(here, f'{name}.jpg'), quality=90)
+    print('ok')
