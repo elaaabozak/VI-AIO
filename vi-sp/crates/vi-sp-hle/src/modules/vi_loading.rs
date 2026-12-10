@@ -115,50 +115,20 @@ pub fn window_title() -> &'static str {
     if multiplayer() { "VI-MP" } else { "VI-SP" }
 }
 
-// --- The loading music: `VI_MUSIC` (the launcher's splash music) looped at 5 % through
-// MCI while the loading screen shows, faded out when the intro plays or the cover goes.
-// All MCI calls are made on the loading screen's thread.
-#[link(name = "winmm")]
-unsafe extern "system" {
-    fn mciSendStringW(command: *const u16, ret: *mut u16, ret_len: u32, callback: HWND) -> u32;
-}
-
-fn mci(command: &str) -> bool {
-    let w = wide(command);
-    // SAFETY: a NUL-terminated command, no return buffer.
-    unsafe { mciSendStringW(w.as_ptr(), std::ptr::null_mut(), 0, std::ptr::null_mut()) == 0 }
-}
-
-/// The music's volume, 0..=1000 (MCI); 50 as the launcher played it. -1: not open.
-const MUSIC_VOLUME: i32 = 50;
-
-struct Music {
-    volume: i32,
-}
-
-impl Music {
-    fn open() -> Option<Music> {
-        let path = std::env::var("VI_MUSIC").ok().filter(|p| std::path::Path::new(p).is_file())?;
-        if !mci(&format!("open \"{path}\" type mpegvideo alias visp_music")) {
-            tracing::warn!("VI-SP loading screen: the music could not be opened");
-            return None;
+// --- The loading music: VI's launcher plays it (hidden) while this screen shows, and
+// fades it out when the event "Local\VI-SP.MusicStop" is set: when the intro starts or
+// the cover goes. (Playing it here, through MCI, crashed the runner.)
+fn stop_music() {
+    use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+    let name = wide(r"Local\VI-SP.MusicStop");
+    // SAFETY: a NUL-terminated name; the handle is closed at once.
+    unsafe {
+        let event = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
+        if !event.is_null() {
+            SetEvent(event);
+            windows_sys::Win32::Foundation::CloseHandle(event);
         }
-        mci(&format!("setaudio visp_music volume to {MUSIC_VOLUME}"));
-        mci("play visp_music repeat");
-        Some(Music { volume: MUSIC_VOLUME })
     }
-
-    /// One step of a fade out (about 1 s); true once silent and closed.
-    fn fade(&mut self) -> bool {
-        self.volume = (self.volume - 8).max(0);
-        if self.volume == 0 {
-            mci("close visp_music");
-            return true;
-        }
-        mci(&format!("setaudio visp_music volume to {}", self.volume));
-        false
-    }
-
 }
 
 // --- The time left: pipelines made per second over the last [`RATE_WINDOW_MS`], the
@@ -565,21 +535,18 @@ pub fn attach(parent: HWND) {
     vi_sp_gpu::overlay::show_painted(Arc::new(paint));
     let spawned = std::thread::Builder::new().name("vi-sp-loading".into()).spawn(|| {
         tracing::info!("VI-SP loading screen: shown over the title's frames");
-        let mut music = Music::open();
-        let mut fading = false;
-        let mut gone = false;
+        let mut music = true;
         loop {
-            let on = !gone && step();
-            gone = !on;
-            // The music goes (faded) when the intro plays or the cover goes.
-            fading = fading || !on || (DONE.load(Ordering::Relaxed) && super::bink::intro_playing());
-            if fading && music.as_mut().is_some_and(Music::fade) {
-                music = None;
+            let on = step();
+            // The music goes (faded by the launcher) when the intro plays or the cover goes.
+            if music && (!on || (DONE.load(Ordering::Relaxed) && super::bink::intro_playing())) {
+                stop_music();
+                music = false;
             }
-            if !on && music.is_none() {
+            if !on {
                 break;
             }
-            std::thread::sleep(if on { EVERY } else { Duration::from_millis(100) });
+            std::thread::sleep(EVERY);
         }
     });
     if let Err(e) = spawned {

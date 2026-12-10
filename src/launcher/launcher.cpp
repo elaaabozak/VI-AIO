@@ -963,11 +963,9 @@ namespace
         vars.push_back(P + L"TRAINER=1");
         // Display mode (Settings): windowed, borderless, or full screen (a borderless window over the monitor).
         vars.push_back(P + L"DISPLAY_MODE=" + (g_display == 1 ? L"windowed" : g_display == 2 ? L"borderless" : L"fullscreen"));
-        // VI-SP: started from VI-MP (window title and icon), and the loading screen's music.
+        // VI-SP: started from VI-MP (window title and icon).
         if (IsMp())
             vars.push_back(L"VI_MODE=mp");
-        if (const fs::path music = ExtractMusic(); !music.empty())
-            vars.push_back(L"VI_MUSIC=" + music.wstring());
         // Logs off: only errors are even formatted (a little less work per frame).
         if (!g_logs)
             vars.push_back(P + L"LOG=error");
@@ -2765,7 +2763,44 @@ namespace
             ShowSplash();
             return;
         }
-        if (IsMp() && g_runner)
+        // The loading screen's music, played here (hidden) while VI-SP compiles its shaders:
+        // VI-SP sets the event "Local\VI-SP.MusicStop" when its intro starts or its loading
+        // screen goes; the music then fades out. Solo: the launcher ends after that.
+        static HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, L"Local\\VI-SP.MusicStop");
+        if (stop)
+            ResetEvent(stop);
+        const bool mp = IsMp();
+        if (HANDLE t = CreateThread(nullptr, 0, [](LPVOID mpFlag) -> DWORD
+            {
+                const fs::path music = ExtractMusic();
+                const bool playing = !music.empty() &&
+                    mciSendStringW((L"open \"" + music.wstring() + L"\" type mpegvideo alias vimusic").c_str(), nullptr, 0, nullptr) == 0;
+                if (playing)
+                {
+                    mciSendStringW(L"setaudio vimusic volume to 50", nullptr, 0, nullptr);
+                    mciSendStringW(L"play vimusic repeat", nullptr, 0, nullptr);
+                    HANDLE waits[2]{};
+                    DWORD n = 0;
+                    for (HANDLE h : { stop, g_runner })
+                        if (h)
+                            waits[n++] = h;
+                    if (n)
+                        WaitForMultipleObjects(n, waits, FALSE, 60 * 60 * 1000);
+                    for (int v = 50; v > 0; v -= 5)
+                    {
+                        mciSendStringW((L"setaudio vimusic volume to " + std::to_wstring(v)).c_str(), nullptr, 0, nullptr);
+                        Sleep(100);
+                    }
+                    mciSendStringW(L"close vimusic", nullptr, 0, nullptr);
+                }
+                if (!mpFlag)
+                    PostMessageW(g_main, kGameEnded, 0, 0);   // solo: the launcher's work is done
+                return 0;
+            }, mp ? reinterpret_cast<LPVOID>(1) : nullptr, 0, nullptr))
+            CloseHandle(t);
+        else if (!mp)
+            DestroyWindow(hwnd);
+        if (mp && g_runner)
         {
             CreateThread(nullptr, 0, [](LPVOID) -> DWORD
             {
@@ -2773,9 +2808,7 @@ namespace
                 PostMessageW(g_main, kGameEnded, 0, 0);
                 return 0;
             }, nullptr, 0, nullptr);
-            return;
         }
-        DestroyWindow(hwnd);
     }
 
     void Play(HWND hwnd)
