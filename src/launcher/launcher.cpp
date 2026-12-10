@@ -2837,13 +2837,30 @@ namespace
     {
         const std::vector<std::wstring> f = Fields(line);
         const std::wstring& cmd = f[0];
-        if (cmd == L"NEEDAUTH" && f.size() >= 3)
+        if (cmd == L"NEEDAUTH" && f.size() >= 5)
+        {
+            g_authUrl = Narrow(f[3]);
+            g_authNonce = Narrow(f[4]);
             DiscordLogin(f[1], f[2]);
+        }
+        else if (cmd == L"NEEDAUTH")
+        {
+            g_status = T(L"This server is too old for this VI-MP.", L"Ce serveur est trop ancien pour ce VI-MP.");
+            NetLeave();
+        }
         else if (cmd == L"LOGINCODE" && f.size() >= 2)
+        {
+            g_netStatus = T(L"Checking your Discord account...", L"Vérification de ton compte Discord...");
+            g_status = g_netStatus;
+            AskTicket(Narrow(f[1]));
+        }
+        else if (cmd == L"TICKET" && f.size() >= 2)
             NetSend(L"AUTH\t" + f[1]);
         else if (cmd == L"LOGINFAILED")
         {
-            g_status = T(L"Discord sign-in cancelled.", L"Connexion Discord annulée.");
+            g_status = f.size() >= 2 && f[1] == L"auth" ? T(L"Discord sign-in: the VI-MP sign-in service cannot be reached.", L"Connexion Discord : le service de connexion VI-MP est injoignable.")
+                     : f.size() >= 2 ? T(L"Discord sign-in failed: ", L"Connexion Discord échouée : ") + f[1]
+                                     : T(L"Discord sign-in cancelled.", L"Connexion Discord annulée.");
             NetLeave();
         }
         else if (cmd == L"AUTHOK" && f.size() >= 2)
