@@ -1,11 +1,11 @@
-# VI Launcher
+# VI-SP
 
-![VI Launcher](docs/screenshot-1.0.3.png)
+![VI-SP](docs/screenshot-1.0.3.png)
 
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/nRYZYmhGqx)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
 
 [English](#english) · [Français](#français)
 
@@ -13,105 +13,101 @@ No game files are included or linked here: you need your own, legally obtained c
 
 ## English
 
+### What it is
+An all-in-one package, with its full source code in this repository:
+- **VI Launcher**: the menu (Continue / New game, Settings, updates, VI-MP).
+- **VI-SP** (solo): the game runner, a modified [LarpCity](https://github.com/larpcity/larp) (`vi-sp/`). It shows its own loading screen while shaders compile (progress, time left, music), plays the intro, then passes the PLAYER / profile screens for you.
+- **VI-MP** (multiplayer, *in development*): server browser, Join / Host, and the dedicated server `Server\Launch Server.exe` (a `server.cfg` is created on first run: players, password, resources...).
+
 ### Requirements
-- Windows 10 or 11, 64-bit.
-- An NVIDIA or AMD graphics card with up-to-date drivers (DirectX 12).
+- Windows 10 or 11, 64-bit, an NVIDIA or AMD DirectX 12 graphics card with up-to-date drivers.
 - Your own, legally obtained copy of the game (its files, with `game_scarlett_master.exe`).
-- Microsoft Visual C++ runtime: included (`msvcp140.dll`, `vcruntime140*.dll`); if Windows still asks, install the "Visual C++ Redistributable x64" from Microsoft.
 
-### Install (recommended)
-1. Download **`VI-Setup-v1.0.exe`** from the [Releases](../../releases) page.
-2. Run it. If Windows SmartScreen shows "Windows protected your PC", click **More info → Run anyway** (the setup is not code-signed).
-3. **Choose your game folder**: the folder where your game's files are (`game_scarlett_master.exe` inside).
-4. The setup lists the game files it will put into a `Content` folder there. They are only **moved** (renamed on the same disk): nothing is copied, changed or deleted. Confirm.
-5. Choose the shortcuts (desktop, Start menu), click **Install**, then **Finish** (optionally launching VI Launcher).
+### Install
+1. Download **`VI-Setup-<version>-public.exe`** from [Releases](../../releases).
+2. Run it. If SmartScreen shows "Windows protected your PC": **More info → Run anyway** (not code-signed).
+3. Choose your game folder. The game files are only **moved** into a `Content` folder (nothing is copied, changed or deleted).
+4. Choose shortcuts, **Install**, **Finish**.
 
-Result:
 ```
 <your game folder>\
   VI Launcher.exe   VI-MP.exe   README.txt   VI-Uninstall.exe
   Content\          <- your game files
-  Content\bin\      <- IVGame.exe, its license, DLLs, D3D12, dlss, fsr, Streamline, shader-replace
+  Content\bin\      <- VI-SP.exe, its license, DLLs, D3D12, dlss, fsr, Streamline, shader-replace
+  Server\           <- Launch Server.exe (VI-MP), server.cfg.example
 ```
 
-### Use
-- **VI Launcher.exe**: Continue (or New game when there is no save yet), Discord, VI-MP, Settings. When a newer release is published here, the launcher shows an "Update available" banner (it only reads the latest release tag from GitHub, nothing is sent). Mouse, keyboard (arrows, Enter, Esc) or Xbox pad.
-- **Settings**: Mode (Quality = Xbox Series X settings, Performance = Xbox Series S), frame rate 30/40/60, player name, language (English/French), and every graphics option of the game's `settings.ini`, each with a description. Changes are saved at once.
-- **Play**: the launcher starts the game, covers the shader loading, then shows **Play** with your key (Enter, Xbox A or PlayStation Cross).
-- **VI-MP** *(in development)*: server browser, Join and Host. Playing together is not there yet.
+### Update
+Already installed? Download **`VI-Update-<version>-public.exe`** and run it: it finds your install and updates it. The launcher shows "Update available" when a new release is out (it only reads the latest release tag on GitHub, nothing is sent).
+
+> **First launch after an update to 1.1.x:** the shaders are compiled again once (the loading screen shows the progress and time left). The next launches are fast.
+
+### Settings
+Mode (Quality = Xbox Series X, Performance = Xbox Series S), frame rate, player name, language (English/French), every graphics option of the game's `settings.ini` with a description, and **Logs** (off by default, turn on only for troubleshooting).
 
 ### Uninstall
-Windows **Settings → Apps → Installed apps → VI Launcher → Uninstall** (or run `VI-Uninstall.exe`). It removes only what the setup installed, and can move your game files back out of `Content`. Your game files and saves are never deleted.
-
-### Manual install (zip)
-Download **`VI-Launcher-v1.0-FULL.zip`**, put your game files in a `Content` folder, and unzip next to it (so you get `VI Launcher.exe` beside `Content`).
+**Windows Settings → Apps → VI Launcher → Uninstall** (or `VI-Uninstall.exe`). It removes only what the setup installed and can move your game files back out of `Content`. Game files and saves are never deleted.
 
 ### Troubleshooting
-- **"Game not found"**: `VI Launcher.exe` must be in the folder that holds `Content`, and `Content\game_scarlett_master.exe` must exist.
-- **SmartScreen warning**: **More info → Run anyway**.
-- **"Could not move ... into Content"** in the setup: close the game and any program using its files, then run the setup again (nothing was changed: the setup puts everything back).
-- **The game does not start**: check `Content\logs\play.log`.
+- **"Game not found"**: `VI Launcher.exe` must sit next to `Content`, with `Content\game_scarlett_master.exe` inside.
+- **The game does not start**: turn **Logs** on in Settings, launch again, then send `Content\logs\` on Discord.
 
 ### Build from source
-- Launcher: Visual Studio 2022 ("Desktop development with C++"), double-click `BUILD.bat`. Your own pictures can go in `assets/` (not in this repository, see `assets/README.txt`). Public build without any picture (only our own music): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`.
-- Setup: `cmake -S installer -B build-setup -DVI_PAYLOAD=<release folder>`, then build `vi_uninstall`, then `vi_setup`.
-- IVGame (the exact source of the `IVGame.exe` we distribute): upstream [larpcity/larp](https://github.com/larpcity/larp) tag `v1.3.0`, commit `f2d29fea48a920b608c2e750d25ebfe06e0288c2`, plus `vendor/ivgame.patch` (3 files: window title, F9, F10). Rust toolchain from the repository's `rust-toolchain.toml` (1.98.1, MSVC):
+- **Launcher, setup, server**: Visual Studio 2022 ("Desktop development with C++"), run `BUILD.bat`. Public build (no pictures): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`. `make-update.bat` builds everything into `release\Setup` and `release\Update`.
+- **VI-SP**: Rust 1.98.1 MSVC (`vi-sp/rust-toolchain.toml`):
   ```
-  git clone --branch v1.3.0 https://github.com/larpcity/larp.git
-  cd larp
-  git checkout f2d29fea48a920b608c2e750d25ebfe06e0288c2
-  git apply ../vendor/ivgame.patch
-  set LARP_BUILD=v1.3.0-vi
-  cargo build --release -p larp
+  cd vi-sp
+  set LARP_BUILD=vi-sp-<version>
+  cargo build --release -p vi-sp
   ```
-  then copy `target\release\larp.exe` to `Content\bin\IVGame.exe`.
-
-### Community
-News, help and feedback on our Discord: https://discord.gg/nRYZYmhGqx
+  then copy `target\release\VI-SP.exe` to `Content\bin\`.
 
 ### Credits and license
-- **IVGame** is the [LarpCity runner](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) with `vendor/ivgame.patch` (window titled "VI", F9/F10 overlays off). Credit and copyright of the runner belong to the LarpCity authors.
-- Third-party runtimes in the release (`Content\bin\THIRD-PARTY.txt`): Microsoft DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Microsoft Visual C++ runtime, LarpCity replacement shaders.
+- **VI-SP** is a modified version of the [LarpCity runner](https://github.com/larpcity/larp) (GPL-3.0-or-later), forked from commit `df13626`; what changed is listed in [`vi-sp/NOTICE.md`](vi-sp/NOTICE.md). Credit and copyright of the runner belong to the LarpCity authors.
+- Third-party runtimes in the release (`Content\bin\THIRD-PARTY.txt`): DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Visual C++ runtime, LarpCity replacement shaders.
 - This repository is distributed under the GNU GPL v3 (`LICENSE`).
 
 ---
 
 ## Français
 
+### C'est quoi
+Un pack tout-en-un, avec tout son code source dans ce dépôt :
+- **VI Launcher** : le menu (Continuer / Nouvelle partie, Paramètres, mises à jour, VI-MP).
+- **VI-SP** (solo) : le lanceur du jeu, un [LarpCity](https://github.com/larpcity/larp) modifié (`vi-sp/`). Il affiche son propre écran de chargement pendant la compilation des shaders (progression, temps restant, musique), lance l'intro, puis passe les écrans PLAYER / profil à ta place.
+- **VI-MP** (multijoueur, *en développement*) : liste des serveurs, Rejoindre / Héberger, et le serveur dédié `Server\Launch Server.exe` (un `server.cfg` est créé au premier lancement : joueurs, mot de passe, ressources...).
+
 ### Configuration requise
-- Windows 10 ou 11, 64 bits.
-- Une carte graphique NVIDIA ou AMD avec des pilotes à jour (DirectX 12).
-- Ta propre copie du jeu, obtenue légalement (ses fichiers, avec `game_scarlett_master.exe`).
-- Runtime Microsoft Visual C++ : inclus ; si Windows le demande quand même, installe le « Visual C++ Redistributable x64 » de Microsoft.
+- Windows 10 ou 11, 64 bits, une carte graphique NVIDIA ou AMD DirectX 12 avec des pilotes à jour.
+- Ta propre copie du jeu, obtenue légalement (avec `game_scarlett_master.exe`).
 
-### Installation (conseillée)
-1. Télécharge **`VI-Setup-v1.0.exe`** dans la page [Releases](../../releases).
-2. Lance-le. Si Windows SmartScreen affiche « Windows a protégé votre ordinateur », clique **Informations complémentaires → Exécuter quand même** (l'installateur n'est pas signé).
-3. **Choisis le dossier du jeu** : le dossier où sont les fichiers de ton jeu (avec `game_scarlett_master.exe`).
-4. L'installateur liste les fichiers du jeu qu'il va ranger dans un dossier `Content`. Ils sont seulement **déplacés** (renommés sur le même disque) : rien n'est copié, modifié ni supprimé. Confirme.
-5. Choisis les raccourcis (bureau, menu Démarrer), clique **Installer**, puis **Terminer** (avec le lancement de VI Launcher si tu veux).
+### Installation
+1. Télécharge **`VI-Setup-<version>-public.exe`** dans [Releases](../../releases).
+2. Lance-le. Si SmartScreen affiche « Windows a protégé votre ordinateur » : **Informations complémentaires → Exécuter quand même** (non signé).
+3. Choisis le dossier du jeu. Les fichiers du jeu sont seulement **déplacés** dans un dossier `Content` (rien n'est copié, modifié ni supprimé).
+4. Choisis les raccourcis, **Installer**, **Terminer**.
 
-### Utilisation
-- **VI Launcher.exe** : Continuer (ou Nouvelle partie s'il n'y a pas encore de sauvegarde), Discord, VI-MP, Paramètres. Quand une nouvelle release est publiée ici, le launcher affiche « Mise à jour dispo » (il lit seulement le numéro de la dernière release sur GitHub, rien n'est envoyé). Souris, clavier (flèches, Entrée, Échap) ou manette Xbox.
-- **Paramètres** : Mode (Qualité = réglages Xbox Series X, Performance = Xbox Series S), images par seconde 30/40/60, nom du joueur, langue (anglais/français), et toutes les options graphiques du `settings.ini` du jeu, chacune avec sa description. Enregistré tout de suite.
-- **Jouer** : le launcher lance le jeu, cache le chargement des shaders, puis affiche **Jouer** avec ta touche (Entrée, A Xbox ou ✕ PlayStation).
-- **VI-MP** *(en développement)* : liste des serveurs, Rejoindre et Héberger. Jouer ensemble n'est pas encore disponible.
+### Mise à jour
+Déjà installé ? Télécharge **`VI-Update-<version>-public.exe`** et lance-le : il trouve ton installation et la met à jour. Le launcher affiche « Mise à jour dispo » quand une nouvelle version sort (il lit seulement le numéro de la dernière release sur GitHub, rien n'est envoyé).
+
+> **Premier lancement après la mise à jour 1.1.x :** les shaders sont recompilés une fois (l'écran de chargement affiche la progression et le temps restant). Les lancements suivants sont rapides.
+
+### Paramètres
+Mode (Qualité = Xbox Series X, Performance = Xbox Series S), images par seconde, nom du joueur, langue, toutes les options graphiques du `settings.ini` du jeu avec leur description, et **Logs** (désactivé par défaut, à activer seulement pour un dépannage).
 
 ### Désinstallation
-**Paramètres Windows → Applications → Applications installées → VI Launcher → Désinstaller** (ou lance `VI-Uninstall.exe`). Seul ce que l'installateur a mis est retiré, et il peut ressortir tes fichiers du jeu de `Content`. Tes fichiers du jeu et tes sauvegardes ne sont jamais supprimés.
-
-### Installation manuelle (zip)
-Télécharge **`VI-Launcher-v1.0-FULL.zip`**, range les fichiers de ton jeu dans un dossier `Content`, et dézippe à côté (pour avoir `VI Launcher.exe` à côté de `Content`).
+**Paramètres Windows → Applications → VI Launcher → Désinstaller** (ou `VI-Uninstall.exe`). Seul ce que l'installateur a mis est retiré, et il peut ressortir tes fichiers du jeu de `Content`. Les fichiers du jeu et les sauvegardes ne sont jamais supprimés.
 
 ### Problèmes fréquents
-- **« Jeu introuvable »** : `VI Launcher.exe` doit être dans le dossier qui contient `Content`, et `Content\game_scarlett_master.exe` doit exister.
-- **Alerte SmartScreen** : **Informations complémentaires → Exécuter quand même**.
-- **« Impossible de déplacer ... dans Content »** pendant l'installation : ferme le jeu et tout programme qui utilise ses fichiers, puis relance (rien n'a été changé : l'installateur remet tout en place).
-- **Le jeu ne démarre pas** : regarde `Content\logs\play.log`.
+- **« Jeu introuvable »** : `VI Launcher.exe` doit être à côté de `Content`, avec `Content\game_scarlett_master.exe` dedans.
+- **Le jeu ne démarre pas** : active **Logs** dans les Paramètres, relance, puis envoie `Content\logs\` sur le Discord.
 
-### Communauté
-Actus, aide et retours sur notre Discord : https://discord.gg/nRYZYmhGqx
+### Compiler
+Voir [Build from source](#build-from-source) (Visual Studio 2022 + Rust 1.98.1).
 
 ### Crédits et licence
-- **VI-SP / VI-MP** est le [lanceur LarpCity](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.
+- **VI-SP** est une version modifiée du [lanceur LarpCity](https://github.com/larpcity/larp) (GPL-3.0 ou ultérieure), à partir du commit `df13626` ; les changements sont listés dans [`vi-sp/NOTICE.md`](vi-sp/NOTICE.md). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.
 - Ce dépôt est distribué sous licence GNU GPL v3 (`LICENSE`).
+
+### Communauté / Community
+https://discord.gg/RwxdJ8BHn7
