@@ -33,7 +33,10 @@ namespace
     constexpr COLORREF kPink = RGB(233, 30, 140), kPurple = RGB(120, 50, 200), kWhite = RGB(255, 255, 255);
     constexpr UINT kProgress = WM_APP + 1, kDone = WM_APP + 2;
     constexpr const wchar_t* kUninstallKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VILauncher";
-    constexpr const wchar_t* kList = L"vi-installed.txt";
+    // The uninstaller's list of what was installed: hidden next to VI-SP.exe (1.1.1), not in
+    // the game folder's root any more (vi-installed.txt there before, moved by MigrateList).
+    constexpr const wchar_t* kList = L"Content\\bin\\vi-installed.dat";
+    constexpr const wchar_t* kOldList = L"vi-installed.txt";
 #ifdef VI_UNINSTALL
     constexpr bool kUninstaller = true;
 #else
@@ -342,6 +345,71 @@ namespace
         EndPaint(g_hwnd, &ps);
     }
 
+    // --- The list of installed files -------------------------------------------------
+    fs::path ListPath() { return g_dir / kList; }
+
+    // The list written anew (its folder made, its hidden attribute off: a hidden file cannot be truncated).
+    std::ofstream NewList()
+    {
+        std::error_code ec;
+        fs::create_directories(ListPath().parent_path(), ec);
+        SetFileAttributesW(ListPath().c_str(), FILE_ATTRIBUTE_NORMAL);
+        return std::ofstream(ListPath(), std::ios::binary | std::ios::trunc);
+    }
+
+    void HideList()
+    {
+        SetFileAttributesW(ListPath().c_str(), FILE_ATTRIBUTE_HIDDEN);
+    }
+
+    // Before 1.1.1 the list was vi-installed.txt at the root, and README.txt was there too:
+    // the list moves next to VI-SP.exe (its own line changed), the root README.txt goes
+    // (it is in Content\bin now).
+    void MigrateList()
+    {
+        std::error_code ec;
+        const fs::path old = g_dir / kOldList;
+        if (!fs::exists(old, ec))
+            return;
+        std::ifstream in(old, std::ios::binary);
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        std::string out;
+        bool readme = false;
+        std::size_t at = 0;
+        while (at < text.size())
+        {
+            std::size_t end = text.find('\n', at);
+            if (end == std::string::npos)
+                end = text.size();
+            std::string line = text.substr(at, end - at);
+            at = end + 1;
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            if (line.empty() || line == "vi-installed.txt")
+                continue;
+            if (line == "README.txt")
+            {
+                readme = true;
+                continue;
+            }
+            out += line + "\r\n";
+        }
+        out += Narrow(kList) + "\r\n";
+        fs::create_directories(ListPath().parent_path(), ec);
+        SetFileAttributesW(ListPath().c_str(), FILE_ATTRIBUTE_NORMAL);
+        std::ofstream list(ListPath(), std::ios::binary | std::ios::trunc);
+        list << out;
+        list.close();
+        if (!list.fail())
+        {
+            fs::remove(old, ec);
+            if (readme)
+                fs::remove(g_dir / L"README.txt", ec);
+        }
+        HideList();
+    }
+
     // --- Folder --------------------------------------------------------------------
     // Our own files at the folder's root: never moved into Content (a second install).
     bool OursAtRoot(const std::wstring& name)
@@ -594,7 +662,7 @@ namespace
                 PostMessageW(g_hwnd, kDone, 0, 0);
                 return 0;
             }
-            std::ofstream log(g_dir / kList, std::ios::binary | std::ios::trunc);   // kept even if a later step fails
+            std::ofstream log = NewList();   // kept even if a later step fails
             for (const std::wstring& m : g_toMove)
                 log << "#moved " << Narrow(m) << "\r\n";
         }
@@ -621,20 +689,21 @@ namespace
         }
         // What was installed (for the uninstaller), the shortcuts, the Apps & features entry.
         {
-            std::ofstream list(g_dir / kList, std::ios::binary | std::ios::trunc);
+            std::ofstream list = NewList();
             for (const std::wstring& m : g_toMove)
                 list << "#moved " << Narrow(m) << "\r\n";
             for (const std::wstring& w : written)
                 list << Narrow(w) << "\r\n";
-            list << "vi-installed.txt\r\n";
+            list << Narrow(kList) << "\r\n";
         }
         const fs::path launcher = g_dir / L"VI Launcher.exe";
-        std::ofstream links(g_dir / kList, std::ios::binary | std::ios::app);
+        std::ofstream links(ListPath(), std::ios::binary | std::ios::app);
         if (g_desktop && MakeLink(DesktopLink(), launcher))
             links << "#link " << Narrow(DesktopLink().wstring()) << "\r\n";
         if (g_startMenu && MakeLink(StartLink(), launcher))
             links << "#link " << Narrow(StartLink().wstring()) << "\r\n";
         links.close();
+        HideList();
         Register(bytes);
         PostMessageW(g_hwnd, kDone, 1, 0);
         return 0;
@@ -643,7 +712,9 @@ namespace
     // --- Uninstall -----------------------------------------------------------------------
     DWORD WINAPI UninstallThread(LPVOID)
     {
-        std::ifstream in(g_dir / kList, std::ios::binary);
+        MigrateList();
+        SetFileAttributesW(ListPath().c_str(), FILE_ATTRIBUTE_NORMAL);
+        std::ifstream in(ListPath(), std::ios::binary);
         std::vector<std::string> lines;
         for (std::string l; std::getline(in, l);)
         {
@@ -712,6 +783,7 @@ namespace
     // Only the payload's files: never the game's files, saves or any .ini.
     DWORD WINAPI PatchThread(LPVOID)
     {
+        MigrateList();
         g_locked = false;
         g_error.clear();
         const std::vector<Item> items = Manifest();
@@ -791,14 +863,15 @@ namespace
         fs::remove_all(backup, ec);
         // The uninstaller's list: the new files too.
         {
-            std::ifstream in(g_dir / kList, std::ios::binary);
+            std::ifstream in(ListPath(), std::ios::binary);
             std::string listed((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
             in.close();
-            std::ofstream out(g_dir / kList, std::ios::binary | std::ios::app);
+            std::ofstream out(ListPath(), std::ios::binary | std::ios::app);
             for (const std::wstring& w : written)
                 if (listed.find(Narrow(w) + "\r\n") == std::string::npos)
                     out << Narrow(w) << "\r\n";
         }
+        HideList();
         HKEY k = nullptr;
         if (RegOpenKeyExW(HKEY_CURRENT_USER, kUninstallKey, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS)
         {

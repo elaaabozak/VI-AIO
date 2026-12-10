@@ -40,7 +40,7 @@ for %%k in (public private) do (
     robocopy "%RUNNER%" "release\payload-%%k\Content\bin" /E /XF launch.ps1 larp.exe IVGame.exe IVGame-LICENSE.txt loading.bmp VI-SP.exe /NFL /NDL /NJH /NJS >nul
     copy /y "vi-sp\target\release\VI-SP.exe" "release\payload-%%k\Content\bin\" >nul
     copy /y "vi-sp\LICENSE" "release\payload-%%k\Content\bin\VI-SP-LICENSE.txt" >nul
-    copy /y "installer\extra\README.txt" "release\payload-%%k\" >nul
+    copy /y "installer\extra\README.txt" "release\payload-%%k\Content\bin\" >nul
     copy /y "installer\extra\THIRD-PARTY.txt" "release\payload-%%k\Content\bin\" >nul
 )
 rem The loading screen's picture (VI-SP draws a gradient without it): private build only.
