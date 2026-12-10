@@ -999,6 +999,28 @@ namespace
         return s.substr(s.find_first_not_of(L' ') == std::wstring::npos ? 0 : s.find_first_not_of(L' '));
     }
 
+    // Windows' name, version and build, e.g. "Windows 11 Pro 25H2 (build 26200.7462)" (registry;
+    // the product name still says 10 on Windows 11, so the build decides).
+    std::wstring WindowsVersion()
+    {
+        const auto get = [](const wchar_t* value) {
+            wchar_t text[256]{};
+            DWORD size = sizeof(text);
+            return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", value, RRF_RT_REG_SZ, nullptr, text, &size) == ERROR_SUCCESS
+                       ? std::wstring(text)
+                       : std::wstring();
+        };
+        std::wstring product = get(L"ProductName"), build = get(L"CurrentBuild"), display = get(L"DisplayVersion");
+        DWORD ubr = 0, size = sizeof(ubr);
+        RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD, nullptr, &ubr, &size);
+        if (product.empty())
+            product = L"Windows";
+        if (_wtoi(build.c_str()) >= 22000)
+            if (const auto at = product.find(L"Windows 10"); at != std::wstring::npos)
+                product.replace(at, 10, L"Windows 11");
+        return product + (display.empty() ? L"" : L" " + display) + L" (build " + build + L"." + std::to_wstring(ubr) + L")";
+    }
+
     // The display adapter with the most memory of its own (the game's), from the registry's
     // display class: its name, memory and driver version (no device created).
     void GpuInfo(std::wstring& name, std::wstring& vram, std::wstring& driver)
@@ -1083,7 +1105,8 @@ namespace
         s += L"CPU: " + CpuName() + L"\r\n";
         s += L"GPU: " + gpu + L" (driver " + driver + L")\r\n";
         s += L"VRAM: " + vram + L"\r\n";
-        s += L"RAM: " + std::to_wstring((m.ullTotalPhys + (1ull << 29)) >> 30) + L" GB\r\n\r\n";
+        s += L"RAM: " + std::to_wstring((m.ullTotalPhys + (1ull << 29)) >> 30) + L" GB\r\n";
+        s += L"OS: " + WindowsVersion() + L"\r\n\r\n";
         s += L"TEST SETTINGS\r\n";
         s += L"Resolution: " + OptionShown(L"resolution") + L" (window " + get(L"resolution") + L", " +
              (g_display == 1 ? L"windowed" : g_display == 2 ? L"borderless" : L"full screen") + L")\r\n";
