@@ -37,8 +37,10 @@ for %%k in (public private) do (
     if exist "release\payload-%%k" rmdir /s /q "release\payload-%%k"
     mkdir "release\payload-%%k\Content\bin"
     rem The runner's folders and DLLs; VI-SP.exe from its own build, not an older runner.
-    robocopy "%RUNNER%" "release\payload-%%k\Content\bin" /E /XF launch.ps1 larp.exe IVGame.exe IVGame-LICENSE.txt loading.bmp VI-SP.exe /NFL /NDL /NJH /NJS >nul
+    robocopy "%RUNNER%" "release\payload-%%k\Content\bin" /E /XF launch.ps1 larp.exe IVGame.exe IVGame-LICENSE.txt loading.bmp VI-SP.exe "VI-MP Game.exe" /NFL /NDL /NJH /NJS >nul
     copy /y "vi-sp\target\release\VI-SP.exe" "release\payload-%%k\Content\bin\" >nul
+    rem VI-MP's game program: the same VI-SP.exe under its own name (VI-MP title and icon, shared caches).
+    copy /y "vi-sp\target\release\VI-SP.exe" "release\payload-%%k\Content\bin\VI-MP Game.exe" >nul
     copy /y "vi-sp\LICENSE" "release\payload-%%k\Content\bin\VI-SP-LICENSE.txt" >nul
     copy /y "installer\extra\README.txt" "release\payload-%%k\Content\bin\" >nul
     copy /y "installer\extra\THIRD-PARTY.txt" "release\payload-%%k\Content\bin\" >nul

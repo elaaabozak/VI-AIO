@@ -109,10 +109,15 @@ fn french() -> bool {
     std::env::var("VI_LANG").map(|v| v.trim().eq_ignore_ascii_case("fr")).unwrap_or(false)
 }
 
-/// Whether the game was started from VI-MP (`VI_MODE=mp`): its window then has VI-MP's
-/// title and icon.
+/// Whether the game was started from VI-MP (`VI_MODE=mp`), or runs as VI-MP's own game
+/// program (`VI-MP Game.exe`: the same program as VI-SP.exe under another name, so both
+/// share the shader and pipeline caches): its window then has VI-MP's title and icon.
 fn multiplayer() -> bool {
     std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"))
+        || std::env::current_exe()
+            .ok()
+            .and_then(|e| e.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()))
+            .is_some_and(|s| s.starts_with("vi-mp"))
 }
 
 /// The title's window text: "VI-SP" in solo, "VI-MP" from VI-MP.

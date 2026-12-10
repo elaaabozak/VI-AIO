@@ -767,15 +767,24 @@ namespace
     // in Content\, with only these LARP_* variables: cache and data folders in Content\,
     // the frame rate, the DLSS/FSR folders, DS triggers, automatic prompts, trainer.
     // Output goes to Content\logs\play.log, written anew.
+    // VI-MP plays with its own game program, Content\bin\VI-MP Game.exe: the same program as
+    // VI-SP.exe under another name (VI-MP's title and icon), so both share the shader and
+    // pipeline caches (Content\cache). Solo plays with VI-SP.exe.
+    constexpr const wchar_t* kMpRunner = L"VI-MP Game.exe";
     fs::path RunnerPath()
     {
         const fs::path bin = g_content / L"bin";
+        if (IsMp() && fs::exists(bin / kMpRunner))
+            return bin / kMpRunner;
         if (fs::exists(bin / L"VI-SP.exe"))
             return bin / L"VI-SP.exe";
         return fs::exists(bin / L"IVGame.exe") ? bin / L"IVGame.exe" : bin / L"larp.exe";
     }
 
-    bool IsRunnerName(const wchar_t* exe) { return _wcsicmp(exe, L"VI-SP.exe") == 0 || _wcsicmp(exe, L"IVGame.exe") == 0 || _wcsicmp(exe, L"larp.exe") == 0; }
+    // VI-SP itself (VI-SP.exe or VI-MP Game.exe), not an older runner.
+    bool IsViSp(const fs::path& runner) { return _wcsicmp(runner.filename().c_str(), L"VI-SP.exe") == 0 || _wcsicmp(runner.filename().c_str(), kMpRunner) == 0; }
+
+    bool IsRunnerName(const wchar_t* exe) { return _wcsicmp(exe, L"VI-SP.exe") == 0 || _wcsicmp(exe, kMpRunner) == 0 || _wcsicmp(exe, L"IVGame.exe") == 0 || _wcsicmp(exe, L"larp.exe") == 0; }
 
     // The game: the runner this launcher started; else (a game already running, started by
     // VI-MP or the other launcher) the owner of a visible window whose program is the runner.
@@ -1187,7 +1196,7 @@ namespace
             FreeEnvironmentStringsW(env);
         }
         // VI-SP reads VI_<NAME> (its own names); an older runner (IVGame / larp) LARP_<NAME>.
-        const std::wstring P = _wcsicmp(runner.filename().c_str(), L"VI-SP.exe") == 0 ? L"VI_" : L"LARP_";
+        const std::wstring P = IsViSp(runner) ? L"VI_" : L"LARP_";
         vars.push_back(P + L"CACHE_DIR=" + (content / L"cache").wstring());
         vars.push_back(P + L"DATA_DIR=" + (content / L"data").wstring());
         vars.push_back(P + L"FRAME_RATE=" + g_rate);
@@ -2638,7 +2647,7 @@ namespace
     void AfterLaunch(HWND hwnd)
     {
         ShowWindow(hwnd, SW_HIDE);
-        if (_wcsicmp(RunnerPath().filename().c_str(), L"VI-SP.exe") != 0)
+        if (!IsViSp(RunnerPath()))
         {
             ShowSplash();
             return;
