@@ -57,24 +57,39 @@ namespace
     bool IsMp() { static volatile bool mp = kMp; return mp; }   // kMp, read at run time (no constant-condition warning)
 
     constexpr int kWidth = 1200, kHeight = 675;
-    // VI-MP full screen: the menus are laid out at kWidth x kHeight and drawn scaled (GDI's
-    // world transform, so text and shapes stay sharp) to fit the screen, centred.
+    // VI-MP: the menus are drawn at the screen's DPI scale (GDI's world transform, so text and
+    // shapes stay sharp), the same size as the launcher's at that DPI, and laid out over the
+    // whole window (full screen or a window): a bigger screen shows more, not bigger menus.
     bool g_full = false;
+    bool Scaled() { return IsMp(); }
     struct View { float scale = 1; int x = 0, y = 0; };
     View ViewOf(HWND hwnd)
     {
         RECT c{};
         GetClientRect(hwnd, &c);
-        if (!g_full || c.right <= 0 || c.bottom <= 0)
+        if (!Scaled() || c.right <= 0 || c.bottom <= 0)
             return {};
-        const float s = std::min(c.right / static_cast<float>(kWidth), c.bottom / static_cast<float>(kHeight));
-        return { s, static_cast<int>((c.right - kWidth * s) / 2), static_cast<int>((c.bottom - kHeight * s) / 2) };
+        // The screen's scale, a little more on very big screens (1440p and up), so the menus
+        // keep their proportions instead of looking lost.
+        const float dpi = GetDpiForWindow(hwnd) / 96.0f * std::max(1.0f, c.bottom / (1200.0f * GetDpiForWindow(hwnd) / 96.0f));
+        const float s = std::max(0.5f, std::min({ dpi, c.right / static_cast<float>(kWidth), c.bottom / static_cast<float>(kHeight) }));
+        return { s, 0, 0 };
+    }
+    // The menus' layout area (the window in unscaled units).
+    RECT LogicalRect(HWND hwnd)
+    {
+        RECT c{};
+        GetClientRect(hwnd, &c);
+        const View v = ViewOf(hwnd);
+        if (!Scaled() || c.right <= 0 || c.bottom <= 0)
+            return Scaled() ? RECT{ 0, 0, kWidth, kHeight } : c;
+        return { 0, 0, std::max(kWidth, static_cast<int>(c.right / v.scale)), std::max(kHeight, static_cast<int>(c.bottom / v.scale)) };
     }
     // A point of the window as a point of the menus' layout.
     POINT ToLayout(HWND hwnd, POINT p)
     {
         const View v = ViewOf(hwnd);
-        if (!g_full)
+        if (!Scaled())
             return p;
         return { static_cast<LONG>((p.x - v.x) / v.scale), static_cast<LONG>((p.y - v.y) / v.scale) };
     }
@@ -432,7 +447,7 @@ namespace
     bool g_seriesS = false;                 // Performance Mode (Series S); Quality Mode (Series X) otherwise
     int g_controls = 0;                     // 0 automatic, 1 controller only (no mouse), 2 keyboard and mouse
     int g_display = 0;                      // 0 full screen, 1 windowed, 2 borderless (VI-SP)
-    bool g_mpWindowed = false;              // VI-MP in a window instead of full screen (Settings)
+    int g_mpDisplay = 0;                    // VI-MP: 0 full screen, 1 borderless (full screen, not on top), 2 window (Settings)
     int g_music = 50;                       // the music's volume, 0..100 (Settings)
     bool g_fps = false;                     // the FPS counter in the game's top right corner (Settings)
     std::wstring g_benchName;               // a benchmark runs: its files' name (benchmark-<date>_<time>)
@@ -470,7 +485,7 @@ namespace
             else if (line.rfind("display=", 0) == 0)
                 g_display = line.find("windowed") != std::string::npos ? 1 : line.find("borderless") != std::string::npos ? 2 : 0;
             else if (line.rfind("mp_display=", 0) == 0)
-                g_mpWindowed = line.find("window") != std::string::npos;
+                g_mpDisplay = line.find("window") != std::string::npos ? 2 : line.find("borderless") != std::string::npos ? 1 : 0;
             else if (line.rfind("music=", 0) == 0)
                 g_music = std::clamp(atoi(line.c_str() + 6), 0, 100) / 25 * 25;
             else if (line.rfind("fps=", 0) == 0)
@@ -493,7 +508,7 @@ namespace
         out << "lang=" << (g_lang == 1 ? "fr" : "en") << "\n";
         out << "controls=" << (g_controls == 1 ? "pad" : g_controls == 2 ? "mnk" : "auto") << "\n";
         out << "display=" << (g_display == 1 ? "windowed" : g_display == 2 ? "borderless" : "fullscreen") << "\n";
-        out << "mp_display=" << (g_mpWindowed ? "window" : "fullscreen") << "\n";
+        out << "mp_display=" << (g_mpDisplay == 2 ? "window" : g_mpDisplay == 1 ? "borderless" : "fullscreen") << "\n";
         out << "music=" << g_music << "\n";
         out << "fps=" << (g_fps ? "on" : "off") << "\n";
         out << "logs=" << (g_logs ? "on" : "off") << "\n";
@@ -1985,7 +2000,8 @@ namespace
                      L"Comment le jeu s'affiche : plein écran (une fenêtre sans bordure sur tout l'écran), en fenêtre, ou sans bordure à la taille de sa fenêtre.");
         case RowKind::Lang: return T(L"Language of the launcher.", L"Langue du launcher.");
         case RowKind::MpDisplay:
-            return T(L"VI-MP in full screen like a game, or in a window.", L"VI-MP en plein écran comme un jeu, ou dans une fenêtre.");
+            return T(L"VI-MP in full screen (above everything), borderless (full screen, other windows can come on top), or in a window. The menus keep the size of the launcher's at your screen's scale.",
+                     L"VI-MP en plein écran (au-dessus de tout), sans bordure (plein écran, les autres fenêtres peuvent passer devant) ou dans une fenêtre. Les menus gardent la taille de ceux du launcher, à l'échelle de ton écran.");
         case RowKind::Music:
             return T(L"Volume of the music played while the game loads (0: no music).", L"Volume de la musique jouée pendant le chargement du jeu (0 : pas de musique).");
         case RowKind::Bench:
@@ -2024,7 +2040,7 @@ namespace
         case RowKind::Controls: return g_controls == 1 ? T(L"Controller", L"Manette") : g_controls == 2 ? T(L"Keyboard and mouse", L"Clavier et souris") : T(L"Automatic", L"Automatique");
         case RowKind::Lang: return g_lang == 1 ? L"Français" : L"English";
         case RowKind::Fps: return g_fps ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
-        case RowKind::MpDisplay: return g_mpWindowed ? T(L"Window", L"Fenêtre") : T(L"Full screen", L"Plein écran");
+        case RowKind::MpDisplay: return g_mpDisplay == 2 ? T(L"Window", L"Fenêtre") : g_mpDisplay == 1 ? T(L"Borderless", L"Sans bordure") : T(L"Full screen", L"Plein écran");
         case RowKind::Music: return g_music == 0 ? T(L"Off", L"Coupée") : std::to_wstring(g_music) + L" %";
         case RowKind::Logs: return g_logs ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
         case RowKind::Name: return g_playerName;
@@ -2062,7 +2078,7 @@ namespace
             WritePrefs();
             break;
         case RowKind::MpDisplay:
-            g_mpWindowed = !g_mpWindowed;
+            g_mpDisplay = (g_mpDisplay + dir + 3) % 3;
             WritePrefs();
             ApplyMpDisplay(hwnd);
             break;
@@ -2431,19 +2447,24 @@ namespace
     // --- Layout ---------------------------------------------------------------------------
     void Layout(const RECT& c)
     {
+        // Laid out for 1200 x 675; a bigger area (VI-MP on a big screen) widens the panels (up to
+        // 1700 wide, centred) and lengthens them down to 90 above the bottom.
+        const int cw = std::min<int>(c.right, std::max(kWidth, 1700)), ox = (c.right - cw) / 2;
+        const auto X = [&](int x) { return ox + MulDiv(x, cw, kWidth); };
+        const int bottom = c.bottom - 90;
         // Menu: one big tile on the left, three on the right.
-        g_tiles[0] = { 40, 130, 650, 585 };
-        const int top = 130, gap = 18, h = (585 - top - 2 * gap) / 3;
+        g_tiles[0] = { X(40), 130, X(650), bottom };
+        const int top = 130, gap = 18, h = (bottom - top - 2 * gap) / 3;
         for (int i = 1; i < 4; ++i)
-            g_tiles[i] = { 690, top + (i - 1) * (h + gap), c.right - 40, top + (i - 1) * (h + gap) + h };
+            g_tiles[i] = { X(690), top + (i - 1) * (h + gap), X(kWidth - 40), top + (i - 1) * (h + gap) + h };
         // Settings.
-        g_list = { 40, 130, 700, 130 + ((585 - 130) / kRowH) * kRowH };
+        g_list = { X(40), 130, X(700), 130 + ((bottom - 130) / kRowH) * kRowH };
         g_track = { g_list.right + 8, g_list.top, g_list.right + 14, g_list.bottom };
-        g_info = { g_track.right + 26, 130, c.right - 40, g_list.bottom };
-        g_updatesPanel = { 40, 130, c.right - 40, 585 };
+        g_info = { g_track.right + 26, 130, X(kWidth - 40), g_list.bottom };
+        g_updatesPanel = { X(40), 130, X(kWidth - 40), bottom };
         // VI-MP.
-        g_serverList = { 40, 130, 790, 585 };
-        g_side = { 820, 130, c.right - 40, 585 };
+        g_serverList = { X(40), 130, X(790), bottom };
+        g_side = { X(820), 130, X(kWidth - 40), bottom };
         g_addressBox = { g_side.left + 22, g_side.top + 112, g_side.right - 22, g_side.top + 150 };
         const int by = g_addressBox.bottom + 26;
         g_buttons[0] = { g_side.left + 22, by, g_side.right - 22, by + 70 };
@@ -2541,16 +2562,16 @@ namespace
         HBITMAP frame = CreateCompatibleBitmap(target, window.right, window.bottom);
         HGDIOBJ oldFrame = SelectObject(dc, frame);
         RECT client = window;
-        if (g_full)
+        if (Scaled())
         {
-            // Full screen: black around the menus, which are drawn scaled from their layout.
+            // VI-MP: the menus drawn at the screen's scale over their layout area.
             FillRect(dc, &window, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
             const View v = ViewOf(hwnd);
             SetGraphicsMode(dc, GM_ADVANCED);
             const XFORM x{ v.scale, 0, 0, v.scale, static_cast<float>(v.x), static_cast<float>(v.y) };
             SetWorldTransform(dc, &x);
             SetStretchBltMode(dc, HALFTONE);
-            client = { 0, 0, kWidth, kHeight };
+            client = LogicalRect(hwnd);
         }
         DrawBackground(dc, client);
         SetBkMode(dc, TRANSPARENT);
@@ -2697,7 +2718,7 @@ namespace
     {
         if (!IsMp())
             return;
-        g_full = !g_mpWindowed;
+        g_full = g_mpDisplay != 2;
         HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
         MONITORINFO mi{ sizeof(mi) };
         GetMonitorInfoW(mon, &mi);
@@ -2705,18 +2726,22 @@ namespace
         {
             SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
             const RECT m = mi.rcMonitor;
-            SetWindowPos(hwnd, HWND_TOP, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SetWindowPos(hwnd, g_mpDisplay == 0 ? HWND_TOPMOST : HWND_NOTOPMOST, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         }
         else
         {
+            // A window the launcher's size at this screen's scale (DPI).
             const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
             SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_VISIBLE);
-            RECT r{ 0, 0, kWidth, kHeight };
-            AdjustWindowRect(&r, style, FALSE);
+            const UINT dpi = GetDpiForWindow(hwnd);
+            RECT r{ 0, 0, MulDiv(kWidth, dpi, 96), MulDiv(kHeight, dpi, 96) };
+            AdjustWindowRectExForDpi(&r, style, FALSE, 0, dpi);
             const RECT w = mi.rcWork;
             const int ww = r.right - r.left, wh = r.bottom - r.top;
-            SetWindowPos(hwnd, HWND_NOTOPMOST, w.left + (w.right - w.left - ww) / 2, w.top + (w.bottom - w.top - wh) / 2, ww, wh, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+            SetWindowPos(hwnd, HWND_NOTOPMOST, std::max<int>(w.left, w.left + (w.right - w.left - ww) / 2), std::max<int>(w.top, w.top + (w.bottom - w.top - wh) / 2), ww, wh,
+                         SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         }
+        Layout(LogicalRect(hwnd));
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 
@@ -2753,6 +2778,7 @@ namespace
         g_status.clear();
         if (s == Screen::Settings)
         {
+            ReadPrefs();   // shared with VI Launcher / VI-MP: what the other one changed shows here
             LoadSettingsIni();
             BuildRows();
         }
@@ -3072,14 +3098,17 @@ namespace
     {
         switch (msg)
         {
+        case WM_DPICHANGED:
+            if (IsMp())
+            {
+                ApplyMpDisplay(hwnd);   // another screen scale: the window and the menus follow
+                return 0;
+            }
+            break;
         case WM_CREATE:
         {
             g_main = hwnd;
-            RECT c;
-            GetClientRect(hwnd, &c);
-            if (g_full)
-                c = { 0, 0, kWidth, kHeight };
-            Layout(c);
+            Layout(LogicalRect(hwnd));
             SetTimer(hwnd, kAnimTimer, 16, nullptr);
             if (!IsMp())
             {
@@ -3489,6 +3518,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         int tw = 1920, th = 1080;
         swscanf_s(t + 12, L"%dx%d", &tw, &th);
         SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, tw, th, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+        Layout(LogicalRect(hwnd));
     }
     if (wcsstr(cmd, L"--screen settings"))
         ShowScreen(hwnd, Screen::Settings);
