@@ -57,6 +57,27 @@ namespace
     bool IsMp() { static volatile bool mp = kMp; return mp; }   // kMp, read at run time (no constant-condition warning)
 
     constexpr int kWidth = 1200, kHeight = 675;
+    // VI-MP full screen: the menus are laid out at kWidth x kHeight and drawn scaled (GDI's
+    // world transform, so text and shapes stay sharp) to fit the screen, centred.
+    bool g_full = false;
+    struct View { float scale = 1; int x = 0, y = 0; };
+    View ViewOf(HWND hwnd)
+    {
+        RECT c{};
+        GetClientRect(hwnd, &c);
+        if (!g_full || c.right <= 0 || c.bottom <= 0)
+            return {};
+        const float s = std::min(c.right / static_cast<float>(kWidth), c.bottom / static_cast<float>(kHeight));
+        return { s, static_cast<int>((c.right - kWidth * s) / 2), static_cast<int>((c.bottom - kHeight * s) / 2) };
+    }
+    // A point of the window as a point of the menus' layout.
+    POINT ToLayout(HWND hwnd, POINT p)
+    {
+        const View v = ViewOf(hwnd);
+        if (!g_full)
+            return p;
+        return { static_cast<LONG>((p.x - v.x) / v.scale), static_cast<LONG>((p.y - v.y) / v.scale) };
+    }
     constexpr COLORREF kPink = RGB(233, 30, 140), kPurple = RGB(120, 50, 200), kWhite = RGB(255, 255, 255);
     constexpr UINT_PTR kSplashTimer = 1, kSaveTimer = 2, kAnimTimer = 3;
     constexpr UINT kPingDone = WM_APP + 1, kGameEnded = WM_APP + 2, kUpdateFound = WM_APP + 3, kBenchDone = WM_APP + 40;
@@ -411,6 +432,8 @@ namespace
     bool g_seriesS = false;                 // Performance Mode (Series S); Quality Mode (Series X) otherwise
     int g_controls = 0;                     // 0 automatic, 1 controller only (no mouse), 2 keyboard and mouse
     int g_display = 0;                      // 0 full screen, 1 windowed, 2 borderless (VI-SP)
+    bool g_mpWindowed = false;              // VI-MP in a window instead of full screen (Settings)
+    int g_music = 50;                       // the music's volume, 0..100 (Settings)
     bool g_fps = false;                     // the FPS counter in the game's top right corner (Settings)
     std::wstring g_benchName;               // a benchmark runs: its files' name (benchmark-<date>_<time>)
     constexpr int kBenchSeconds = 240;      // the benchmark's recorded play (4 minutes)
@@ -446,6 +469,10 @@ namespace
                 lang = line.find("fr") != std::string::npos ? 1 : 0;
             else if (line.rfind("display=", 0) == 0)
                 g_display = line.find("windowed") != std::string::npos ? 1 : line.find("borderless") != std::string::npos ? 2 : 0;
+            else if (line.rfind("mp_display=", 0) == 0)
+                g_mpWindowed = line.find("window") != std::string::npos;
+            else if (line.rfind("music=", 0) == 0)
+                g_music = std::clamp(atoi(line.c_str() + 6), 0, 100) / 25 * 25;
             else if (line.rfind("fps=", 0) == 0)
                 g_fps = line.find("on") != std::string::npos;
             else if (line.rfind("logs=", 0) == 0)
@@ -466,6 +493,8 @@ namespace
         out << "lang=" << (g_lang == 1 ? "fr" : "en") << "\n";
         out << "controls=" << (g_controls == 1 ? "pad" : g_controls == 2 ? "mnk" : "auto") << "\n";
         out << "display=" << (g_display == 1 ? "windowed" : g_display == 2 ? "borderless" : "fullscreen") << "\n";
+        out << "mp_display=" << (g_mpWindowed ? "window" : "fullscreen") << "\n";
+        out << "music=" << g_music << "\n";
         out << "fps=" << (g_fps ? "on" : "off") << "\n";
         out << "logs=" << (g_logs ? "on" : "off") << "\n";
     }
@@ -1822,7 +1851,7 @@ namespace
     }
 
     // --- Settings list (VI Launcher) ---------------------------------------------------
-    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Fps, Bench, Logs, Back };
+    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Fps, Bench, Logs, MpDisplay, Music, Back };
     struct Row
     {
         RowKind kind;
@@ -1839,15 +1868,34 @@ namespace
     void BuildRows()
     {
         g_rows.clear();
-        g_rows.push_back({ RowKind::Header, 0, L"launcher" });
-        g_rows.push_back({ RowKind::Mode });
-        g_rows.push_back({ RowKind::Rate });
-        g_rows.push_back({ RowKind::Name });
-        g_rows.push_back({ RowKind::Controls });
-        g_rows.push_back({ RowKind::Display });
-        g_rows.push_back({ RowKind::Fps });
-        g_rows.push_back({ RowKind::Bench });
-        g_rows.push_back({ RowKind::Lang });
+        if (IsMp())
+        {
+            // VI-MP's own section first: its window, the player, the sound, the language.
+            g_rows.push_back({ RowKind::Header, 0, L"vimp" });
+            g_rows.push_back({ RowKind::MpDisplay });
+            g_rows.push_back({ RowKind::Name });
+            g_rows.push_back({ RowKind::Controls });
+            g_rows.push_back({ RowKind::Music });
+            g_rows.push_back({ RowKind::Lang });
+            g_rows.push_back({ RowKind::Header, 0, L"game" });
+            g_rows.push_back({ RowKind::Mode });
+            g_rows.push_back({ RowKind::Rate });
+            g_rows.push_back({ RowKind::Display });
+            g_rows.push_back({ RowKind::Fps });
+        }
+        else
+        {
+            g_rows.push_back({ RowKind::Header, 0, L"launcher" });
+            g_rows.push_back({ RowKind::Mode });
+            g_rows.push_back({ RowKind::Rate });
+            g_rows.push_back({ RowKind::Name });
+            g_rows.push_back({ RowKind::Controls });
+            g_rows.push_back({ RowKind::Display });
+            g_rows.push_back({ RowKind::Fps });
+            g_rows.push_back({ RowKind::Bench });
+            g_rows.push_back({ RowKind::Music });
+            g_rows.push_back({ RowKind::Lang });
+        }
         std::wstring section = L"-";
         for (std::size_t i = 0; i < g_options.size(); ++i)
         {
@@ -1865,8 +1913,14 @@ namespace
         g_scroll = 0;
     }
 
+    void ApplyMpDisplay(HWND hwnd);
+
     std::wstring HeaderText(const std::wstring& h)
     {
+        if (h == L"vimp")
+            return L"VI-MP";
+        if (h == L"game")
+            return T(L"GAME", L"JEU");
         if (h == L"launcher")
             return T(L"LAUNCHER", L"LAUNCHER");
         if (h == L"picture")
@@ -1893,6 +1947,8 @@ namespace
         case RowKind::Display: return T(L"Display", L"Affichage");
         case RowKind::Lang: return T(L"Language", L"Langue");
         case RowKind::Fps: return T(L"Show FPS", L"Afficher les FPS");
+        case RowKind::MpDisplay: return T(L"VI-MP window", L"Fenêtre VI-MP");
+        case RowKind::Music: return T(L"Music volume", L"Volume de la musique");
         case RowKind::Bench: return T(L"Benchmark  \x25B8", L"Benchmark  \x25B8");
         case RowKind::Logs: return T(L"Logs", L"Journaux (logs)");
         case RowKind::Back: return T(L"Back", L"Retour");
@@ -1928,6 +1984,10 @@ namespace
             return T(L"How the game is shown: full screen (a borderless window over the whole screen), in a window, or borderless in its window size.",
                      L"Comment le jeu s'affiche : plein écran (une fenêtre sans bordure sur tout l'écran), en fenêtre, ou sans bordure à la taille de sa fenêtre.");
         case RowKind::Lang: return T(L"Language of the launcher.", L"Langue du launcher.");
+        case RowKind::MpDisplay:
+            return T(L"VI-MP in full screen like a game, or in a window.", L"VI-MP en plein écran comme un jeu, ou dans une fenêtre.");
+        case RowKind::Music:
+            return T(L"Volume of the music played while the game loads (0: no music).", L"Volume de la musique jouée pendant le chargement du jeu (0 : pas de musique).");
         case RowKind::Bench:
             return T(L"Measures your PC in the game: it launches the game, you play normally for 4 minutes, the game closes by itself and the results are shown (average, minimum and maximum FPS, 1% low, frame time, GPU, VRAM, CPU and RAM use). Saved in Content\\data\\benchmark.",
                      L"Mesure ton PC dans le jeu : lance le jeu, tu joues normalement 4 minutes, le jeu se ferme tout seul et les résultats s'affichent (FPS moyens, minimum et maximum, 1 % low, temps par image, utilisation GPU, VRAM, CPU et RAM). Enregistré dans Content\\data\\benchmark.");
@@ -1952,7 +2012,7 @@ namespace
         }
     }
 
-    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Display || r.kind == RowKind::Fps || r.kind == RowKind::Logs || r.kind == RowKind::Option; }
+    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Display || r.kind == RowKind::Fps || r.kind == RowKind::MpDisplay || r.kind == RowKind::Music || r.kind == RowKind::Logs || r.kind == RowKind::Option; }
 
     std::wstring RowValue(const Row& r)
     {
@@ -1964,6 +2024,8 @@ namespace
         case RowKind::Controls: return g_controls == 1 ? T(L"Controller", L"Manette") : g_controls == 2 ? T(L"Keyboard and mouse", L"Clavier et souris") : T(L"Automatic", L"Automatique");
         case RowKind::Lang: return g_lang == 1 ? L"Français" : L"English";
         case RowKind::Fps: return g_fps ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
+        case RowKind::MpDisplay: return g_mpWindowed ? T(L"Window", L"Fenêtre") : T(L"Full screen", L"Plein écran");
+        case RowKind::Music: return g_music == 0 ? T(L"Off", L"Coupée") : std::to_wstring(g_music) + L" %";
         case RowKind::Logs: return g_logs ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
         case RowKind::Name: return g_playerName;
         case RowKind::Option: return ShowValue(g_options[r.option].value);
@@ -1997,6 +2059,15 @@ namespace
             break;
         case RowKind::Fps:
             g_fps = !g_fps;
+            WritePrefs();
+            break;
+        case RowKind::MpDisplay:
+            g_mpWindowed = !g_mpWindowed;
+            WritePrefs();
+            ApplyMpDisplay(hwnd);
+            break;
+        case RowKind::Music:
+            g_music = std::clamp(g_music + 25 * dir, 0, 100);
             WritePrefs();
             break;
         case RowKind::Logs:
@@ -2464,11 +2535,23 @@ namespace
     {
         PAINTSTRUCT ps;
         HDC target = BeginPaint(hwnd, &ps);
-        RECT client;
-        GetClientRect(hwnd, &client);
+        RECT window;
+        GetClientRect(hwnd, &window);
         HDC dc = CreateCompatibleDC(target);
-        HBITMAP frame = CreateCompatibleBitmap(target, client.right, client.bottom);
+        HBITMAP frame = CreateCompatibleBitmap(target, window.right, window.bottom);
         HGDIOBJ oldFrame = SelectObject(dc, frame);
+        RECT client = window;
+        if (g_full)
+        {
+            // Full screen: black around the menus, which are drawn scaled from their layout.
+            FillRect(dc, &window, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            const View v = ViewOf(hwnd);
+            SetGraphicsMode(dc, GM_ADVANCED);
+            const XFORM x{ v.scale, 0, 0, v.scale, static_cast<float>(v.x), static_cast<float>(v.y) };
+            SetWorldTransform(dc, &x);
+            SetStretchBltMode(dc, HALFTONE);
+            client = { 0, 0, kWidth, kHeight };
+        }
         DrawBackground(dc, client);
         SetBkMode(dc, TRANSPARENT);
         DrawTitle(dc, IsMp() ? L"VI-MP" : L"VI", client.right / 2, 6);
@@ -2503,7 +2586,8 @@ namespace
             DrawHints(dc, client, T(L"Send", L"Envoyer"), T(L"Leave", L"Quitter"));
             break;
         }
-        BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
+        ModifyWorldTransform(dc, nullptr, MWT_IDENTITY);
+        BitBlt(target, 0, 0, window.right, window.bottom, dc, 0, 0, SRCCOPY);
         SelectObject(dc, oldFrame);
         DeleteObject(frame);
         DeleteDC(dc);
@@ -2548,11 +2632,11 @@ namespace
         if (HANDLE t = CreateThread(nullptr, 0, [](LPVOID mpFlag) -> DWORD
             {
                 const fs::path music = ExtractMusic();
-                const bool playing = !music.empty() &&
+                const bool playing = g_music > 0 && !music.empty() &&
                     mciSendStringW((L"open \"" + music.wstring() + L"\" type mpegvideo alias vimusic").c_str(), nullptr, 0, nullptr) == 0;
                 if (playing)
                 {
-                    mciSendStringW(L"setaudio vimusic volume to 50", nullptr, 0, nullptr);
+                    mciSendStringW((L"setaudio vimusic volume to " + std::to_wstring(g_music)).c_str(), nullptr, 0, nullptr);
                     mciSendStringW(L"play vimusic repeat", nullptr, 0, nullptr);
                     HANDLE waits[2]{};
                     DWORD n = 0;
@@ -2561,7 +2645,7 @@ namespace
                             waits[n++] = h;
                     if (n)
                         WaitForMultipleObjects(n, waits, FALSE, 60 * 60 * 1000);
-                    for (int v = 50; v > 0; v -= 5)
+                    for (int v = g_music; v > 0; v -= 5)
                     {
                         mciSendStringW((L"setaudio vimusic volume to " + std::to_wstring(v)).c_str(), nullptr, 0, nullptr);
                         Sleep(100);
@@ -2604,6 +2688,34 @@ namespace
         if (Launch())
         {
             AfterLaunch(hwnd);
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
+    // VI-MP: full screen (a borderless window over its monitor) or the usual window.
+    void ApplyMpDisplay(HWND hwnd)
+    {
+        if (!IsMp())
+            return;
+        g_full = !g_mpWindowed;
+        HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO mi{ sizeof(mi) };
+        GetMonitorInfoW(mon, &mi);
+        if (g_full)
+        {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+            const RECT m = mi.rcMonitor;
+            SetWindowPos(hwnd, HWND_TOP, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        }
+        else
+        {
+            const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_VISIBLE);
+            RECT r{ 0, 0, kWidth, kHeight };
+            AdjustWindowRect(&r, style, FALSE);
+            const RECT w = mi.rcWork;
+            const int ww = r.right - r.left, wh = r.bottom - r.top;
+            SetWindowPos(hwnd, HWND_NOTOPMOST, w.left + (w.right - w.left - ww) / 2, w.top + (w.bottom - w.top - wh) / 2, ww, wh, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         }
         InvalidateRect(hwnd, nullptr, FALSE);
     }
@@ -2943,6 +3055,8 @@ namespace
             g_main = hwnd;
             RECT c;
             GetClientRect(hwnd, &c);
+            if (g_full)
+                c = { 0, 0, kWidth, kHeight };
             Layout(c);
             SetTimer(hwnd, kAnimTimer, 16, nullptr);
             if (!IsMp())
@@ -2957,6 +3071,7 @@ namespace
             POINT pt;
             GetCursorPos(&pt);
             ScreenToClient(hwnd, &pt);
+            pt = ToLayout(hwnd, pt);
             if (LOWORD(lp) == HTCLIENT && OverSomething(pt))
             {
                 SetCursor(LoadCursorW(nullptr, IDC_HAND));
@@ -2966,7 +3081,7 @@ namespace
         }
         case WM_MOUSEMOVE:
         {
-            const POINT pt{ static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)) };
+            const POINT pt = ToLayout(hwnd, { static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)) });
             g_mouse = pt;
             TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
@@ -2986,7 +3101,7 @@ namespace
             return 0;
         case WM_LBUTTONDOWN:
         {
-            const POINT pt{ static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)) };
+            const POINT pt = ToLayout(hwnd, { static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)) });
             SetCapture(hwnd);
             if (g_screen == Screen::Settings && PtInRect(&g_track, pt))
             {
@@ -3008,7 +3123,7 @@ namespace
         }
         case WM_LBUTTONUP:
         {
-            const POINT pt{ static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)) };
+            const POINT pt = ToLayout(hwnd, { static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp)) });
             ReleaseCapture();
             if (g_dragThumb)
             {
@@ -3342,11 +3457,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         g_newVersion = std::wstring(t + 17).substr(0, std::wstring(t + 17).find(L' '));
     else if (wcsstr(cmd, L"--preview-update"))
         g_newVersion = L"v9.9.9";   // test: the update banner
+    if (IsMp() && !wcsstr(cmd, L"--test-full="))
+        ApplyMpDisplay(hwnd);
+    if (const wchar_t* t = wcsstr(cmd, L"--test-full="))
+    {
+        // test: full-screen drawing at a given size, behind the other windows (for a capture).
+        g_full = true;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, WS_POPUP);
+        int tw = 1920, th = 1080;
+        swscanf_s(t + 12, L"%dx%d", &tw, &th);
+        SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, tw, th, SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    }
     if (wcsstr(cmd, L"--screen settings"))
         ShowScreen(hwnd, Screen::Settings);
     else if (wcsstr(cmd, L"--screen updates"))
         ShowScreen(hwnd, Screen::Updates);
-    ShowWindow(hwnd, show);
+    ShowWindow(hwnd, wcsstr(cmd, L"--test-full=") ? SW_SHOWNOACTIVATE : show);
     UpdateWindow(hwnd);
 
     MSG msg;
