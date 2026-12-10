@@ -1951,7 +1951,7 @@ namespace
 
     // --- Update check ------------------------------------------------------------------
     // At start, in the background: the tag of the latest GitHub release of the project
-    // (GET api.github.com/repos/elaaabozak/VI-Launcher/releases/latest, no account, nothing
+    // (GET api.github.com/repos/elaaabozak/VI-SP/releases/latest, no account, nothing
     // of the user's sent, 5 s at most, silent on failure). Newer than this exe: a pink
     // banner "Update available" that opens the Discord, where the update is published.
     std::wstring g_newVersion;      // e.g. "1.0.3", empty when up to date or unknown
@@ -1983,7 +1983,7 @@ namespace
         std::string body;
         if (HINTERNET connect = WinHttpConnect(session, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0))
         {
-            if (HINTERNET request = WinHttpOpenRequest(connect, L"GET", L"/repos/elaaabozak/VI-Launcher/releases/latest", nullptr, WINHTTP_NO_REFERER,
+            if (HINTERNET request = WinHttpOpenRequest(connect, L"GET", L"/repos/elaaabozak/VI-SP/releases/latest", nullptr, WINHTTP_NO_REFERER,
                                                        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE))
             {
                 if (WinHttpSendRequest(request, L"Accept: application/vnd.github+json\r\n", static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&

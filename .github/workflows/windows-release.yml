@@ -1,0 +1,55 @@
+name: Windows CI and Release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -DVI_PUBLIC=ON -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Stage binaries
+        shell: pwsh
+        run: |
+          $out = "build/out"
+          if (!(Test-Path "$out/VI Launcher.exe")) { throw "VI Launcher.exe was not produced" }
+          if (!(Test-Path "$out/VI-MP.exe")) { throw "VI-MP.exe was not produced" }
+          if (!(Test-Path "$out/Server/Launch Server.exe")) { throw "Launch Server.exe was not produced" }
+
+          New-Item -ItemType Directory -Force -Path "release-package" | Out-Null
+          Copy-Item "$out/VI Launcher.exe" "release-package/"
+          Copy-Item "$out/VI-MP.exe" "release-package/"
+          New-Item -ItemType Directory -Force -Path "release-package/Server" | Out-Null
+          Copy-Item "$out/Server/Launch Server.exe" "release-package/Server/"
+          Copy-Item "README.md" "release-package/"
+          Copy-Item "LICENSE" "release-package/" -ErrorAction SilentlyContinue
+          Compress-Archive -Path "release-package/*" -DestinationPath "VI-Launcher-Windows-x64.zip" -Force
+
+      - name: Upload CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VI-Launcher-Windows-x64
+          path: VI-Launcher-Windows-x64.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: VI-Launcher-Windows-x64.zip
+          generate_release_notes: true

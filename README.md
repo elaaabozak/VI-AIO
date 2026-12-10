@@ -72,7 +72,7 @@ News, help and feedback on our Discord: https://discord.gg/nRYZYmhGqx
 ### Credits and license
 - **IVGame** is the [LarpCity runner](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) with `vendor/ivgame.patch` (window titled "VI", F9/F10 overlays off). Credit and copyright of the runner belong to the LarpCity authors.
 - Third-party runtimes in the release (`Content\bin\THIRD-PARTY.txt`): Microsoft DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Microsoft Visual C++ runtime, LarpCity replacement shaders.
-- This repository is distributed under the GNU GPL v3 (`vendor/LICENSE-GPL-3.0.txt`).
+- This repository is distributed under the GNU GPL v3 (`LICENSE`).
 
 ---
 
@@ -114,4 +114,4 @@ Actus, aide et retours sur notre Discord : https://discord.gg/nRYZYmhGqx
 
 ### Crédits et licence
 - **IVGame** est le [lanceur LarpCity](https://github.com/larpcity/larp) v1.3.0 (GPL-3.0) avec `vendor/ivgame.patch` (fenêtre « VI », menus F9/F10 coupés). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.
-- Ce dépôt est distribué sous licence GNU GPL v3 (`vendor/LICENSE-GPL-3.0.txt`).
+- Ce dépôt est distribué sous licence GNU GPL v3 (`LICENSE`).
