@@ -18,7 +18,13 @@ set(OUT ${CMAKE_CURRENT_BINARY_DIR}/out)
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # Uninstaller: no payload.
-file(CONFIGURE OUTPUT ${GEN}/uninstall.rc CONTENT "")
+# The uninstaller's icon: a trash can (branding/uninstall.ico, when there).
+set(VI_UNINSTALL_RC "")
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../branding/uninstall.ico)
+    set(VI_UNINSTALL_RC "1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/../branding/uninstall.ico\"
+")
+endif()
+file(CONFIGURE OUTPUT ${GEN}/uninstall.rc CONTENT "${VI_UNINSTALL_RC}")
 add_executable(vi_uninstall WIN32 setup.cpp ${GEN}/uninstall.rc ../src/common/version.rc ../src/common/app.manifest)
 target_compile_definitions(vi_uninstall PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN VI_UNINSTALL)
 
