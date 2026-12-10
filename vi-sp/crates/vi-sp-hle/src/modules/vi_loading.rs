@@ -95,6 +95,11 @@ const INTRO_NO_HOLD_MS: u64 = 15_000;
 /// Whether the loading screen runs (it may hold the intro back).
 static LOADING: AtomicBool = AtomicBool::new(false);
 
+/// Whether the loading screen is over (the benchmark waits for it).
+pub fn cover_gone() -> bool {
+    !LOADING.load(Ordering::Relaxed)
+}
+
 /// Whether `hwnd` is the title's window (its title stays "VI-SP" / "VI-MP").
 pub fn is_title_window(hwnd: HWND) -> bool {
     !hwnd.is_null() && PARENT.load(Ordering::Relaxed) == hwnd as usize
@@ -581,12 +586,14 @@ pub fn attach(parent: HWND) {
         }
     }
     if std::env::var("VI_LOADING").map(|v| v.trim() == "0").unwrap_or(false) {
+        super::vi_bench::start(parent);
         return;
     }
     // Shown before the first present, so no frame of the title's is ever seen; the
     // intro waits on its first frame until the pipelines are made.
     LOADING.store(true, Ordering::Relaxed);
     vi_sp_gpu::overlay::show_painted(Arc::new(paint));
+    super::vi_bench::start(parent);
     let spawned = std::thread::Builder::new().name("vi-sp-loading".into()).spawn(|| {
         tracing::info!("VI-SP loading screen: shown over the title's frames");
         let mut music = true;

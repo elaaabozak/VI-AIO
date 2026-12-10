@@ -59,7 +59,7 @@ namespace
     constexpr int kWidth = 1200, kHeight = 675;
     constexpr COLORREF kPink = RGB(233, 30, 140), kPurple = RGB(120, 50, 200), kWhite = RGB(255, 255, 255);
     constexpr UINT_PTR kSplashTimer = 1, kSaveTimer = 2, kAnimTimer = 3;
-    constexpr UINT kPingDone = WM_APP + 1, kGameEnded = WM_APP + 2, kUpdateFound = WM_APP + 3;
+    constexpr UINT kPingDone = WM_APP + 1, kGameEnded = WM_APP + 2, kUpdateFound = WM_APP + 3, kBenchDone = WM_APP + 40;
     constexpr const wchar_t* kVersion = VI_VERSION_WSTR;
     constexpr const wchar_t* kDiscordUrl = L"https://discord.gg/RwxdJ8BHn7";
     constexpr const wchar_t* kUpdateChannelUrl = L"https://discord.com/channels/1580309277707342007/1580309279972528150";   // the Discord "Update" channel
@@ -412,6 +412,8 @@ namespace
     int g_controls = 0;                     // 0 automatic, 1 controller only (no mouse), 2 keyboard and mouse
     int g_display = 0;                      // 0 full screen, 1 windowed, 2 borderless (VI-SP)
     bool g_fps = false;                     // the FPS counter in the game's top right corner (Settings)
+    std::wstring g_benchName;               // a benchmark runs: its files' name (benchmark-<date>_<time>)
+    constexpr int kBenchSeconds = 240;      // the benchmark's recorded play (4 minutes)
     bool g_logs = false;                    // Content\logs\play.log written (Settings > Advanced; off: no log, crashes still reported)
     std::wstring g_playerName = L"Username";
     std::wstring g_rate = L"60";            // options.ini frame_rate
@@ -920,6 +922,193 @@ namespace
 
     fs::path ExtractMusic();
 
+    // --- Benchmark (Settings) -------------------------------------------------------------
+    fs::path BenchDir() { return g_content / L"data" / L"benchmark"; }
+
+    std::wstring BenchNow(bool forFile)
+    {
+        SYSTEMTIME t{};
+        GetLocalTime(&t);
+        wchar_t b[64];
+        swprintf_s(b, forFile ? L"%04u-%02u-%02u_%02u-%02u-%02u" : L"%04u-%02u-%02u %02u:%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        return b;
+    }
+
+    std::wstring CpuName()
+    {
+        wchar_t name[256]{};
+        DWORD size = sizeof(name);
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString", RRF_RT_REG_SZ, nullptr, name, &size) != ERROR_SUCCESS)
+            return L"n/a";
+        std::wstring s = name;
+        while (!s.empty() && s.back() == L' ')
+            s.pop_back();
+        return s.substr(s.find_first_not_of(L' ') == std::wstring::npos ? 0 : s.find_first_not_of(L' '));
+    }
+
+    // The display adapter with the most memory of its own (the game's), from the registry's
+    // display class: its name, memory and driver version (no device created).
+    void GpuInfo(std::wstring& name, std::wstring& vram, std::wstring& driver)
+    {
+        name = vram = driver = L"n/a";
+        HKEY cls{};
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}", 0, KEY_READ, &cls) != ERROR_SUCCESS)
+            return;
+        unsigned long long best = 0;
+        wchar_t sub[256];
+        for (DWORD i = 0;; ++i)
+        {
+            DWORD len = 256;
+            if (RegEnumKeyExW(cls, i, sub, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+                break;
+            unsigned long long mem = 0;
+            DWORD size = sizeof(mem);
+            if (RegGetValueW(cls, sub, L"HardwareInformation.qwMemorySize", RRF_RT_REG_QWORD, nullptr, &mem, &size) != ERROR_SUCCESS)
+            {
+                DWORD m32 = 0;
+                size = sizeof(m32);
+                if (RegGetValueW(cls, sub, L"HardwareInformation.MemorySize", RRF_RT_REG_DWORD | RRF_RT_REG_BINARY, nullptr, &m32, &size) != ERROR_SUCCESS)
+                    continue;
+                mem = m32;
+            }
+            if (mem <= best)
+                continue;
+            wchar_t text[256]{};
+            size = sizeof(text);
+            if (RegGetValueW(cls, sub, L"DriverDesc", RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS)
+                continue;
+            best = mem;
+            name = text;
+            wchar_t ver[128]{};
+            size = sizeof(ver);
+            driver = RegGetValueW(cls, sub, L"DriverVersion", RRF_RT_REG_SZ, nullptr, ver, &size) == ERROR_SUCCESS ? ver : L"n/a";
+        }
+        RegCloseKey(cls);
+        if (best)
+            vram = std::to_wstring((best + (1ull << 29)) >> 30) + L" GB";
+    }
+
+    std::wstring OptionShown(const wchar_t* key)
+    {
+        for (const Option& o : g_options)
+            if (o.key == key)
+                return ShowValue(o.value);
+        return L"n/a";
+    }
+
+    // The report, formatted as the Discord template, from VI-SP's measured figures.
+    std::wstring BenchReport(const std::vector<std::pair<std::wstring, std::wstring>>& r)
+    {
+        auto get = [&](const wchar_t* k) -> std::wstring
+        {
+            for (const auto& p : r)
+                if (p.first == k)
+                    return p.second;
+            return L"n/a";
+        };
+        auto gb = [&](const wchar_t* k) -> std::wstring
+        {
+            const std::wstring v = get(k);
+            if (v == L"n/a")
+                return v;
+            wchar_t b[32];
+            swprintf_s(b, L"%.1f GB", _wtof(v.c_str()) / 1024.0);
+            return b;
+        };
+        MEMORYSTATUSEX m{ sizeof(m) };
+        GlobalMemoryStatusEx(&m);
+        std::wstring gpu, vram, driver;
+        GpuInfo(gpu, vram, driver);
+        LoadSettingsIni();
+        std::wstring rt;
+        for (const wchar_t* k : { L"rt_directional_shadows", L"rt_dynamic_shadows", L"rt_local_shadows", L"rt_lod_light_shadows" })
+            if (const std::wstring v = OptionShown(k); v != L"n/a")
+                rt += (rt.empty() ? L"" : L", ") + std::wstring(k + 3) + L" " + v;
+        std::wstring s;
+        s += L"VI-SP BENCHMARK  " + BenchNow(false) + L"  (VI " + std::wstring(VI_VERSION_WSTR) + L")\r\n\r\n";
+        s += L"PC SPECIFICATIONS\r\n";
+        s += L"CPU: " + CpuName() + L"\r\n";
+        s += L"GPU: " + gpu + L" (driver " + driver + L")\r\n";
+        s += L"VRAM: " + vram + L"\r\n";
+        s += L"RAM: " + std::to_wstring((m.ullTotalPhys + (1ull << 29)) >> 30) + L" GB\r\n\r\n";
+        s += L"TEST SETTINGS\r\n";
+        s += L"Resolution: " + OptionShown(L"resolution") + L" (window " + get(L"resolution") + L", " +
+             (g_display == 1 ? L"windowed" : g_display == 2 ? L"borderless" : L"full screen") + L")\r\n";
+        s += L"Graphics Preset: " + OptionShown(L"graphics_quality_preset") + L" (" + (g_seriesS ? L"Performance" : L"Quality") + L" mode, " + g_rate + L" FPS cap)\r\n";
+        s += L"DLSS / FSR / XeSS: " + OptionShown(L"upscaler") + L" " + OptionShown(L"upscaler_mode") + L"\r\n";
+        s += L"Frame Generation: " + OptionShown(L"frame_generation") + L" (" + OptionShown(L"frame_generator") + L")\r\n";
+        s += L"Ray Tracing: " + (rt.empty() ? std::wstring(L"n/a") : rt) + L"\r\n\r\n";
+        s += L"RESULTS (" + get(L"duration_s") + L" s of play, " + get(L"frames") + L" frames)\r\n";
+        s += L"Average FPS: " + get(L"avg_fps") + L"\r\n";
+        s += L"Minimum FPS: " + get(L"min_fps") + L"\r\n";
+        s += L"Maximum FPS: " + get(L"max_fps") + L"\r\n";
+        s += L"1% low: " + get(L"low1_fps") + L" FPS / 0.1% low: " + get(L"low01_fps") + L" FPS\r\n";
+        s += L"Frame time: " + get(L"avg_ms") + L" ms average, " + get(L"p99_ms") + L" ms 99th percentile, " + get(L"max_ms") + L" ms longest\r\n";
+        s += L"Stutters: " + get(L"stutters") + L"\r\n";
+        s += L"GPU Usage: " + get(L"gpu_avg") + L"% average, " + get(L"gpu_peak") + L"% peak\r\n";
+        s += L"VRAM Usage: " + gb(L"vram_avg_mb") + L" average, " + gb(L"vram_peak_mb") + L" peak (of " + gb(L"vram_total_mb") + L")\r\n";
+        s += L"CPU Usage: " + get(L"cpu_avg") + L"% average, " + get(L"cpu_peak") + L"% peak\r\n";
+        s += L"RAM Usage: " + gb(L"ram_avg_mb") + L" average, " + gb(L"ram_peak_mb") + L" peak (of " + gb(L"ram_total_mb") + L")\r\n";
+        return s;
+    }
+
+    void CopyText(HWND hwnd, const std::wstring& text)
+    {
+        if (!OpenClipboard(hwnd))
+            return;
+        EmptyClipboard();
+        const std::size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+        if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes))
+        {
+            memcpy(GlobalLock(h), text.c_str(), bytes);
+            GlobalUnlock(h);
+            if (!SetClipboardData(CF_UNICODETEXT, h))
+                GlobalFree(h);
+        }
+        CloseClipboard();
+    }
+
+    // After the game: the report written beside VI-SP's figures and shown, with
+    // "Copy for Discord" (Yes) and "Open folder" (No).
+    void ShowBenchResults(HWND hwnd)
+    {
+        const std::wstring name = g_benchName;
+        g_benchName.clear();
+        const fs::path dir = BenchDir();
+        std::ifstream in(dir / (name + L".results"));
+        std::vector<std::pair<std::wstring, std::wstring>> r;
+        for (std::string line; std::getline(in, line);)
+            if (const auto eq = line.find('='); eq != std::string::npos)
+                r.emplace_back(Widen(line.substr(0, eq)), Widen(line.substr(eq + 1)));
+        if (r.empty())
+        {
+            MessageBoxW(hwnd, T(L"The benchmark did not finish: the game was closed before the end of the measure, so there are no results.",
+                                L"Le benchmark n'est pas allé au bout : le jeu a été fermé avant la fin de la mesure, il n'y a donc pas de résultats."),
+                        L"VI-SP Benchmark", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST);
+            return;
+        }
+        const std::wstring report = BenchReport(r);
+        {
+            std::ofstream out(dir / (name + L".txt"), std::ios::binary | std::ios::trunc);
+            const std::string utf8 = Narrow(report);
+            out.write("\xEF\xBB\xBF", 3);
+            out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
+        }
+        const std::wstring text = report + L"\r\n" +
+            T(L"Saved in Content\\data\\benchmark.\r\nYes: copy for Discord    No: open the folder    Cancel: close",
+              L"Enregistré dans Content\\data\\benchmark.\r\nOui : copier pour Discord    Non : ouvrir le dossier    Annuler : fermer");
+        for (;;)
+        {
+            const int b = MessageBoxW(hwnd, text.c_str(), L"VI-SP Benchmark", MB_YESNOCANCEL | MB_ICONINFORMATION | MB_DEFBUTTON1 | MB_SETFOREGROUND | MB_TOPMOST);
+            if (b == IDYES)
+                CopyText(hwnd, L"```\r\n" + report + L"```");
+            else if (b == IDNO)
+                ShellExecuteW(hwnd, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            else
+                break;
+        }
+    }
+
     bool Launch()
     {
         if (FindGamePid())
@@ -971,7 +1160,17 @@ namespace
         if (IsMp())
             vars.push_back(L"VI_MODE=mp");
         // Show FPS (Settings): the runner's small performance line (rate, frame time, 1 % low), top right.
-        if (g_fps)
+        if (g_benchName.size())
+        {
+            // Benchmark (Settings): VI-SP records the play for kBenchSeconds, writes its figures
+            // into Content\data\benchmark and closes the game; the performance panel shows meanwhile.
+            vars.push_back(L"VI_BENCHMARK=" + std::to_wstring(kBenchSeconds));
+            vars.push_back(L"VI_BENCHMARK_OUT=" + BenchDir().wstring());
+            vars.push_back(L"VI_BENCHMARK_NAME=" + g_benchName);
+            vars.push_back(P + L"PERF_OVERLAY=medium");
+            vars.push_back(P + L"PANEL_CORNER=top-right");
+        }
+        else if (g_fps)
         {
             vars.push_back(P + L"PERF_OVERLAY=mini");
             vars.push_back(P + L"PANEL_CORNER=top-right");
@@ -1623,7 +1822,7 @@ namespace
     }
 
     // --- Settings list (VI Launcher) ---------------------------------------------------
-    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Fps, Logs, Back };
+    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Fps, Bench, Logs, Back };
     struct Row
     {
         RowKind kind;
@@ -1647,6 +1846,7 @@ namespace
         g_rows.push_back({ RowKind::Controls });
         g_rows.push_back({ RowKind::Display });
         g_rows.push_back({ RowKind::Fps });
+        g_rows.push_back({ RowKind::Bench });
         g_rows.push_back({ RowKind::Lang });
         std::wstring section = L"-";
         for (std::size_t i = 0; i < g_options.size(); ++i)
@@ -1693,6 +1893,7 @@ namespace
         case RowKind::Display: return T(L"Display", L"Affichage");
         case RowKind::Lang: return T(L"Language", L"Langue");
         case RowKind::Fps: return T(L"Show FPS", L"Afficher les FPS");
+        case RowKind::Bench: return T(L"Benchmark  \x25B8", L"Benchmark  \x25B8");
         case RowKind::Logs: return T(L"Logs", L"Journaux (logs)");
         case RowKind::Back: return T(L"Back", L"Retour");
         case RowKind::Option:
@@ -1727,6 +1928,9 @@ namespace
             return T(L"How the game is shown: full screen (a borderless window over the whole screen), in a window, or borderless in its window size.",
                      L"Comment le jeu s'affiche : plein écran (une fenêtre sans bordure sur tout l'écran), en fenêtre, ou sans bordure à la taille de sa fenêtre.");
         case RowKind::Lang: return T(L"Language of the launcher.", L"Langue du launcher.");
+        case RowKind::Bench:
+            return T(L"Measures your PC in the game: it launches the game, you play normally for 4 minutes, the game closes by itself and the results are shown (average, minimum and maximum FPS, 1% low, frame time, GPU, VRAM, CPU and RAM use). Saved in Content\\data\\benchmark.",
+                     L"Mesure ton PC dans le jeu : lance le jeu, tu joues normalement 4 minutes, le jeu se ferme tout seul et les résultats s'affichent (FPS moyens, minimum et maximum, 1 % low, temps par image, utilisation GPU, VRAM, CPU et RAM). Enregistré dans Content\\data\\benchmark.");
         case RowKind::Fps:
             return T(L"Shows the frame rate in the top right corner of the game: FPS, frame time (ms) and 1 % low.",
                      L"Affiche les images par seconde en haut à droite du jeu : FPS, temps par image (ms) et 1 % low.");
@@ -2813,13 +3017,23 @@ namespace
                     }
                     mciSendStringW(L"close vimusic", nullptr, 0, nullptr);
                 }
-                if (!mpFlag)
+                if (!mpFlag && g_benchName.empty())
                     PostMessageW(g_main, kGameEnded, 0, 0);   // solo: the launcher's work is done
                 return 0;
             }, mp ? reinterpret_cast<LPVOID>(1) : nullptr, 0, nullptr))
             CloseHandle(t);
         else if (!mp)
             DestroyWindow(hwnd);
+        if (!g_benchName.empty() && g_runner)
+        {
+            // Benchmark: the results once the game has closed.
+            CreateThread(nullptr, 0, [](LPVOID) -> DWORD
+            {
+                WaitForSingleObject(g_runner, INFINITE);
+                PostMessageW(g_main, kBenchDone, 0, 0);
+                return 0;
+            }, nullptr, 0, nullptr);
+        }
         if (mp && g_runner)
         {
             CreateThread(nullptr, 0, [](LPVOID) -> DWORD
@@ -2840,6 +3054,33 @@ namespace
         {
             AfterLaunch(hwnd);
         }
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
+    // Settings > Benchmark: explained first, then the game with VI-SP's measure on.
+    void StartBenchmark(HWND hwnd)
+    {
+        const wchar_t* about = T(
+            L"The benchmark launches the game.\n\n"
+            L"1. Wait for the loading screen and the intro: nothing is measured there.\n"
+            L"2. Play normally (drive, walk around the city) for 4 minutes: the measure starts by itself once you are in the game world.\n"
+            L"3. The game closes by itself at the end, and the results are shown: average, minimum and maximum FPS, 1% and 0.1% low, frame time (ms), stutters, GPU, VRAM, CPU and RAM use, your settings and your PC.\n\n"
+            L"The results are saved in Content\\data\\benchmark (text and frame times in CSV). Closing the game earlier cancels the benchmark.\n\nStart?",
+            L"Le benchmark lance le jeu.\n\n"
+            L"1. Attends l'écran de chargement et l'intro : rien n'est mesuré pendant ce temps.\n"
+            L"2. Joue normalement (roule, balade-toi en ville) pendant 4 minutes : la mesure démarre toute seule une fois dans le monde du jeu.\n"
+            L"3. Le jeu se ferme tout seul à la fin et les résultats s'affichent : FPS moyens, minimum et maximum, 1 % et 0,1 % low, temps par image (ms), saccades, utilisation GPU, VRAM, CPU et RAM, tes réglages et ton PC.\n\n"
+            L"Les résultats sont enregistrés dans Content\\data\\benchmark (texte et temps par image en CSV). Fermer le jeu avant annule le benchmark.\n\nLancer ?");
+        if (MessageBoxW(hwnd, about, L"VI-SP Benchmark", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
+            return;
+        g_benchName = L"benchmark-" + BenchNow(true);
+        if (g_iniDirty)
+            SaveSettingsIni();
+        AllowSetForegroundWindow(ASFW_ANY);
+        if (Launch())
+            AfterLaunch(hwnd);
+        else
+            g_benchName.clear();
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 
@@ -2997,6 +3238,8 @@ namespace
                 ChangeRow(hwnd, g_rows[g_rowFocus], act == Act::Left ? -1 : 1);
             else if (act == Act::Ok && g_rows[g_rowFocus].kind == RowKind::Back)
                 act = Act::Back;
+            else if (act == Act::Ok && g_rows[g_rowFocus].kind == RowKind::Bench)
+                StartBenchmark(hwnd);
             else if (act == Act::Ok && RowHasValue(g_rows[g_rowFocus]))
                 ChangeRow(hwnd, g_rows[g_rowFocus], 1);
             else if (act == Act::Ok && g_rows[g_rowFocus].kind == RowKind::Name)
@@ -3256,6 +3499,8 @@ namespace
                     const RECT v = ValueRect(RowRect(i));
                     if (row.kind == RowKind::Back)
                         OnAct(hwnd, Act::Back);
+                    else if (row.kind == RowKind::Bench)
+                        StartBenchmark(hwnd);
                     else if (RowHasValue(row))
                         ChangeRow(hwnd, row, PtInRect(&v, pt) && pt.x < (v.left + v.right) / 2 ? -1 : 1);
                 }
@@ -3371,6 +3616,11 @@ namespace
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
+        case kBenchDone:
+            LayerLog(L"benchmark: game ended");
+            ShowBenchResults(hwnd);
+            DestroyWindow(hwnd);
+            return 0;
         case kGameEnded:
             LayerLog(L"game ended");
             if (g_listen != INVALID_SOCKET)

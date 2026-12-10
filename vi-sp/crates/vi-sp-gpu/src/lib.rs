@@ -82,6 +82,7 @@ pub mod fence;
 pub mod frame;
 mod finals;
 pub mod cardzones;
+pub mod visp_bench;
 mod fillclose;
 mod formatviews;
 mod halves;

@@ -19,6 +19,7 @@ pub mod files;
 pub mod gameinput;
 pub mod kernel;
 pub mod lifecycle;
+pub mod vi_bench;
 pub mod vi_loading;
 pub mod media;
 pub mod net;

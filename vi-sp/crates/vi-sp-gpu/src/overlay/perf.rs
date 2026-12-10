@@ -577,3 +577,9 @@ mod sampler {
         }
     }
 }
+
+/// VI-SP: the card's busy share of the last second, in percent (none while not known).
+pub(crate) fn busy() -> Option<f32> {
+    let b = f32::from_bits(BUSY.load(Ordering::Relaxed));
+    b.is_finite().then_some(b)
+}
