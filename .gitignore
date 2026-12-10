@@ -43,7 +43,7 @@ build-setup*/
 discord.secret
 **/discord.secret
 server.cfg
-!src/server/server.cfg.example
+!vi-mp/server/server.cfg.example
 /Server/
 
 # VI-SP build output

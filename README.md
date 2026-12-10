@@ -53,6 +53,7 @@ Mode (Quality = Xbox Series X, Performance = Xbox Series S), frame rate, player 
 - **The game does not start**: turn **Logs** on in Settings, launch again, then send `Content\logs\` on Discord.
 
 ### Build from source
+- Clone with the VI-MP sources (a submodule, [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP)): `git clone --recursive https://github.com/elaaabozak/VI-SP.git`.
 - **Launcher, setup, server**: Visual Studio 2022 ("Desktop development with C++"), run `BUILD.bat`. Public build (no pictures): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`. `make-update.bat` builds everything into `release\Setup` and `release\Update`.
 - **VI-SP**: Rust 1.98.1 MSVC (`vi-sp/rust-toolchain.toml`):
   ```
