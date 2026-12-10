@@ -1,0 +1,12 @@
+Third-party components in Content\bin (as shipped in the LarpCity v1.3.0 FULL package,
+https://github.com/larpcity/larp/releases/tag/v1.3.0). They belong to their owners:
+
+- D3D12\        Microsoft DirectX 12 Agility SDK runtime (Microsoft Corporation).
+- dlss\         NVIDIA DLSS runtime (NVIDIA Corporation).
+- Streamline\   NVIDIA Streamline runtime (NVIDIA Corporation).
+- fsr\          AMD FidelityFX runtime (Advanced Micro Devices, Inc.).
+- shader-replace\  Replacement shaders made by the LarpCity project.
+- msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll  Microsoft Visual C++ runtime.
+
+VI-SP.exe is a modified version of LarpCity, GPL-3.0 (VI-SP-LICENSE.txt),
+source: https://github.com/elaaabozak/VI-SP
