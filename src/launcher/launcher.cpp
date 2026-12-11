@@ -3381,7 +3381,13 @@ namespace
         if (!RowHasValue(r))
             return false;
         const std::wstring v = RowValue(r);
-        return v == T(L"On", L"Activé") || v == T(L"Off", L"Désactivé");
+        if (v != T(L"On", L"Activé") && v != T(L"Off", L"Désactivé"))
+            return false;
+        // A game option is a switch only when its two values are off and on (frame generation: off, 2x,
+        // 3x, 4x stays a list, "Off" included).
+        if (r.kind == RowKind::Option)
+            return g_options[r.option].values.size() == 2;
+        return true;
     }
     void DrawToggle(HDC dc, int right, int cy, bool on, bool dark)
     {
@@ -5341,6 +5347,11 @@ namespace
             if (g_screen == Screen::Settings)
             {
                 g_scroll = std::clamp(g_scroll - GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA * 3, 0, MaxScroll());
+                InvalidateRect(hwnd, nullptr, FALSE);
+            }
+            else if (g_screen == Screen::Account)
+            {
+                g_achScroll = std::clamp(g_achScroll - GET_WHEEL_DELTA_WPARAM(wp) * 60 / WHEEL_DELTA, 0, g_achMax);
                 InvalidateRect(hwnd, nullptr, FALSE);
             }
             else if (g_screen == Screen::Friends)
