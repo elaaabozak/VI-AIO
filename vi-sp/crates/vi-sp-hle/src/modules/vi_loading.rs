@@ -111,6 +111,9 @@ fn lang() -> u8 {
     match std::env::var("VI_LANG").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Ok("fr") => 1,
         Ok("ru") => 2,
+        Ok("it") => 3,
+        Ok("es") => 4,
+        Ok("de") => 5,
         _ => 0,
     }
 }
@@ -145,6 +148,31 @@ fn stop_music() {
             windows_sys::Win32::Foundation::CloseHandle(event);
         }
     }
+}
+
+// --- VI-MP: the cover stays over the game's own loading screen until the player is in the
+// world (VI-MP's mod sets "Local\VI-MP.InWorld"), at most [`WORLD_WAIT_MS`].
+const WORLD_WAIT_MS: u64 = 240_000;
+/// When the wait for the world began (u64::MAX: not waiting).
+static WORLD_FROM: AtomicU64 = AtomicU64::new(u64::MAX);
+
+fn in_world() -> bool {
+    use windows_sys::Win32::System::Threading::{OpenEventW, WaitForSingleObject};
+    let name = wide(r"Local\VI-MP.InWorld");
+    // SAFETY: a NUL-terminated name; the handle is closed at once.
+    unsafe {
+        let event = OpenEventW(0x0010_0000 /* SYNCHRONIZE */, 0, name.as_ptr());
+        if event.is_null() {
+            return false;
+        }
+        let set = WaitForSingleObject(event, 0) == 0;
+        windows_sys::Win32::Foundation::CloseHandle(event);
+        set
+    }
+}
+
+fn waiting_for_world() -> bool {
+    WORLD_FROM.load(Ordering::Relaxed) != u64::MAX
 }
 
 // --- The time left: pipelines made per second over the last [`RATE_WINDOW_MS`], the
@@ -200,6 +228,9 @@ fn time_left(lang: u8) -> String {
         return match lang {
             1 => "Estimation du temps restant...".into(),
             2 => "Оценка оставшегося времени...".into(),
+            3 => "Stima del tempo rimanente...".into(),
+            4 => "Calculando el tiempo restante...".into(),
+            5 => "Restzeit wird geschätzt...".into(),
             _ => "Estimating time remaining...".into(),
         };
     }
@@ -214,6 +245,9 @@ fn time_left(lang: u8) -> String {
     match lang {
         1 => format!("Environ {amount} restantes"),
         2 => format!("Осталось примерно {}", amount.replace("min", "мин").replace(" s", " с").replace(" h ", " ч ")),
+        3 => format!("Circa {amount} rimanenti"),
+        4 => format!("Quedan unos {amount}"),
+        5 => format!("Noch etwa {amount}"),
         _ => format!("About {amount} remaining"),
     }
 }
@@ -392,15 +426,31 @@ fn paint(width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
             }
         }
         let joining = multiplayer() && server.is_some();
+        let world = waiting_for_world();
         let message = match (done, lang) {
+            (true, 1) if world => "Chargement de la session en ligne...".to_owned(),
+            (true, 2) if world => "Загрузка онлайн-сессии...".to_owned(),
+            (true, 3) if world => "Caricamento della sessione online...".to_owned(),
+            (true, 4) if world => "Cargando la sesión en línea...".to_owned(),
+            (true, 5) if world => "Online-Sitzung wird geladen...".to_owned(),
+            (true, _) if world => "Loading the online session...".to_owned(),
             (true, 1) if joining => format!("Connexion à {}...", server.as_deref().unwrap_or("")),
             (true, 2) if joining => format!("Подключение к {}...", server.as_deref().unwrap_or("")),
+            (true, 3) if joining => format!("Connessione a {}...", server.as_deref().unwrap_or("")),
+            (true, 4) if joining => format!("Conectando a {}...", server.as_deref().unwrap_or("")),
+            (true, 5) if joining => format!("Verbinden mit {}...", server.as_deref().unwrap_or("")),
             (true, _) if joining => format!("Joining {}...", server.as_deref().unwrap_or("")),
             (true, 1) => "Lancement du jeu...".to_owned(),
             (true, 2) => "Запуск игры...".to_owned(),
+            (true, 3) => "Avvio del gioco...".to_owned(),
+            (true, 4) => "Iniciando el juego...".to_owned(),
+            (true, 5) => "Spiel wird gestartet...".to_owned(),
             (true, _) => "Starting the game...".to_owned(),
-            (false, 1) => format!("Compilation des shaders, patiente. {}", time_left(1)),
+            (false, 1) => format!("Compilation des shaders, veuillez patienter. {}", time_left(1)),
             (false, 2) => format!("Компиляция шейдеров, подождите. {}", time_left(2)),
+            (false, 3) => format!("Compilazione degli shader, attendere. {}", time_left(3)),
+            (false, 4) => format!("Compilando shaders, espera. {}", time_left(4)),
+            (false, 5) => format!("Shader werden kompiliert, bitte warten. {}", time_left(5)),
             (false, _) => format!("Compiling shaders, please wait. {}", time_left(0)),
         };
         text(
@@ -571,10 +621,39 @@ fn step() -> bool {
         CLOSE_AT.store(t + GIVE_UP_MS, Ordering::Relaxed);
         tracing::info!("VI-SP loading screen: pipelines made, the title's first screens are confirmed for the player");
     }
+    if waiting_for_world() {
+        // VI-MP: the server's loading screen until the player is in the world.
+        if in_world() || t.saturating_sub(WORLD_FROM.load(Ordering::Relaxed)) > WORLD_WAIT_MS {
+            WORLD_FROM.store(u64::MAX, Ordering::Relaxed);
+            CONFIRM_UNTIL.store(0, Ordering::Relaxed);
+            vi_sp_gpu::overlay::hide();
+            LOADING.store(false, Ordering::Relaxed);
+            tracing::info!("VI-MP loading screen: the player is in the world, the cover goes");
+            return false;
+        } else {
+            vi_sp_gpu::overlay::show_painted(Arc::new(paint));
+            return true;
+        }
+    }
     if DONE.load(Ordering::Relaxed) && (super::bink::intro_playing() || super::bink::intro_over()) {
         // The intro starts: the cover goes for good, from its first frame. No presses
         // during it; after it, the title's PLAYER screen is still confirmed (seen).
         static UNCOVERED: AtomicBool = AtomicBool::new(false);
+        // VI-MP: the server's loading screen stays over the intro and the game's own loading screen
+        // (their sounds muted by VI-MP), until the player is in the world.
+        if multiplayer() && !waiting_for_world() {
+            if super::bink::intro_playing() {
+                CONFIRM_FROM.store(t + 1_500, Ordering::Relaxed);
+                CONFIRM_UNTIL.store(t + 1_500 + PRESSES * 1_500, Ordering::Relaxed);
+            } else if t > CONFIRM_UNTIL.load(Ordering::Relaxed) || vi_sp_gpu::visp_draws_per_frame() >= SCENE_DRAWS {
+                CONFIRM_UNTIL.store(0, Ordering::Relaxed);
+                WORLD_FROM.store(t, Ordering::Relaxed);
+                CLOSE_AT.store(u64::MAX, Ordering::Relaxed);
+                tracing::info!("VI-MP loading screen: after the intro, the cover stays until the player is in the world");
+            }
+            vi_sp_gpu::overlay::show_painted(Arc::new(paint));
+            return true;
+        }
         if !UNCOVERED.swap(true, Ordering::Relaxed) {
             vi_sp_gpu::overlay::hide();
             tracing::info!("VI-SP loading screen: the intro movie plays, the cover is gone");
@@ -591,7 +670,7 @@ fn step() -> bool {
         }
         return true;
     }
-    if DONE.load(Ordering::Relaxed) && user_input_since_done() {
+    if DONE.load(Ordering::Relaxed) && user_input_since_done() && !multiplayer() {
         // The player pressed a key or moved the mouse: the game is theirs, the cover goes.
         CONFIRM_UNTIL.store(0, Ordering::Relaxed);
         CLOSE_AT.store(t, Ordering::Relaxed);
@@ -604,10 +683,17 @@ fn step() -> bool {
             tracing::info!(draws, "VI-SP loading screen: the title's draws per frame");
         }
         if draws >= SCENE_DRAWS {
-            // The title's own loading screen (or its world): no more presses, the cover goes.
+            // The title's own loading screen (or its world): no more presses, the cover goes
+            // (VI-MP: it stays, the server's, until the player is in the world).
             CONFIRM_UNTIL.store(0, Ordering::Relaxed);
-            CLOSE_AT.store(t + 800, Ordering::Relaxed);
-            tracing::info!(draws, "VI-SP loading screen: the title shows more than its menu, the cover goes");
+            if multiplayer() && !in_world() {
+                WORLD_FROM.store(t, Ordering::Relaxed);
+                CLOSE_AT.store(u64::MAX, Ordering::Relaxed);
+                tracing::info!(draws, "VI-MP loading screen: the title loads its world, the cover stays until the player is in it");
+            } else {
+                CLOSE_AT.store(t + 800, Ordering::Relaxed);
+                tracing::info!(draws, "VI-SP loading screen: the title shows more than its menu, the cover goes");
+            }
         }
     }
     if t >= CLOSE_AT.load(Ordering::Relaxed) {
@@ -670,9 +756,9 @@ pub fn attach(parent: HWND) {
         loop {
             let on = step();
             // The music goes (faded by the launcher) when the intro plays or the cover goes; in
-            // VI-MP (no intro) as soon as the game is confirmed into, when the pipelines are made.
+            // VI-MP (the server's music) only with the cover, once the player is in the world.
             let done = DONE.load(Ordering::Relaxed);
-            if music && (!on || (done && (multiplayer() || super::bink::intro_playing()))) {
+            if music && (!on || (done && !multiplayer() && super::bink::intro_playing())) {
                 stop_music();
                 music = false;
             }

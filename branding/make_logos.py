@@ -1,8 +1,8 @@
-# VI's logos, drawn here (no picture taken from anywhere): a neon palm tree with "VI-SP" or "VI-MP"
+# VI's logos, drawn here (VI Launcher's: "VI" over "AIO", the VI-AIO logo) (no picture taken from anywhere): a neon palm tree with "VI-SP" or "VI-MP"
 # in neon letters. VI-MP's has a second, cyan neon and an "ONLINE" sign, so solo and online are told
 # apart at a glance. Writes, into branding/out/:
 #   vi-sp.png, vi-mp.png, vi-launcher.png (1024 px), vi-sp.ico, vi-mp.ico, vi-launcher.ico
-#   (16..256 px), social-vi-sp.png and social-vi-mp.png (1280 x 640, GitHub's social preview).
+#   (16..256 px), social-vi-sp.png, social-vi-mp.png and social-vi-aio.png (1280 x 640, GitHub's social preview).
 # Needs Pillow and the Anton font (SIL Open Font License; only rendered into the pictures).
 # Usage: python make_logos.py [path to Anton-Regular.ttf]
 import math
@@ -126,6 +126,26 @@ def logo(kind, size=1024):
     return img
 
 
+def aio_icon(size=1024):
+    """VI Launcher's icon: "VI" in pink over "AIO" in cyan, big, a neon palm behind (the VI-AIO logo)."""
+    img = background(size, size, (size * 0.5, size * 0.5))
+    stroke = max(2, size // 110)
+    faint = neon((size, size), lambda d: palm(d, (size * 0.24, size * 0.98), size * 0.62, stroke, 255), PINK, HOT)
+    img = ImageChops.add(img, faint.point(lambda v: v * 45 // 100))
+    # The two lines fill the square: "VI" over the top half, "AIO" under it (glyph boxes, not the font's line).
+    for text, top, px, colour, core in (("VI", 0.06, 0.40, PINK, HOT), ("AIO", 0.52, 0.34, CYAN, ICE)):
+        font = ImageFont.truetype(FONT, int(size * px))
+        box = font.getbbox(text)
+        x = (size - (box[2] - box[0])) / 2 - box[0]
+        y = size * top - box[1]
+
+        def letters(d, text=text, font=font, x=x, y=y):
+            d.text((x, y), text, font=font, fill=0, stroke_width=stroke * 2, stroke_fill=255)
+
+        img = ImageChops.add(img, neon((size, size), letters, colour, core))
+    return img
+
+
 def social(kind):
     w, h = 1280, 640
     img = background(w, h, (w * 0.3, h * 0.5))
@@ -134,9 +154,9 @@ def social(kind):
     img = ImageChops.add(img, neon((w, h), lambda d: palm(d, base, h * 0.6, stroke, 255), PINK, HOT))
     big = ImageFont.truetype(FONT, 170)
     small = ImageFont.truetype(FONT, 46)
-    title = "VI-SP" if kind == "sp" else "VI-MP"
-    line = "SOLO  •  ON PC" if kind == "sp" else "ONLINE  •  COMMUNITY SERVERS"
-    colour, core = (PINK, HOT) if kind == "sp" else (CYAN, ICE)
+    title = {"sp": "VI-SP", "mp": "VI-MP", "aio": "VI-AIO"}[kind]
+    line = {"sp": "SOLO  •  ON PC", "mp": "ONLINE  •  COMMUNITY SERVERS", "aio": "SOLO + ONLINE  •  ALL IN ONE"}[kind]
+    colour, core = (CYAN, ICE) if kind == "mp" else (PINK, HOT)
     img = ImageChops.add(img, neon((w, h), lambda d: d.text((w * 0.48, h * 0.18), title, font=big, fill=0, stroke_width=6, stroke_fill=255), colour, core))
     d = ImageDraw.Draw(img)
     d.text((w * 0.485, h * 0.62), line, font=small, fill=(250, 220, 245))
@@ -147,10 +167,10 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
     for kind, name in (("sp", "vi-sp"), ("mp", "vi-mp"), ("launcher", "vi-launcher")):
-        img = logo(kind)
+        img = aio_icon() if kind == "launcher" else logo(kind)
         img.save(os.path.join(OUT, name + ".png"))
         img.save(os.path.join(OUT, name + ".ico"), sizes=sizes)
-    for kind in ("sp", "mp"):
+    for kind in ("sp", "mp", "aio"):
         social(kind).save(os.path.join(OUT, "social-vi-" + kind + ".png"))
 
 

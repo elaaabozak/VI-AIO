@@ -42,9 +42,9 @@ No game files are included or linked here: you need your own, legally obtained c
 
 ```
 <your game folder>\
-  VI Launcher.exe   VI-MP.exe   README.txt   VI-Uninstall.exe
+  VI Launcher.exe   README.txt   VI-Uninstall.exe
   Content\          <- your game files
-  Content\bin\      <- VI-SP.exe, VI-MP.exe (VI-MP's game), mp\ (VI-MP in game), DLLs, D3D12, dlss, fsr, Streamline, shader-replace
+  Content\bin\      <- VI-SP.exe, VI-MP.exe (VI-MP's game), VI-MP-App.exe (VI-MP's menus), config\ (settings), mp\ (VI-MP in game), DLLs, D3D12, dlss, fsr, Streamline, shader-replace
   Server\           <- Launch Server.exe (VI-MP), server.cfg.example, resources\
 ```
 

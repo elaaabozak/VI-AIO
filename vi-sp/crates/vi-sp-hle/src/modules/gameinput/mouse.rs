@@ -824,7 +824,7 @@ fn default_controls_save_path() -> PathBuf {
         if let Some(bin) = exe.parent() {
             if bin
                 .file_name()
-                .is_some_and(|n| n.eq_ignore_ascii_case("bin"))
+                .is_some_and(|n| n.eq_ignore_ascii_case("bin") || n.eq_ignore_ascii_case("app"))
                 && let Some(root) = bin.parent()
             {
                 return root.join("controls.ini");

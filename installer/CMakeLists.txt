@@ -1,6 +1,6 @@
 # VI-Setup.exe and VI-Uninstall.exe (installer/setup.cpp).
 # Configure with -DVI_PAYLOAD=<folder laid out as installed> (VI Launcher.exe, VI-MP.exe,
-# Content\bin\... with README.txt there, nothing else at the root). Build vi_uninstall first, then vi_setup:
+# Content\App\... with README.txt there, nothing else at the root). Build vi_uninstall first, then vi_setup:
 # the uninstaller is built into the setup (RCDATA 99), the payload as RCDATA 1000+.
 cmake_minimum_required(VERSION 3.21)
 project(VISetup LANGUAGES CXX)

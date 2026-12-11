@@ -58,7 +58,7 @@ pub(crate) fn run(log: Option<PathBuf>) -> Result<()> {
 fn find_log(cwd: &Path, bin: &Path) -> Option<PathBuf> {
     let root = bin
         .file_name()
-        .is_some_and(|name| name.eq_ignore_ascii_case("bin"))
+        .is_some_and(|name| name.eq_ignore_ascii_case("bin") || name.eq_ignore_ascii_case("app"))
         .then(|| bin.parent())
         .flatten();
     [root, Some(bin), Some(cwd)]

@@ -24,6 +24,9 @@
 #include <mmsystem.h>
 #include <Xinput.h>
 #include <shellapi.h>
+#include <commdlg.h>
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
 #include <winhttp.h>
 #include <wincrypt.h>
 #include <tlhelp32.h>
@@ -109,15 +112,16 @@ namespace
     }
     constexpr COLORREF kPink = RGB(233, 30, 140), kPurple = RGB(120, 50, 200), kWhite = RGB(255, 255, 255);
     constexpr UINT_PTR kSplashTimer = 1, kSaveTimer = 2, kAnimTimer = 3;
-    constexpr int kMpNavW = 260;   // VI-MP: the side bar's width (vimp_client.inc)
+    constexpr int kMpNavW = 0;     // VI-MP: no side bar any more (its pages are tabs at the top, vimp_client.inc)
     constexpr UINT kPingDone = WM_APP + 1, kGameEnded = WM_APP + 2, kUpdateFound = WM_APP + 3, kBenchDone = WM_APP + 40;
     constexpr const wchar_t* kVersion = VI_VERSION_WSTR;
     constexpr const wchar_t* kDiscordUrl = L"https://discord.gg/RwxdJ8BHn7";
-    constexpr const wchar_t* kUpdateChannelUrl = L"https://discord.com/channels/1580309277707342007/1580309279972528150";   // the Discord "Update" channel
+    constexpr const wchar_t* kUpdateChannelUrl = L"https://discord.com/channels/1580309277707342007/1580771737019220038";   // the Discord "Update" channel
     constexpr const wchar_t* kTitleId = L"7952987A";   // the game's data folder in Content\data
 
     // --- Language ------------------------------------------------------------------
-    int g_lang = 0;   // 0 English, 1 French, 2 Russian (launcher.ini lang=en|fr|ru; else Windows' display language)
+    int g_lang = 0;   // 0 English, 1 French, 2 Russian, 3 Italian, 4 Spanish, 5 German (launcher.ini lang=en|fr|ru|it|es|de; else Windows' display language)
+    constexpr int kLangs = 6;
 
     // Russian: the English text looked up in lang_ru.inc (not there: English).
     struct RuText { const wchar_t* en; const wchar_t* ru; };
@@ -135,14 +139,58 @@ namespace
         const auto it = table.find(en);
         return it != table.end() ? it->second : en;
     }
-    const wchar_t* T(const wchar_t* en, const wchar_t* fr) { return g_lang == 1 ? fr : g_lang == 2 ? Russian(en) : en; }
+    // Italian, Spanish, German: the English text looked up in lang_eu.inc (not there: English).
+    struct EuText { const wchar_t* en; const wchar_t* it; const wchar_t* es; const wchar_t* de; };
+    const EuText kEu[] = {
+#include "lang_eu.inc"
+    };
+    const wchar_t* European(const wchar_t* en, int lang)
+    {
+        static const std::map<std::wstring, const EuText*> table = [] {
+            std::map<std::wstring, const EuText*> m;
+            for (const EuText& t : kEu)
+                m.emplace(t.en, &t);
+            return m;
+        }();
+        const auto it = table.find(en);
+        if (it == table.end())
+            return en;
+        return lang == 3 ? it->second->it : lang == 4 ? it->second->es : it->second->de;
+    }
+    const wchar_t* T(const wchar_t* en, const wchar_t* fr) { return g_lang == 1 ? fr : g_lang == 2 ? Russian(en) : g_lang >= 3 ? European(en, g_lang) : en; }
+    const wchar_t* LangCode() { static const wchar_t* codes[kLangs] = { L"en", L"fr", L"ru", L"it", L"es", L"de" }; return codes[std::clamp(g_lang, 0, kLangs - 1)]; }
 
     // --- Small helpers -------------------------------------------------------------
+    // The game folder (Content, Server and VI Launcher.exe): VI Launcher's own folder; VI-MP
+    // (VI-MP-App.exe) lives in Content\bin, two folders under it.
     fs::path ExeDirectory()
     {
         wchar_t path[MAX_PATH] = {};
         GetModuleFileNameW(nullptr, path, MAX_PATH);
-        return fs::path(path).parent_path();
+        const fs::path dir = fs::path(path).parent_path();
+        if ((_wcsicmp(dir.filename().c_str(), L"App") == 0 || _wcsicmp(dir.filename().c_str(), L"bin") == 0) &&
+            _wcsicmp(dir.parent_path().filename().c_str(), L"Content") == 0)
+            return dir.parent_path().parent_path();
+        return dir;
+    }
+
+    // The launchers' settings and lists: Content\config (the files once beside the exes move there).
+    fs::path ConfigFile(const wchar_t* name)
+    {
+        const fs::path dir = ExeDirectory() / L"Content" / L"config", file = dir / name, old = ExeDirectory() / name;
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        if (!fs::exists(file, ec) && fs::exists(old, ec))
+        {
+            fs::rename(old, file, ec);
+            if (ec)
+            {
+                ec.clear();
+                if (fs::copy_file(old, file, ec))
+                    fs::remove(old, ec);
+            }
+        }
+        return file;
     }
 
     std::wstring Trim(const std::wstring& s)
@@ -692,7 +740,7 @@ namespace
     // --- Fonts, images, state ------------------------------------------------------
     struct Fonts
     {
-        HFONT tiny = nullptr, normal = nullptr, bold = nullptr, big = nullptr, tile = nullptr, title = nullptr, play = nullptr, glyph = nullptr,
+        HFONT row = nullptr, tab = nullptr, tiny = nullptr, normal = nullptr, bold = nullptr, big = nullptr, tile = nullptr, title = nullptr, play = nullptr, glyph = nullptr,
               logo = nullptr, icon = nullptr, iconBig = nullptr;   // logo: VI-MP's side bar; icon: Segoe MDL2 Assets
     } g_font;
 
@@ -702,6 +750,13 @@ namespace
     Image g_tileImage[4];        // optional tile_*.jpg (RCDATA 10..13)
     Image g_mpCard[2];           // VI-MP's cards, our own pictures (RCDATA 20, 21)
     fs::path g_content;
+    // The runner's folder: Content\App (Content\bin before 1.2.0, used while it is still there alone).
+    fs::path BinDir()
+    {
+        std::error_code ec;
+        const fs::path app = g_content / L"App";
+        return fs::exists(app, ec) || !fs::exists(g_content / L"bin", ec) ? app : g_content / L"bin";
+    }
     std::wstring g_status;
     HWND g_main = nullptr;
     HANDLE g_runner = nullptr;
@@ -840,14 +895,34 @@ namespace
     int g_benchScroll = 0, g_benchMax = 0;  // the results text, scrolled (pixels)
     bool g_benchOk = false;                 // the benchmark went to the end (there are results)
     constexpr int kBenchSeconds = 240;      // the benchmark's recorded play (4 minutes)
+    bool g_mods = true;                     // solo: the mods of Content\mods loaded (Settings > Advanced)
+    bool g_debug = false;                   // debug mode: the full performance panel (profiler) and the log file
     bool g_logs = false;                    // Content\logs\VI-SP.log (VI-MP.log in multiplayer) written (Settings > Advanced; off: no log, crashes still reported)
     std::wstring g_playerName = L"Username";
+    float g_downloadShare = -1.0f;          // VI-MP: a server's files arriving (0..1), -1 none
     std::wstring g_mpServer, g_mpSession;   // VI-MP: the joined server and our session (vimp_client.inc)
     std::wstring g_lobbyName;               // VI-MP: the joined server's name (WELCOME)
     // VI-MP: the joined server's loading screen (LOADING): its picture and music (by hash, kept in
     // Content\data\servers), its line and its Discord invite.
     struct ServerLoading { std::string image, music; std::wstring text, discord; bool known = false; } g_srvLoading;
-    fs::path ServerFile(const std::string& hash, const wchar_t* ext) { return g_content / L"data" / L"servers" / (Widen(hash) + ext); }
+    // A server's files (loading picture, music...): Content\cache\vi-mp\<server's id>\, one folder per server
+    // (its id from WELCOME; an older server: a hash of its address). Names with emoji never make a path.
+    std::wstring g_serverId;
+    fs::path ServerCacheDir()
+    {
+        std::wstring id = g_serverId;
+        if (id.empty())
+        {
+            unsigned long long h = 1469598103934665603ull;
+            for (const wchar_t ch : g_mpServer)
+                h = (h ^ static_cast<unsigned>(ch)) * 1099511628211ull;
+            wchar_t hex[17];
+            swprintf(hex, 17, L"%016llx", h);
+            id = hex;
+        }
+        return g_content / L"cache" / L"vi-mp" / id;
+    }
+    fs::path ServerFile(const std::string& hash, const wchar_t* ext) { return ServerCacheDir() / (Widen(hash) + ext); }
     fs::path ServerMusicFile()
     {
         std::error_code ec;
@@ -865,11 +940,11 @@ namespace
     fs::path PrefsFile()
     {
         if (!IsMp())
-            return ExeDirectory() / L"launcher.ini";
-        const fs::path mp = ExeDirectory() / L"VI-MP.ini";
+            return ConfigFile(L"launcher.ini");
+        const fs::path mp = ConfigFile(L"VI-MP.ini");
         std::error_code ec;
         if (!fs::exists(mp, ec))
-            fs::copy_file(ExeDirectory() / L"launcher.ini", mp, ec);
+            fs::copy_file(ConfigFile(L"launcher.ini"), mp, ec);
         return mp;
     }
 
@@ -896,7 +971,8 @@ namespace
             else if (line.rfind("name=", 0) == 0)
                 g_playerName = CleanName(Widen(line.substr(5)));
             else if (line.rfind("lang=", 0) == 0)
-                lang = line.find("fr") != std::string::npos ? 1 : line.find("ru") != std::string::npos ? 2 : 0;
+                lang = line.find("fr") != std::string::npos ? 1 : line.find("ru") != std::string::npos ? 2 : line.find("it") != std::string::npos ? 3 :
+                       line.find("es") != std::string::npos ? 4 : line.find("de") != std::string::npos ? 5 : 0;
             else if (line.rfind("display=", 0) == 0)
                 g_display = line.find("windowed") != std::string::npos ? 1 : line.find("borderless") != std::string::npos ? 2 : 0;
             else if (line.rfind("mp_display=", 0) == 0)
@@ -911,6 +987,10 @@ namespace
                 g_fps = line.find("on") != std::string::npos;
             else if (line.rfind("logs=", 0) == 0)
                 g_logs = line.find("on") != std::string::npos;
+            else if (line.rfind("mods=", 0) == 0)
+                g_mods = line.find("off") == std::string::npos;
+            else if (line.rfind("debug=", 0) == 0)
+                g_debug = line.find("on") != std::string::npos;
             else if (line.rfind("master_list=", 0) == 0 && line.size() > 12)
                 g_masterUrl = line.substr(12);
             else if (line.rfind("controls=", 0) == 0)
@@ -918,7 +998,8 @@ namespace
         }
         if (g_playerName.empty())
             g_playerName = L"Username";
-        g_lang = lang >= 0 ? lang : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_FRENCH ? 1 : PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN ? 2 : 0;
+        const LANGID ui = PRIMARYLANGID(GetUserDefaultUILanguage());
+        g_lang = lang >= 0 ? lang : ui == LANG_FRENCH ? 1 : ui == LANG_RUSSIAN ? 2 : ui == LANG_ITALIAN ? 3 : ui == LANG_SPANISH ? 4 : ui == LANG_GERMAN ? 5 : 0;
     }
 
     void WritePrefs()
@@ -926,7 +1007,7 @@ namespace
         std::ofstream out(PrefsFile(), std::ios::trunc);
         out << "mode=" << (g_seriesS ? "performance" : "quality") << "\n";
         out << "name=" << Narrow(g_playerName.empty() ? std::wstring(L"Username") : g_playerName) << "\n";
-        out << "lang=" << (g_lang == 1 ? "fr" : g_lang == 2 ? "ru" : "en") << "\n";
+        out << "lang=" << Narrow(LangCode()) << "\n";
         out << "controls=" << (g_controls == 1 ? "pad" : g_controls == 2 ? "mnk" : "auto") << "\n";
         out << "display=" << (g_display == 1 ? "windowed" : g_display == 2 ? "borderless" : "fullscreen") << "\n";
         out << "mp_display=" << (g_mpDisplay == 2 ? "window" : g_mpDisplay == 1 ? "borderless" : "fullscreen") << "\n";
@@ -938,6 +1019,8 @@ namespace
         }
         out << "fps=" << (g_fps ? "on" : "off") << "\n";
         out << "logs=" << (g_logs ? "on" : "off") << "\n";
+        out << "mods=" << (g_mods ? "on" : "off") << "\n";
+        out << "debug=" << (g_debug ? "on" : "off") << "\n";
         out << "master_list=" << g_masterUrl << "\n";
     }
 
@@ -1187,6 +1270,24 @@ namespace
                 if (v == p.first)
                     out = p.second;
         }
+        else if (g_lang >= 3)
+        {
+            // Italian, Spanish, German.
+            static const wchar_t* const eu[][4] = {
+                { L"default", L"predefinito", L"predeterminado", L"Standard" }, { L"off", L"disattivato", L"desactivado", L"aus" },
+                { L"on", L"attivato", L"activado", L"an" }, { L"low", L"basso", L"bajo", L"niedrig" }, { L"medium", L"medio", L"medio", L"mittel" },
+                { L"high", L"alto", L"alto", L"hoch" }, { L"ultra", L"ultra", L"ultra", L"ultra" }, { L"full", L"completo", L"completo", L"voll" },
+                { L"1 level down", L"1 livello in meno", L"1 nivel menos", L"1 Stufe niedriger" },
+                { L"2 levels down", L"2 livelli in meno", L"2 niveles menos", L"2 Stufen niedriger" }, { L"centered", L"centrato", L"centrado", L"zentriert" },
+                { L"screen edges", L"bordi dello schermo", L"bordes de la pantalla", L"Bildschirmränder" }, { L"native", L"nativa", L"nativa", L"nativ" },
+                { L"ultra quality", L"ultra qualità", L"ultra calidad", L"Ultra-Qualität" }, { L"quality", L"qualità", L"calidad", L"Qualität" },
+                { L"balanced", L"bilanciato", L"equilibrado", L"ausgewogen" }, { L"performance", L"prestazioni", L"rendimiento", L"Leistung" },
+                { L"ultra performance", L"ultra prestazioni", L"ultra rendimiento", L"Ultra-Leistung" }, { L"boost", L"boost", L"boost", L"Boost" },
+            };
+            for (const auto& p : eu)
+                if (v == p[0])
+                    out = p[g_lang - 2];
+        }
         else if (g_lang == 2)
         {
             static const std::pair<const wchar_t*, const wchar_t*> ru[] = {
@@ -1223,10 +1324,10 @@ namespace
     // VI-MP plays with its own game program, Content\bin\VI-MP.exe: the same program as
     // VI-SP.exe under another name (VI-MP's title and icon), so both share the shader and
     // pipeline caches (Content\cache). Solo plays with VI-SP.exe.
-    constexpr const wchar_t* kMpRunner = L"VI-MP.exe";   // in Content\bin (VI-MP's menus are the VI-MP.exe beside Content)
+    constexpr const wchar_t* kMpRunner = L"VI-MP.exe";   // in Content\bin (VI-MP's menus: VI-MP-App.exe, in Content\bin too)
     fs::path RunnerPath()
     {
-        const fs::path bin = g_content / L"bin";
+        const fs::path bin = BinDir();
         if (IsMp() && fs::exists(bin / kMpRunner))
             return bin / kMpRunner;
         if (fs::exists(bin / L"VI-SP.exe"))
@@ -1272,9 +1373,9 @@ namespace
                 return TRUE;
             wchar_t path[MAX_PATH] = {};
             DWORD n = MAX_PATH;
-            // A runner in Content\bin only (VI-MP's menus are a VI-MP.exe too, beside Content).
+            // A runner in Content\bin only (an older VI-MP's menus were a VI-MP.exe too, beside Content).
             const bool runner = QueryFullProcessImageNameW(proc, 0, path, &n) && IsRunnerName(fs::path(path).filename().c_str()) &&
-                                _wcsicmp(fs::path(path).parent_path().c_str(), (g_content / L"bin").c_str()) == 0;
+                                _wcsicmp(fs::path(path).parent_path().c_str(), BinDir().c_str()) == 0;
             CloseHandle(proc);
             if (runner)
             {
@@ -1642,6 +1743,7 @@ namespace
         out.write(utf8.data(), static_cast<std::streamsize>(utf8.size()));
     }
 
+    void MuteUntilInWorld(DWORD pid);
     bool Launch()
     {
         if (FindGamePid())
@@ -1651,14 +1753,14 @@ namespace
         }
         UpdateGameDir();
         WriteOptions();
-        const fs::path content = g_content, bin = content / L"bin";
+        const fs::path content = g_content, bin = BinDir();
         const fs::path runner = RunnerPath(), title = content / L"game_scarlett_master.exe";
         if (!fs::exists(runner) || !fs::exists(title))
         {
             g_status = fs::exists(runner) ? T(L"Game not found: put VI Launcher in the folder that holds Content with your game files.",
                                               L"Jeu introuvable : place VI Launcher dans le dossier qui contient Content avec les fichiers du jeu.")
-                                          : T(L"Content\\bin\\VI-SP.exe not found: install VI Launcher again.",
-                                              L"Content\\bin\\VI-SP.exe introuvable : réinstalle VI Launcher.");
+                                          : T(L"Content\\App\\VI-SP.exe not found: install VI Launcher again.",
+                                              L"Content\\App\\VI-SP.exe introuvable : réinstalle VI Launcher.");
             return false;
         }
         EnsureNvidiaHeap(runner);   // NVIDIA: the shader heap at 2048 MiB (asks once if needed)
@@ -1722,16 +1824,25 @@ namespace
             vars.push_back(P + L"PERF_OVERLAY=medium");
             vars.push_back(P + L"PANEL_CORNER=top-right");
         }
+        else if (g_debug)
+        {
+            // Debug mode: the full performance panel from the start (F9 changes its size).
+            vars.push_back(P + L"PERF_OVERLAY=medium");
+            vars.push_back(P + L"PANEL_CORNER=top-right");
+        }
         else if (g_fps)
         {
             vars.push_back(P + L"PERF_OVERLAY=mini");
             vars.push_back(P + L"PANEL_CORNER=top-right");
         }
+        // Mods off (solo; VI-MP never loads them).
+        if (!g_mods || IsMp())
+            vars.push_back(P + L"NO_MODS=1");
         // Logs off: only errors are even formatted (a little less work per frame).
-        if (!g_logs)
+        if (!g_logs && !g_debug)
             vars.push_back(P + L"LOG=error");
         // The loading screen's language (VI-SP).
-        vars.push_back(std::wstring(L"VI_LANG=") + (g_lang == 1 ? L"fr" : g_lang == 2 ? L"ru" : L"en"));
+        vars.push_back(std::wstring(L"VI_LANG=") + LangCode());
         std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
         std::wstring block;
         for (const std::wstring& v : vars)
@@ -1754,7 +1865,7 @@ namespace
         SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
         // Logs off (Settings > Advanced): the runner's output goes nowhere; its crash reports
         // still go to Content\data\<title>\crashes.log.
-        HANDLE log = g_logs ? CreateFileW((content / L"logs" / RunLogName()).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+        HANDLE log = (g_logs || g_debug) ? CreateFileW((content / L"logs" / RunLogName()).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
                                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)
                             : CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
         STARTUPINFOW si{ sizeof(si) };
@@ -1775,7 +1886,66 @@ namespace
         AllowSetForegroundWindow(pi.dwProcessId);
         CloseHandle(pi.hThread);
         g_runner = pi.hProcess;
+        if (IsMp())
+            MuteUntilInWorld(pi.dwProcessId);
         return true;
+    }
+
+    // VI-MP: the game's own sounds (its loading screen's music) are muted while the server's loading
+    // screen covers it; on again once the player is in the world (VI-MP's mod sets "Local\VI-MP.InWorld"),
+    // or after 5 minutes at most. A thread of its own, through Windows' audio sessions of the game.
+    void SetGameMute(DWORD pid, bool mute)
+    {
+        ComPtr<IMMDeviceEnumerator> devices;
+        ComPtr<IMMDevice> device;
+        ComPtr<IAudioSessionManager2> manager;
+        ComPtr<IAudioSessionEnumerator> sessions;
+        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices))) ||
+            FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
+            FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(manager.GetAddressOf()))) ||
+            FAILED(manager->GetSessionEnumerator(&sessions)))
+            return;
+        int count = 0;
+        sessions->GetCount(&count);
+        for (int i = 0; i < count; ++i)
+        {
+            ComPtr<IAudioSessionControl> control;
+            ComPtr<IAudioSessionControl2> control2;
+            ComPtr<ISimpleAudioVolume> volume;
+            DWORD owner = 0;
+            if (FAILED(sessions->GetSession(i, &control)) || FAILED(control.As(&control2)) || FAILED(control2->GetProcessId(&owner)) || owner != pid)
+                continue;
+            if (SUCCEEDED(control.As(&volume)))
+                volume->SetMute(mute ? TRUE : FALSE, nullptr);
+        }
+    }
+    void MuteUntilInWorld(DWORD pid)
+    {
+        if (HANDLE t = CreateThread(nullptr, 0, [](LPVOID p) -> DWORD
+        {
+            const DWORD pid = static_cast<DWORD>(reinterpret_cast<UINT_PTR>(p));
+            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            HANDLE game = OpenProcess(SYNCHRONIZE, FALSE, pid);
+            const ULONGLONG until = GetTickCount64() + 5 * 60 * 1000;
+            for (;;)
+            {
+                HANDLE world = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\VI-MP.InWorld");
+                const bool in = world && WaitForSingleObject(world, 0) == WAIT_OBJECT_0;
+                if (world)
+                    CloseHandle(world);
+                if (in || GetTickCount64() > until || (game && WaitForSingleObject(game, 0) == WAIT_OBJECT_0))
+                    break;
+                SetGameMute(pid, true);   // its sessions appear as it starts its sounds
+                Sleep(200);
+            }
+            Sleep(800);   // the cover fades first
+            SetGameMute(pid, false);
+            if (game)
+                CloseHandle(game);
+            CoUninitialize();
+            return 0;
+        }, reinterpret_cast<LPVOID>(static_cast<UINT_PTR>(pid)), 0, nullptr))
+            CloseHandle(t);
     }
 
     // --- Cover while the pipelines load, then "Play" ---------------------------------
@@ -1882,7 +2052,7 @@ namespace
             SelectObject(mem, oldPen);
             DeleteObject(pen);
             SelectObject(mem, g_font.normal);
-            ShadowText(mem, T(L"Compiling shaders, please wait. This may take a while.", L"Compilation des shaders, patiente. Cela peut prendre un moment."),
+            ShadowText(mem, T(L"Compiling shaders, please wait. This may take a while.", L"Compilation des shaders, veuillez patienter. Cela peut prendre un moment."),
                        RECT{ cx + rad + 14, cy - 15, c.right - 460, cy + 15 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             // Bottom right: the real share of pipelines made (IVGame's count), and its percentage.
             if (g_splash.progress >= 0.0)
@@ -2002,16 +2172,7 @@ namespace
                     keys[1].ki.dwFlags = KEYEVENTF_KEYUP;
                     SendInput(2, keys, sizeof(INPUT));
                     g_splash.autoConfirmed = true;
-                    if (IsMp())
-                    {
-                        // VI-MP goes straight into the game: the loading music stops now (not at the intro).
-                        if (HANDLE stop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\VI-SP.MusicStop"))
-                        {
-                            SetEvent(stop);
-                            CloseHandle(stop);
-                        }
-                        mciSendStringW(L"stop bzmusic", nullptr, 0, nullptr);
-                    }
+                    // (VI-MP: the server's music goes on until the player is in the world: VI-SP's cover says when.)
                     g_splash.autoConfirmAt = now + 1200;   // then the cover fades
                 }
                 else
@@ -2321,6 +2482,16 @@ namespace
         {
             SelectObject(dc, g_font.normal);
             ShadowText(dc, g_status, RECT{ IsMp() ? kMpNavW + 36 : 40, y, x - 20, y + h }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, RGB(255, 225, 240));
+            if (IsMp() && g_downloadShare >= 0.0f)
+            {
+                // The download's bar, just above the line.
+                const int left = kMpNavW + 36, right = std::min(x - 20, left + 520);
+                const RECT bar{ left, y - 8, right, y - 3 };
+                FillBox(dc, bar, 0, kWhite, 40);
+                const int fill = static_cast<int>((right - left) * g_downloadShare);
+                if (fill > 0)
+                    BoxShape(dc, RECT{ left, bar.top, left + fill, bar.bottom }, 0, kPink, kPurple, 255, 255, true);
+            }
         }
     }
 
@@ -2650,7 +2821,7 @@ namespace
     }
 
     // --- Settings list (VI Launcher) ---------------------------------------------------
-    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Fps, Bench, Logs, MpDisplay, Music, Back };
+    enum class RowKind { Header, Mode, Rate, Controls, Display, Name, Lang, Option, Fps, Bench, Logs, MpDisplay, Music, Back, Mods, ModsFolder, Debug };
     struct Row
     {
         RowKind kind;
@@ -2706,6 +2877,12 @@ namespace
             g_rows.push_back({ RowKind::Option, i });
         }
         g_rows.push_back({ RowKind::Header, 0, L"advanced" });
+        if (!IsMp())
+        {
+            g_rows.push_back({ RowKind::Mods });
+            g_rows.push_back({ RowKind::ModsFolder });
+        }
+        g_rows.push_back({ RowKind::Debug });
         g_rows.push_back({ RowKind::Logs });
         g_rowAnim.assign(g_rows.size(), Anim{});
         g_rowFocus = 1;
@@ -2729,8 +2906,7 @@ namespace
         if (h == L"untested")
             return T(L"ADVANCED SETTINGS", L"PARAMÈTRES AVANCÉS");
         std::wstring u = h;
-        for (wchar_t& c : u)
-            c = towupper(c);
+        CharUpperBuffW(u.data(), static_cast<DWORD>(u.size()));
         return u;
     }
 
@@ -2750,6 +2926,9 @@ namespace
         case RowKind::Music: return T(L"Music volume", L"Volume de la musique");
         case RowKind::Bench: return T(L"Benchmark  \x25B8", L"Benchmark  \x25B8");
         case RowKind::Logs: return T(L"Logs", L"Journaux (logs)");
+        case RowKind::Mods: return T(L"Mods (solo)", L"Mods (solo)");
+        case RowKind::ModsFolder: return T(L"Open the mods folder  \x25B8", L"Ouvrir le dossier des mods  \x25B8");
+        case RowKind::Debug: return T(L"Debug mode (profiler)", L"Mode debug (profileur)");
         case RowKind::Back: return T(L"Back", L"Retour");
         case RowKind::Option:
         {
@@ -2778,7 +2957,7 @@ namespace
         case RowKind::Rate: return T(L"Frame rate cap: 30, 40 or 60 frames per second.", L"Limite d'images par seconde : 30, 40 ou 60.");
         case RowKind::Name:
             return T(L"Name shown to other players in VI-MP.\n\nUp to 16 letters, digits, _ or -. Type it when this row is selected.",
-                     L"Nom affiché aux autres joueurs dans VI-MP.\n\n16 lettres, chiffres, _ ou - au maximum. Tape-le quand cette ligne est sélectionnée.");
+                     L"Nom affiché aux autres joueurs dans VI-MP.\n\n16 lettres, chiffres, _ ou - au maximum. Saisissez-le quand cette ligne est sélectionnée.");
         case RowKind::Controls:
             return T(L"Controller: the game is played with a pad only; the mouse is never captured, so it cannot take over from the pad.\n\nKeyboard and mouse: the game is played with keyboard and mouse, keys shown on screen.\n\nAutomatic: keyboard and mouse until a pad is used.",
                      L"Manette : le jeu se joue uniquement à la manette ; la souris n'est jamais capturée, elle ne peut donc plus prendre la main sur la manette.\n\nClavier et souris : le jeu se joue au clavier et à la souris, avec les touches affichées à l'écran.\n\nAutomatique : clavier et souris jusqu'à ce qu'une manette soit utilisée.");
@@ -2788,18 +2967,27 @@ namespace
         case RowKind::Lang: return T(L"Language of the launcher.", L"Langue du launcher.");
         case RowKind::MpDisplay:
             return T(L"VI-MP in full screen (above everything), borderless (full screen, other windows can come on top), or in a window. The menus keep the size of the launcher's at your screen's scale.",
-                     L"VI-MP en plein écran (au-dessus de tout), sans bordure (plein écran, les autres fenêtres peuvent passer devant) ou dans une fenêtre. Les menus gardent la taille de ceux du launcher, à l'échelle de ton écran.");
+                     L"VI-MP en plein écran (au-dessus de tout), sans bordure (plein écran, les autres fenêtres peuvent passer devant) ou dans une fenêtre. Les menus gardent la taille de ceux du launcher, à l'échelle de votre écran.");
         case RowKind::Music:
             return T(L"Volume of the music played while the game loads (0: no music).", L"Volume de la musique jouée pendant le chargement du jeu (0 : pas de musique).");
         case RowKind::Bench:
             return T(L"Measures your PC in the game: it launches the game, you play normally for 4 minutes, the game closes by itself and the results are shown (average, minimum and maximum FPS, 1% low, frame time, GPU, VRAM, CPU and RAM use). Saved in Content\\data\\benchmark.",
-                     L"Mesure ton PC dans le jeu : lance le jeu, tu joues normalement 4 minutes, le jeu se ferme tout seul et les résultats s'affichent (FPS moyens, minimum et maximum, 1 % low, temps par image, utilisation GPU, VRAM, CPU et RAM). Enregistré dans Content\\data\\benchmark.");
+                     L"Mesure les performances de votre PC : le jeu se lance, vous jouez normalement 4 minutes, le jeu se ferme tout seul et les résultats s'affichent (FPS moyens, minimum et maximum, 1 % low, temps par image, utilisation GPU, VRAM, CPU et RAM). Enregistré dans Content\\data\\benchmark.");
         case RowKind::Fps:
             return T(L"Shows the frame rate in the top right corner of the game: FPS, frame time (ms) and 1 % low.",
                      L"Affiche les images par seconde en haut à droite du jeu : FPS, temps par image (ms) et 1 % low.");
+        case RowKind::Mods:
+            return T(L"Loads the mods of Content\\mods in solo (VI-SP): script mods in Content\\mods\\<ModName>\\ and native .dll / .asi files. VI-MP never loads them. Off: the game starts without any mod.",
+                     L"Charge les mods de Content\\mods en solo (VI-SP) : mods script dans Content\\mods\\<NomDuMod>\\ et fichiers .dll / .asi natifs. VI-MP ne les charge jamais. Désactivé : le jeu démarre sans aucun mod.");
+        case RowKind::ModsFolder:
+            return T(L"Opens Content\\mods. README.txt explains how to install a mod, and _ExampleMod is an example mod with its source code.",
+                     L"Ouvre Content\\mods. README.txt explique comment installer un mod, et _ExampleMod est un mod d'exemple avec son code source.");
+        case RowKind::Debug:
+            return T(L"For testing and troubleshooting. In the game: a log window at the top left (every event in real time, with its time and level: INFO, WARN, ERROR, DEBUG; multiplayer connection, players joining and leaving, sync, bots, network, mods), and the full performance panel at the top right (frame times, 1 % and 0.1 % low, GPU, VRAM, memory, pipelines; F9 changes its size). The log files are written too.",
+                     L"Pour les tests et le dépannage. En jeu : une fenêtre de journal en haut à gauche (chaque événement en temps réel, avec son heure et son niveau : INFO, WARN, ERROR, DEBUG ; connexion multijoueur, arrivées et départs des joueurs, synchronisation, bots, réseau, mods), et le panneau de performances complet en haut à droite (temps d'image, 1 % et 0,1 % low, GPU, VRAM, mémoire, pipelines ; F9 change sa taille). Les fichiers journaux sont aussi écrits.");
         case RowKind::Logs:
             return T(L"Enable only if asked, for troubleshooting. Off: no log file (a little faster); crashes are still reported.",
-                     L"À activer seulement si on te le demande, pour le dépannage. Désactivé : aucun fichier log (un peu plus rapide) ; les plantages sont quand même enregistrés.");
+                     L"À activer uniquement sur demande, pour le dépannage. Désactivé : aucun fichier log (un peu plus rapide) ; les plantages sont quand même enregistrés.");
         case RowKind::Back: return T(L"Back to the main menu.", L"Retour au menu principal.");
         case RowKind::Option:
         {
@@ -2818,7 +3006,7 @@ namespace
         }
     }
 
-    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Display || r.kind == RowKind::Fps || r.kind == RowKind::MpDisplay || r.kind == RowKind::Music || r.kind == RowKind::Logs || r.kind == RowKind::Option; }
+    bool RowHasValue(const Row& r) { return r.kind == RowKind::Mode || r.kind == RowKind::Rate || r.kind == RowKind::Lang || r.kind == RowKind::Controls || r.kind == RowKind::Display || r.kind == RowKind::Fps || r.kind == RowKind::MpDisplay || r.kind == RowKind::Music || r.kind == RowKind::Logs || r.kind == RowKind::Option || r.kind == RowKind::Mods || r.kind == RowKind::Debug; }
 
     std::wstring RowValue(const Row& r)
     {
@@ -2828,11 +3016,17 @@ namespace
         case RowKind::Rate: return g_rate;
         case RowKind::Display: return g_display == 1 ? T(L"Windowed", L"Fenêtre") : g_display == 2 ? T(L"Borderless", L"Sans bordure") : T(L"Full screen", L"Plein écran");
         case RowKind::Controls: return g_controls == 1 ? T(L"Controller", L"Manette") : g_controls == 2 ? T(L"Keyboard and mouse", L"Clavier et souris") : T(L"Automatic", L"Automatique");
-        case RowKind::Lang: return g_lang == 1 ? L"Français" : g_lang == 2 ? L"Русский" : L"English";
+        case RowKind::Lang:
+        {
+            static const wchar_t* names[kLangs] = { L"English", L"Français", L"Русский", L"Italiano", L"Español", L"Deutsch" };
+            return names[std::clamp(g_lang, 0, kLangs - 1)];
+        }
         case RowKind::Fps: return g_fps ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
         case RowKind::MpDisplay: return g_mpDisplay == 2 ? T(L"Window", L"Fenêtre") : g_mpDisplay == 1 ? T(L"Borderless", L"Sans bordure") : T(L"Full screen", L"Plein écran");
         case RowKind::Music: return g_music == 0 ? T(L"Off", L"Coupée") : std::to_wstring(g_music) + L" %";
         case RowKind::Logs: return g_logs ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
+        case RowKind::Mods: return g_mods ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
+        case RowKind::Debug: return g_debug ? T(L"On", L"Activé") : T(L"Off", L"Désactivé");
         case RowKind::Name: return g_playerName;
         case RowKind::Option: return ShowValue(g_options[r.option].value);
         default: return {};
@@ -2880,12 +3074,20 @@ namespace
             g_logs = !g_logs;
             WritePrefs();
             break;
+        case RowKind::Mods:
+            g_mods = !g_mods;
+            WritePrefs();
+            break;
+        case RowKind::Debug:
+            g_debug = !g_debug;
+            WritePrefs();
+            break;
         case RowKind::Controls:
             g_controls = (g_controls + dir + 3) % 3;
             WritePrefs();
             break;
         case RowKind::Lang:
-            g_lang = (g_lang + dir + 3) % 3;   // English, French, Russian
+            g_lang = (g_lang + dir + kLangs) % kLangs;   // English, French, Russian, Italian, Spanish, German
             WritePrefs();
             g_status.clear();
             break;
@@ -2909,6 +3111,17 @@ namespace
     }
 
     int VisibleRows() { return (g_list.bottom - g_list.top) / kRowH; }
+    RECT g_settingsTabs{};
+    std::vector<std::pair<int, RECT>> g_tabRects;   // a section's header row, its tab
+
+    // The section (its header row) a row is in.
+    int SectionOf(int row)
+    {
+        for (int i = std::min(row, static_cast<int>(g_rows.size()) - 1); i >= 0; --i)
+            if (g_rows[i].kind == RowKind::Header)
+                return i;
+        return -1;
+    }
     int MaxScroll() { return std::max(0, static_cast<int>(g_rows.size()) - VisibleRows()); }
 
     void EnsureVisible()
@@ -2928,6 +3141,29 @@ namespace
         while (g_rows[i].kind == RowKind::Header);
         g_rowFocus = i;
         EnsureVisible();
+    }
+
+    void GoToSection(int header);
+    // Settings: the section before / after the chosen row's, its first row chosen, its title at the top.
+    void JumpSection(int dir)
+    {
+        std::vector<int> heads;
+        for (int i = 0; i < static_cast<int>(g_rows.size()); ++i)
+            if (g_rows[i].kind == RowKind::Header)
+                heads.push_back(i);
+        if (heads.empty())
+            return;
+        const int cur = SectionOf(g_rowFocus);
+        int k = static_cast<int>(std::find(heads.begin(), heads.end(), cur) - heads.begin());
+        k = (k + dir + static_cast<int>(heads.size())) % static_cast<int>(heads.size());
+        GoToSection(heads[k]);
+    }
+    void GoToSection(int header)
+    {
+        if (header + 1 >= static_cast<int>(g_rows.size()))
+            return;
+        g_rowFocus = header + 1;
+        g_scroll = std::clamp(header, 0, MaxScroll());
     }
 
     RECT RowRect(int i) { return RECT{ g_list.left, g_list.top + (i - g_scroll) * kRowH, g_list.right, g_list.top + (i - g_scroll + 1) * kRowH }; }
@@ -2952,14 +3188,67 @@ namespace
         return RECT{ g_track.left, y, g_track.right, y + h };
     }
 
+    // The value of an on / off row: a pill, pink with the knob on the right when on.
+    bool IsToggle(const Row& r)
+    {
+        if (!RowHasValue(r))
+            return false;
+        const std::wstring v = RowValue(r);
+        return v == T(L"On", L"Activé") || v == T(L"Off", L"Désactivé");
+    }
+    void DrawToggle(HDC dc, int right, int cy, bool on, bool dark)
+    {
+        const RECT pill{ right - 60, cy - 15, right, cy + 15 };
+        if (on)
+            FillBox(dc, pill, 15, RGB(240, 110, 170), 255);
+        else
+            FillBox(dc, pill, 15, dark ? RGB(150, 140, 160) : RGB(110, 90, 130), 255);
+        BoxOutline(dc, pill, 15, kWhite, static_cast<BYTE>(dark ? 60 : 90), 1);
+        const int kx = on ? pill.right - 15 : pill.left + 15;
+        FillBox(dc, RECT{ kx - 11, cy - 11, kx + 11, cy + 11 }, 11, RGB(255, 255, 255), 255);
+    }
     void PaintSettings(HDC dc, const RECT& client)
     {
         if (!IsMp())   // VI-MP: the page header says it
         {
-            SelectObject(dc, g_font.big);
-            ShadowText(dc, T(L"SETTINGS", L"PARAMÈTRES"), RECT{ g_list.left, 92, g_list.right, 124 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE, kWhite);
+            SelectObject(dc, g_font.play);
+            ShadowText(dc, T(L"SETTINGS", L"PARAMÈTRES"), RECT{ g_list.left, 70, g_list.right, 120 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE, kWhite);
         }
-        Panel(dc, g_list);
+        // The sections as tabs (LB / RB, PgUp / PgDn go from one to the next): the current one white.
+        g_tabRects.clear();
+        if (!IsMp())
+        {
+            const int cur = SectionOf(g_rowFocus);
+            SelectObject(dc, g_font.tab);
+            int x = g_settingsTabs.left;
+            const auto pad = [&](const wchar_t* glyph)
+            {
+                const RECT g{ x, g_settingsTabs.top + 6, x + 34, g_settingsTabs.bottom - 6 };
+                BoxOutline(dc, g, 6, kWhite, 200, 1);
+                SelectObject(dc, g_font.tiny);
+                PlainText(dc, glyph, g, DT_CENTER | DT_VCENTER | DT_SINGLELINE, kWhite);
+                SelectObject(dc, g_font.tab);
+                x += 42;
+            };
+            pad(L"LB");
+            for (int i = 0; i < static_cast<int>(g_rows.size()); ++i)
+            {
+                if (g_rows[i].kind != RowKind::Header)
+                    continue;
+                const std::wstring name = HeaderText(g_rows[i].header);
+                const int w = TextWidth(dc, g_font.tab, name) + 32;
+                if (x + w > g_settingsTabs.right - 50)
+                    break;
+                const RECT r{ x, g_settingsTabs.top, x + w, g_settingsTabs.bottom };
+                const bool on = i == cur, hot = PtInRect(&r, g_mouse) != 0;
+                FillBox(dc, r, 0, on ? RGB(255, 255, 255) : RGB(20, 10, 30), static_cast<BYTE>(on ? 255 : hot ? 120 : 70));
+                PlainText(dc, name, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE, on ? RGB(40, 20, 50) : RGB(235, 225, 240));
+                g_tabRects.push_back({ i, r });
+                x += w + 4;
+            }
+            x += 4;
+            pad(L"RB");
+        }
         const int saved = SaveDC(dc);
         IntersectClipRect(dc, g_list.left, g_list.top, g_list.right, g_list.bottom);
         const int last = std::min(static_cast<int>(g_rows.size()), g_scroll + VisibleRows() + 1);
@@ -2969,53 +3258,123 @@ namespace
             const RECT r = RowRect(i);
             if (row.kind == RowKind::Header)
             {
-                Label(dc, RowLabel(row), RECT{ r.left + 20, r.top + 8, r.right, r.bottom }, DT_LEFT | DT_VCENTER | DT_SINGLELINE, kSoftPink);
-                Rule(dc, r.left + 20, r.right - 20, r.bottom - 6, 26);
+                SelectObject(dc, g_font.tab);
+                ShadowText(dc, RowLabel(row), RECT{ r.left + 2, r.top + 6, r.right, r.bottom }, DT_LEFT | DT_BOTTOM | DT_SINGLELINE, kWhite);
                 continue;
             }
+            const bool sel = i == g_rowFocus;
             const float a = g_rowAnim[i].hover;
-            if (a > 0.01f)
+            const RECT hr{ r.left, r.top + 1, r.right, r.bottom - 1 };
+            if (sel)
             {
-                const RECT hr{ r.left + 8, r.top + 3, r.right - 8, r.bottom - 3 };
-                BoxShape(dc, hr, 0, kPink, kPurple, static_cast<BYTE>(70 * a), static_cast<BYTE>(10 * a));
-                BoxShape(dc, RECT{ hr.left, hr.top, hr.left + 3, hr.bottom }, 0, kPink, kPurple, static_cast<BYTE>(255 * a), static_cast<BYTE>(255 * a), true);
+                // The chosen row: white, fading a little to the right.
+                const int mid = hr.left + (hr.right - hr.left) * 3 / 5;
+                FillBox(dc, RECT{ hr.left, hr.top, mid, hr.bottom }, 0, RGB(255, 255, 255), 250);
+                BoxShape(dc, RECT{ mid, hr.top, hr.right, hr.bottom }, 0, RGB(255, 255, 255), RGB(225, 210, 235), 250, 235);
             }
-            SelectObject(dc, g_font.bold);
+            else if (a > 0.01f)
+                FillBox(dc, hr, 0, kWhite, static_cast<BYTE>(22 * a));
+            if (!sel)
+                BlendRect(dc, RECT{ r.left, r.bottom - 1, r.right, r.bottom }, kWhite, 40);
+            const COLORREF text = sel ? RGB(30, 18, 40) : RGB(240, 232, 245);
+            SelectObject(dc, g_font.row);
             const RECT v = ValueRect(r);
-            ShadowText(dc, RowLabel(row), RECT{ r.left + 18 + static_cast<int>(6 * a), r.top, v.left - 10, r.bottom }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            const RECT lr{ r.left + 16, r.top, v.left - 10, r.bottom };
+            if (sel)
+                PlainText(dc, RowLabel(row), lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, text);
+            else
+                ShadowText(dc, RowLabel(row), lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, text);
+            const int cy = (r.top + r.bottom) / 2;
             if (row.kind == RowKind::Name)
             {
-                // Semi-transparent box with the name (and a caret when selected).
-                const RECT box{ v.left + 40, r.top + 7, v.right - 40, r.bottom - 7 };
-                Field(dc, box, i == g_rowFocus);
-                std::wstring text = g_playerName;
-                if (i == g_rowFocus && (GetTickCount64() / 500) % 2 == 0)
-                    text += L"|";
-                SelectObject(dc, g_font.normal);
-                ShadowText(dc, text, box, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                // The name as a value, right-aligned like the others; a pencil, and a caret and a thin
+                // line under it while it is typed in (the row chosen).
+                std::wstring name = g_playerName;
+                if (sel && (GetTickCount64() / 500) % 2 == 0)
+                    name += L"|";
+                else if (sel)
+                    name += L" ";
+                SelectObject(dc, g_font.row);
+                const RECT val{ v.left, r.top, v.right - 40, r.bottom };
+                PlainText(dc, name, val, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, text);
+                SelectObject(dc, g_font.icon);
+                PlainText(dc, L"\xE70F", RECT{ v.right - 34, r.top, v.right - 4, r.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, sel ? RGB(30, 18, 40) : kMuted);
+                if (sel)
+                {
+                    const int nw = std::min(TextWidth(dc, g_font.row, name), static_cast<int>(val.right - val.left));
+                    FillBox(dc, RECT{ val.right - nw, cy + 13, val.right, cy + 15 }, 0, RGB(240, 110, 170), 255);
+                }
+            }
+            else if (row.kind == RowKind::Music)
+            {
+                // A slider: the pink bar, then the number.
+                const RECT bar{ v.right - 230, cy - 6, v.right - 60, cy + 6 };
+                BoxOutline(dc, bar, 0, sel ? RGB(60, 40, 70) : kWhite, 160, 1);
+                const int fill = (bar.right - bar.left - 2) * g_music / 100;
+                if (fill > 0)
+                    FillBox(dc, RECT{ bar.left + 1, bar.top + 1, bar.left + 1 + fill, bar.bottom - 1 }, 0, RGB(240, 110, 170), 255);
+                FillBox(dc, RECT{ bar.left + fill - 1, cy - 10, bar.left + fill + 3, cy + 10 }, 0, sel ? RGB(60, 40, 70) : kWhite, 255);
+                SelectObject(dc, g_font.row);
+                PlainText(dc, std::to_wstring(g_music), RECT{ v.right - 50, r.top, v.right, r.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, text);
+            }
+            else if (IsToggle(row))
+            {
+                const bool on = RowValue(row) == T(L"On", L"Activé");
+                SelectObject(dc, g_font.row);
+                PlainText(dc, RowValue(row), RECT{ v.left, r.top, v.right - 76, r.bottom }, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, text);
+                DrawToggle(dc, v.right - 4, cy, on, sel);
             }
             else if (RowHasValue(row))
             {
-                SelectObject(dc, g_font.normal);
-                const COLORREF col = Mix(kMuted, kWhite, a);
-                ShadowText(dc, L"\x2039", RECT{ v.left, v.top, v.left + 30, v.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, col);
-                ShadowText(dc, L"\x203A", RECT{ v.right - 30, v.top, v.right, v.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, col);
-                ShadowText(dc, RowValue(row), RECT{ v.left + 30, v.top, v.right - 30, v.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, col);
+                // The value, "k / n", and the two arrows.
+                SelectObject(dc, g_font.row);
+                const std::wstring count;   // (no "k / n": lighter)
+                const int arrows = v.right - 64;
+                PlainText(dc, L"\x2039", RECT{ arrows, r.top, arrows + 30, r.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, text);
+                PlainText(dc, L"\x203A", RECT{ arrows + 32, r.top, arrows + 62, r.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, text);
+                int right = arrows - 10;
+                if (!count.empty())
+                {
+                    const int cw = TextWidth(dc, g_font.big, count) + 6;
+                    PlainText(dc, count, RECT{ right - cw, r.top, right, r.bottom }, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, text);
+                    right -= cw + 18;
+                }
+                PlainText(dc, RowValue(row), RECT{ r.left + 200, r.top, right, r.bottom }, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, text);
+            }
+            else if (sel || a > 0.01f)
+            {
+                SelectObject(dc, g_font.row);
+                PlainText(dc, L"\x203A", RECT{ v.right - 34, r.top, v.right, r.bottom }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, text);
             }
         }
         RestoreDC(dc, saved);
+        // Where the chosen row is: "k / n" under the list.
+        {
+            int k = 0, n = 0;
+            for (int i = 0; i < static_cast<int>(g_rows.size()); ++i)
+                if (g_rows[i].kind != RowKind::Header)
+                {
+                    ++n;
+                    if (i <= g_rowFocus)
+                        ++k;
+                }
+            SelectObject(dc, g_font.row);
+            PlainText(dc, std::to_wstring(k), RECT{ g_list.left, g_list.bottom + 6, g_list.left + 40, g_list.bottom + 34 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE, kWhite);
+            PlainText(dc, L"/  " + std::to_wstring(n), RECT{ g_list.left + 40, g_list.bottom + 6, g_list.left + 160, g_list.bottom + 34 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE, kMuted);
+        }
         // Vertical scroll bar.
         FillBox(dc, g_track, 0, kWhite, 22);
-        BoxShape(dc, ThumbRect(), 0, kPink, kPurple, 240, 240, true);
-        // Description on the right.
-        Panel(dc, g_info);
+        FillBox(dc, ThumbRect(), 0, kWhite, 120);
+        // Description on the right: its name, a pink line, the text.
         const Row& focus = g_rows[g_rowFocus];
-        SelectObject(dc, g_font.big);
-        PlainText(dc, RowLabel(focus), RECT{ g_info.left + 26, g_info.top + 20, g_info.right - 26, g_info.top + 56 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, kWhite);
-        BoxShape(dc, RECT{ g_info.left + 26, g_info.top + 62, g_info.left + 96, g_info.top + 66 }, 0, kPink, kPurple, 255, 255);
-        SelectObject(dc, g_font.normal);
-        RECT body{ g_info.left + 26, g_info.top + 82, g_info.right - 26, g_info.bottom - 20 };
-        SetTextColor(dc, RGB(206, 198, 222));
+        SelectObject(dc, g_font.tab);
+        std::wstring head = RowLabel(focus);
+        CharUpperBuffW(head.data(), static_cast<DWORD>(head.size()));
+        ShadowText(dc, head, RECT{ g_info.left, g_info.top, g_info.right, g_info.top + 40 }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, kWhite);
+        BoxShape(dc, RECT{ g_info.left, g_info.top + 46, g_info.right, g_info.top + 48 }, 0, RGB(240, 110, 170), RGB(240, 110, 170), 255, 0, true);
+        SelectObject(dc, g_font.row);
+        RECT body{ g_info.left, g_info.top + 64, g_info.right, g_info.bottom - 20 };
+        SetTextColor(dc, RGB(240, 232, 245));
         DrawTextW(dc, RowDescription(focus).c_str(), -1, &body, DT_LEFT | DT_WORDBREAK);
         if (focus.kind == RowKind::Option)
         {
@@ -3023,7 +3382,7 @@ namespace
             std::wstring values;
             for (const std::wstring& v : o.values)
                 values += (values.empty() ? L"" : L", ") + ShowValue(v);
-            RECT vr{ g_info.left + 26, g_info.bottom - 96, g_info.right - 26, g_info.bottom - 20 };
+            RECT vr{ g_info.left, g_info.bottom - 96, g_info.right, g_info.bottom - 20 };
             SelectObject(dc, g_font.tiny);
             SetTextColor(dc, kMuted);
             DrawTextW(dc, (std::wstring(T(L"Values: ", L"Valeurs : ")) + values).c_str(), -1, &vr, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS);
@@ -3032,7 +3391,7 @@ namespace
     }
 
     // --- Main menu (VI Launcher) ----------------------------------------------------------
-    enum class Screen { Menu, Settings, Updates, Browser, Lobby, Bench, Profile, Friends, Init };
+    enum class Screen { Menu, Settings, Updates, Browser, Lobby, Bench, Profile, Friends, Init, Account };
 
     // The benchmark's results screen: the report, and Copy for Discord / Open the folder / Close.
     RECT g_benchPanel{}, g_benchSide{}, g_benchButtons[3]{}, g_benchView{};
@@ -3058,7 +3417,7 @@ namespace
 
     std::wstring TileSub(int i)
     {
-        return i == 1 ? T(L"Join the community", L"Rejoins la communauté") : L"";
+        return i == 1 ? T(L"Join the community", L"Rejoignez la communauté") : L"";
     }
 
     // --- Update check ------------------------------------------------------------------
@@ -3189,7 +3548,7 @@ namespace
         static const float fx[4] = { 0.02f, 0.95f, 0.75f, 0.45f }, fy[4] = { 0.35f, 0.1f, 0.6f, 0.55f }, zoom[4] = { 1.15f, 1.9f, 2.2f, 2.0f };
         for (int i = 0; i < 4; ++i)
         {
-            const std::wstring sub = i == 0 ? (g_hasSave ? T(L"Continue from where you left.", L"Reprends là où tu t'es arrêté.")
+            const std::wstring sub = i == 0 ? (g_hasSave ? T(L"Continue from where you left.", L"Reprenez là où vous vous êtes arrêté.")
                                                          : T(L"Start a new story.", L"Commence une nouvelle histoire."))
                                             : TileSub(i);
             if (i != g_tileFocus)
@@ -3197,7 +3556,7 @@ namespace
         }
         // The selected one last, over its neighbours.
         const int i = g_tileFocus;
-        const std::wstring sub = i == 0 ? (g_hasSave ? T(L"Continue from where you left.", L"Reprends là où tu t'es arrêté.")
+        const std::wstring sub = i == 0 ? (g_hasSave ? T(L"Continue from where you left.", L"Reprenez là où vous vous êtes arrêté.")
                                                      : T(L"Start a new story.", L"Commence une nouvelle histoire."))
                                         : TileSub(i);
         DrawTile(dc, g_tiles[i], i, fx[i], fy[i], zoom[i], TileLabel(i), sub, g_tileAnim[i], i == 0 ? g_font.tile : g_font.play);
@@ -3227,7 +3586,7 @@ namespace
                  L"VI Launcher\n\n"
                  L"\x2022 Nouveau menu : Continuer / Nouvelle partie, Mises à jour, VI-MP, Paramètres.\n"
                  L"\x2022 Paramètres : toutes les options du settings.ini du jeu, en anglais et en français.\n"
-                 L"\x2022 Écran de chargement : « Jouer » avec la touche de ton clavier ou de ta manette quand le jeu est prêt.\n"
+                 L"\x2022 Écran de chargement : « Jouer » avec la touche de votre clavier ou de votre manette quand le jeu est prêt.\n"
                  L"\x2022 VI-MP : liste des serveurs (multijoueur en développement).\n\n"
                  L"Nos notes de mise à jour s'afficheront ici.");
     }
@@ -3259,7 +3618,7 @@ namespace
         const bool mp = IsMp();
         const int navW = mp ? kNavW : 0;
         const int cw = std::min<int>(c.right - navW, std::max(kWidth, 1700)), ox = navW + (c.right - navW - cw) / 2;
-        const int t0 = mp ? 116 : 130;
+        const int t0 = mp ? 124 : 130;
         const auto X = [&](int x) { return ox + MulDiv(x, cw, kWidth); };
         const int bottom = c.bottom - 90;
         // Menu: one big tile on the left, three on the right.
@@ -3268,9 +3627,12 @@ namespace
         for (int i = 1; i < 4; ++i)
             g_tiles[i] = { X(690), top + (i - 1) * (h + gap), X(kWidth - 40), top + (i - 1) * (h + gap) + h };
         // Settings.
-        g_list = { X(40), t0, X(700), t0 + ((bottom - t0) / kRowH) * kRowH };
-        g_track = { g_list.right + 8, g_list.top, g_list.right + 14, g_list.bottom };
-        g_info = { g_track.right + 26, t0, X(kWidth - 40), g_list.bottom };
+        // Settings: the sections as tabs on one line, the rows under them, the description on the right.
+        g_settingsTabs = mp ? RECT{} : RECT{ X(40), t0, X(kWidth - 40), t0 + 34 };   // VI-MP: its pages are tabs already
+        const int l0 = mp ? t0 + 6 : t0 + 56;
+        g_list = { X(40), l0, X(700), l0 + ((bottom - 30 - l0) / kRowH) * kRowH };
+        g_track = { g_list.right + 8, g_list.top, g_list.right + 12, g_list.bottom };
+        g_info = { g_track.right + 40, l0, X(kWidth - 40), g_list.bottom };
         g_updatesPanel = { X(40), t0, X(kWidth - 40), bottom };
         g_benchPanel = { X(40), t0, X(800), bottom };
         g_benchSide = { X(824), t0, X(kWidth - 40), bottom };
@@ -3285,19 +3647,36 @@ namespace
         g_buttons[0] = { g_side.left + 20, by, g_side.right - 20, by + 62 };
         for (int b = 1; b < kMpButtons; ++b)
             g_buttons[b] = { g_side.left + 20, by + 72 + (b - 1) * 48, g_side.right - 20, by + 72 + (b - 1) * 48 + 40 };
-        // VI-MP side bar: the logo, Profile / Servers / Lobby / Settings, the player, Quit at the bottom.
-        g_navPanel = { 0, 0, kNavW, c.bottom };
-        for (int i = 0; i < kNavItems - 1; ++i)
-            g_nav[i] = { 14, 132 + i * 58, kNavW - 14, 132 + i * 58 + 50 };
-        g_nav[kNavItems - 1] = { 14, c.bottom - 22 - 50, kNavW - 14, c.bottom - 22 };
+        // VI-MP side bar: the logo, Home / Profile / Servers / Friends / Settings, Quit at the bottom.
+        // (VI-MP's page tabs are placed as they are painted: PaintNav.)
+        g_navPanel = {};
         // Server list: its two lists (public, recent) in the panel's header.
         g_listTabs[0] = { g_serverList.left + 20, g_serverList.top + 10, g_serverList.left + 130, g_serverList.top + 42 };
         g_listTabs[1] = { g_serverList.left + 134, g_serverList.top + 10, g_serverList.left + 244, g_serverList.top + 42 };
+        g_listTabs[2] = { g_serverList.left + 248, g_serverList.top + 10, g_serverList.left + 358, g_serverList.top + 42 };
+        // The filters' chips, right of the tabs.
+        {
+            static const int widths[kFilterChips] = { 84, 84, 120, 92, 108 };
+            int x = g_serverList.right - 16;
+            for (int k = kFilterChips - 1; k >= 0; --k)
+            {
+                g_filterChips[k] = { x - widths[k], g_serverList.top + 14, x, g_serverList.top + 40 };
+                x -= widths[k] + 6;
+            }
+        }
         // Friends: the id field and Add / Refresh on the side.
         g_friendField = { g_side.left + 20, g_side.top + 70, g_side.right - 20, g_side.top + 108 };
         g_friendButtons[0] = { g_side.left + 20, g_friendField.bottom + 14, g_side.right - 20, g_friendField.bottom + 58 };
         g_friendButtons[1] = { g_side.left + 20, g_friendButtons[0].bottom + 10, g_side.right - 20, g_friendButtons[0].bottom + 50 };
-        // VI-MP profile: four statistics in a row, two big cards under them.
+        // VI-MP profile: the picture on the left, the name beside it; the picture's buttons on the side.
+        {
+            const int px = g_serverList.left + 40, py = g_serverList.top + 76, size = 200;
+            g_accPicture = { px, py, px + size, py + size };
+            g_accField = { px + size + 60, py + 40, g_serverList.right - 40, py + 80 };
+            g_accButtons[0] = { g_side.left + 20, g_side.top + 56, g_side.right - 20, g_side.top + 112 };
+            g_accButtons[1] = { g_side.left + 20, g_accButtons[0].bottom + 10, g_side.right - 20, g_accButtons[0].bottom + 54 };
+        }
+        // VI-MP home: four statistics in a row, two big cards under them.
         {
             const int l = X(40), r = X(kWidth - 40), gapT = 16, tw = (r - l - 3 * gapT) / 4;
             for (int i = 0; i < 4; ++i)
@@ -3347,7 +3726,7 @@ namespace
                 PlainText(dc, text, line, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, kText);
         }
         Field(dc, g_chatBox, true);
-        std::wstring input = g_chatInput.empty() ? std::wstring(T(L"Type a message or a /command, Enter to send", L"Écris un message ou une /commande, Entrée pour envoyer")) : g_chatInput;
+        std::wstring input = g_chatInput.empty() ? std::wstring(T(L"Type a message or a /command, Enter to send", L"Saisissez un message ou une /commande, Entrée pour envoyer")) : g_chatInput;
         if (!g_chatInput.empty() && (GetTickCount64() / 500) % 2 == 0)
             input += L"|";
         PlainText(dc, input, RECT{ g_chatBox.left + 14, g_chatBox.top, g_chatBox.right - 8, g_chatBox.bottom }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -3375,7 +3754,7 @@ namespace
             const auto prof = g_profiles.find(p);
             const bool me = p == g_playerName || (prof != g_profiles.end() && prof->second.first == g_discordId && !g_discordId.empty());
             if (me)
-                Label(dc, T(L"you", L"toi"), RECT{ g_side.right - 90, py, g_side.right - 22, py + 32 }, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+                Label(dc, T(L"you", L"vous"), RECT{ g_side.right - 90, py, g_side.right - 22, py + 32 }, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             else if (prof != g_profiles.end() && !prof->second.first.empty())
             {
                 // + : add as a friend (a tick when they are one; clicking again removes them).
@@ -3451,7 +3830,7 @@ namespace
             Button(dc, r, labels[b], b == 0 ? g_font.big : g_font.bold, b == 0, a.hover, a.press);
         }
         if (g_benchCopied)
-            Label(dc, T(L"Copied! Paste it in Discord", L"Copié ! Colle-le dans Discord"),
+            Label(dc, T(L"Copied! Paste it in Discord", L"Copié ! Collez-le dans Discord"),
                   RECT{ g_benchSide.left + 20, g_benchButtons[2].bottom + 16, g_benchSide.right - 20, g_benchButtons[2].bottom + 40 },
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, RGB(80, 220, 130));
     }
@@ -3559,6 +3938,10 @@ namespace
             break;
         case Screen::Friends:
             PaintFriends(dc);
+            DrawHints(dc, client, T(L"Select", L"Choisir"), T(L"Back", L"Retour"));
+            break;
+        case Screen::Account:
+            PaintAccount(dc);
             DrawHints(dc, client, T(L"Select", L"Choisir"), T(L"Back", L"Retour"));
             break;
         case Screen::Init:
@@ -3703,7 +4086,7 @@ namespace
             g_initState = InitState::Browser;
             Snap(hwnd, dir, L"init");
             g_initState = InitState::Failed;
-            g_initError = L"Discord est injoignable : vérifie ta connexion Internet.";
+            g_initError = L"Discord est injoignable : vérifiez votre connexion Internet.";
             g_initFocus = 0;
             settle(g_initAnim, 2, 0);
             Snap(hwnd, dir, L"init-failed");
@@ -3742,9 +4125,18 @@ namespace
     }
 
     // --- Actions ---------------------------------------------------------------------------
+    // Settings > Advanced: Content\mods in the Explorer (made when missing).
+    void OpenModsFolder(HWND hwnd)
+    {
+        const fs::path dir = g_content / L"mods";
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        ShellExecuteW(hwnd, L"explore", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
     bool StartSibling(const wchar_t* exe)
     {
-        const fs::path path = ExeDirectory() / exe;
+        const fs::path path = ExeDirectory() / exe;   // exe: relative to the game folder
         if (!fs::exists(path))
             return false;
         std::wstring cmd = L"\"" + path.wstring() + L"\"";
@@ -3881,9 +4273,9 @@ namespace
             L"3. The game closes by itself at the end, and the results are shown: average, minimum and maximum FPS, 1% and 0.1% low, frame time (ms), stutters, GPU, VRAM, CPU and RAM use, your settings and your PC.\n\n"
             L"The results are saved in Content\\data\\benchmark (text and frame times in CSV). Closing the game earlier cancels the benchmark.\n\nStart?",
             L"Le benchmark lance le jeu.\n\n"
-            L"1. Attends l'écran de chargement et l'intro : rien n'est mesuré pendant ce temps.\n"
-            L"2. Joue normalement (roule, balade-toi en ville) pendant 4 minutes : la mesure démarre toute seule une fois dans le monde du jeu.\n"
-            L"3. Le jeu se ferme tout seul à la fin et les résultats s'affichent : FPS moyens, minimum et maximum, 1 % et 0,1 % low, temps par image (ms), saccades, utilisation GPU, VRAM, CPU et RAM, tes réglages et ton PC.\n\n"
+            L"1. Attendez l'écran de chargement et l'intro : rien n'est mesuré pendant ce temps.\n"
+            L"2. Jouez normalement (roulez, baladez-vous en ville) pendant 4 minutes : la mesure démarre toute seule une fois dans le monde du jeu.\n"
+            L"3. Le jeu se ferme tout seul à la fin et les résultats s'affichent : FPS moyens, minimum et maximum, 1 % et 0,1 % low, temps par image (ms), saccades, utilisation GPU, VRAM, CPU et RAM, vos réglages et votre PC.\n\n"
             L"Les résultats sont enregistrés dans Content\\data\\benchmark (texte et temps par image en CSV). Fermer le jeu avant annule le benchmark.\n\nLancer ?");
         if (MessageBoxW(hwnd, about, L"VI-SP Benchmark", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
             return;
@@ -3927,7 +4319,7 @@ namespace
             // says it has started; we wait for that before closing.
             HANDLE go = CreateEventW(nullptr, TRUE, TRUE, L"Local\\VI-Launcher-Opens-VI-MP");
             HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, L"Local\\VI-MP-Opened");
-            const bool started = StartSibling(L"VI-MP.exe");
+            const bool started = StartSibling((fs::path(L"Content") / BinDir().filename() / L"VI-MP-App.exe").c_str());
             if (started && ready)
                 WaitForSingleObject(ready, 15000);
             if (ready)
@@ -3937,7 +4329,7 @@ namespace
             if (started)
                 DestroyWindow(hwnd);
             else
-                g_status = T(L"VI-MP.exe not found next to VI Launcher.exe.", L"VI-MP.exe introuvable à côté de VI Launcher.exe.");
+                g_status = T(L"Content\\App\\VI-MP-App.exe not found.", L"Content\\App\\VI-MP-App.exe introuvable.");
             break;
         }
         default: ShowScreen(hwnd, Screen::Settings); break;
@@ -3951,7 +4343,7 @@ namespace
         {
         case 0:   // Join: the server, then its lobby (players, chat); the game from the lobby's Play
             if (g_address.empty())
-                g_status = T(L"Choose a server or type an address.", L"Choisis un serveur ou tape une adresse.");
+                g_status = T(L"Choose a server or type an address.", L"Choisissez un serveur ou saisissez une adresse.");
             else if (g_net == INVALID_SOCKET)
             {
                 g_netStatus = T(L"Connecting...", L"Connexion...");
@@ -3964,7 +4356,7 @@ namespace
             const fs::path server = ExeDirectory() / L"Server" / L"Launch Server.exe";
             if (!fs::exists(server))
             {
-                g_status = T(L"Server\\Launch Server.exe not found next to VI-MP.exe.", L"Server\\Launch Server.exe introuvable à côté de VI-MP.exe.");
+                g_status = T(L"Server\\Launch Server.exe not found in the game folder.", L"Server\\Launch Server.exe introuvable dans le dossier du jeu.");
                 break;
             }
             if (!ServerRunning())
@@ -3977,11 +4369,25 @@ namespace
                 {
                     CloseHandle(pi.hThread);
                     CloseHandle(pi.hProcess);
-                    Sleep(800);   // the server listens
                 }
             }
+            // Joined as soon as it listens (a first start can take a few seconds: resources, server list).
+            for (int tries = 0; tries < 25; ++tries)
+            {
+                SOCKET probe = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+                sockaddr_in a{};
+                a.sin_family = AF_INET;
+                a.sin_port = htons(static_cast<u_short>(kDefaultPort));
+                a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                const bool up = probe != INVALID_SOCKET && connect(probe, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0;
+                if (probe != INVALID_SOCKET)
+                    closesocket(probe);
+                if (up)
+                    break;
+                Sleep(200);
+            }
             g_address = L"127.0.0.1:" + std::to_wstring(kDefaultPort);
-            g_netStatus = T(L"Starting your server...", L"Démarrage de ton serveur...");
+            g_netStatus = T(L"Starting your server...", L"Démarrage de votre serveur...");
             g_status = g_netStatus;
             NetConnect(g_address);
             break;
@@ -4001,7 +4407,7 @@ namespace
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 
-    // VI-MP's side bar: an item chosen (0 Profile, 1 Servers, 2 Friends, 3 Lobby, 4 Settings, 5 Quit).
+    // VI-MP's side bar: an item chosen (0 Profile, 1 Servers, 2 Friends, 3 Settings, 4 Quit).
     void NavGo(HWND hwnd, int i)
     {
         if (i < 0 || i >= kNavItems || !NavEnabled(i) || i == NavIndex())
@@ -4011,12 +4417,15 @@ namespace
         switch (i)
         {
         case 0: ShowScreen(hwnd, Screen::Profile); break;
-        case 1: ShowScreen(hwnd, Screen::Browser); break;
-        case 2:
+        case 1:
+            ShowScreen(hwnd, Screen::Account);
+            g_accFocus = 0;
+            break;
+        case 2: ShowScreen(hwnd, Screen::Browser); break;
+        case 3:
             ShowScreen(hwnd, Screen::Friends);
             RefreshFriends();   // where they are now
             break;
-        case kNavLobby: ShowScreen(hwnd, Screen::Lobby); break;
         case kNavSettings: ShowScreen(hwnd, Screen::Settings); break;
         default: MpButton(hwnd, 4); return;
         }
@@ -4045,6 +4454,36 @@ namespace
             ShowScreen(hwnd, Screen::Browser);
         else
             MpButton(hwnd, 1);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
+    // Profile: 0 choose a picture (copied next to VI-MP.ini), 1 back to Discord's picture.
+    void AccountButton(HWND hwnd, int b)
+    {
+        std::error_code ec;
+        if (b == 1)
+            fs::remove(MyPictureFile(), ec);
+        else
+        {
+            wchar_t file[MAX_PATH] = L"";
+            OPENFILENAMEW of{};
+            of.lStructSize = sizeof(of);
+            of.hwndOwner = hwnd;
+            of.lpstrFilter = L"Images (PNG, JPEG, BMP, GIF)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0";
+            of.lpstrFile = file;
+            of.nMaxFile = MAX_PATH;
+            of.lpstrTitle = T(L"Your profile picture", L"Votre image de profil");
+            of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+            if (!GetOpenFileNameW(&of))
+                return;
+            fs::copy_file(file, MyPictureFile(), fs::copy_options::overwrite_existing, ec);
+        }
+        LoadMyPicture();
+        if (b == 0 && !g_myPicture)
+        {
+            fs::remove(MyPictureFile(), ec);
+            MessageBoxW(hwnd, T(L"This picture could not be read.", L"Cette image n'a pas pu être lue."), L"VI-MP", MB_OK | MB_ICONWARNING);
+        }
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 
@@ -4135,6 +4574,13 @@ namespace
         }
         else if (cmd == L"DISCORDOK" && f.size() >= 3)
         {
+            // Back from the browser's Discord page: VI-MP in front again.
+            if (IsIconic(hwnd))
+            {
+                ShowWindow(hwnd, SW_RESTORE);
+                ApplyMpDisplay(hwnd);
+                SetForegroundWindow(hwnd);
+            }
 #if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
             social::Start();   // friends, Rich Presence and the global chat (linked once on this PC)
 #endif
@@ -4175,7 +4621,7 @@ namespace
         {
             const std::wstring why = f.size() >= 2 ? f[1] : L"";
             g_initState = InitState::Failed;
-            g_initError = why == L"net" ? T(L"Discord cannot be reached: check your Internet connection.", L"Discord est injoignable : vérifie ta connexion Internet.")
+            g_initError = why == L"net" ? T(L"Discord cannot be reached: check your Internet connection.", L"Discord est injoignable : vérifiez votre connexion Internet.")
                         : why == L"port" ? T(L"Discord sign-in: port 53134 is busy (another VI-MP?).", L"Connexion Discord : le port 53134 est occupé (un autre VI-MP ?).")
                         : why == L"timeout" ? T(L"Discord sign-in took too long.", L"La connexion Discord a pris trop de temps.")
                                             : T(L"Discord sign-in cancelled: VI-MP needs it.", L"Connexion Discord annulée : VI-MP en a besoin.");
@@ -4185,7 +4631,7 @@ namespace
         {
             if (g_discordToken.empty())
             {
-                g_status = T(L"Not signed in with Discord: restart VI-MP.", L"Pas connecté à Discord : relance VI-MP.");
+                g_status = T(L"Not signed in with Discord: restart VI-MP.", L"Non connecté à Discord : relancez VI-MP.");
                 NetLeave();
             }
             else
@@ -4223,15 +4669,37 @@ namespace
         }
         else if (cmd == L"AUTHOK" && f.size() >= 2)
             g_discordName = f[1];
+        else if (cmd == L"KICK" && f.size() >= 2 && f[1].find(L"password") != std::wstring::npos && g_address.find(L'@') == std::wstring::npos)
+        {
+            // A server with a password, joined without it: asked, then joined again with it.
+            const std::wstring server = g_address;
+            const std::wstring password = AskPassword(hwnd, server);
+            if (password.empty())
+                g_status = T(L"This server has a password.", L"Ce serveur a un mot de passe.");
+            else
+            {
+                NetLeave();
+                g_address = password + L"@" + server;
+                g_netStatus = T(L"Connecting...", L"Connexion...");
+                g_status = g_netStatus;
+                NetConnect(g_address);
+                g_address = server;   // the box keeps the address, not the password
+            }
+        }
         else if (cmd == L"AUTHFAIL" || cmd == L"KICK")
             g_status = f.size() >= 2 ? f[1] : cmd;
         else if (cmd == L"WELCOME")
         {
             g_lobbyName = f.size() >= 2 ? f[1] : L"";
             g_lobbyMotd = f.size() >= 3 ? f[2] : L"";
+            g_serverId.clear();
+            if (f.size() >= 4)
+                for (const wchar_t ch : f[3])
+                    if (g_serverId.size() < 32 && iswxdigit(ch))
+                        g_serverId += ch;
             g_chat.clear();
-            g_status.clear();
-            g_screen = Screen::Lobby;
+            // No lobby: the page stays (Servers), saying the server is joined; the game starts once ready.
+            g_status = T(L"Joining ", L"Connexion à ") + g_lobbyName + L"...";
             RememberServer(g_mpServer, g_lobbyName);   // the list keeps the servers joined
             g_srvLoading = {};
             g_autoPlay = true;                         // no lobby: the game starts once ready
@@ -4252,7 +4720,13 @@ namespace
                 MaybeAutoPlay(hwnd);
         }
         else if (cmd == L"PLAYERS")
+        {
             g_lobbyPlayers.assign(f.begin() + 1, f.end());
+#if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
+            if (!g_lobbyName.empty())
+                social::Presence(g_lobbyName, static_cast<int>(g_lobbyPlayers.size()), 0);   // Discord: the players now
+#endif
+        }
         else if (cmd == L"CHAT" && f.size() >= 3)
             AddChat(f[1] == L"*" ? L"\x2022 " + f[2] : f[1] + L" : " + f[2]);
         else if (cmd == L"FAILED")
@@ -4291,7 +4765,14 @@ namespace
         // The server list: Left / Right go from one list to the other (public, recent).
         if (IsMp() && g_screen == Screen::Browser && (act == Act::Left || act == Act::Right))
         {
-            ShowList(hwnd, act == Act::Left ? 0 : 1);
+            ShowList(hwnd, std::clamp(g_listTab + (act == Act::Left ? -1 : 1), 0, 2));
+            return;
+        }
+        // Settings: LB / RB (PgUp / PgDn) go from one section's tab to the next.
+        if (!IsMp() && g_screen == Screen::Settings && (act == Act::PrevTab || act == Act::NextTab))
+        {
+            JumpSection(act == Act::PrevTab ? -1 : 1);
+            InvalidateRect(hwnd, nullptr, FALSE);
             return;
         }
         if (act == Act::PrevTab || act == Act::NextTab ||
@@ -4305,6 +4786,16 @@ namespace
         switch (g_screen)
         {
         case Screen::Init:
+            break;
+        case Screen::Account:
+            if (act == Act::Up || act == Act::Left)
+                g_accFocus = (g_accFocus + 2) % 3;
+            else if (act == Act::Down || act == Act::Right)
+                g_accFocus = (g_accFocus + 1) % 3;
+            else if (act == Act::Ok && g_accFocus > 0)
+                AccountButton(hwnd, g_accFocus - 1);
+            else if (act == Act::Back)
+                ShowScreen(hwnd, Screen::Profile);
             break;
         case Screen::Friends:
         {
@@ -4353,6 +4844,8 @@ namespace
                 act = Act::Back;
             else if (act == Act::Ok && g_rows[g_rowFocus].kind == RowKind::Bench)
                 StartBenchmark(hwnd);
+            else if (act == Act::Ok && g_rows[g_rowFocus].kind == RowKind::ModsFolder)
+                OpenModsFolder(hwnd);
             else if (act == Act::Ok && RowHasValue(g_rows[g_rowFocus]))
                 ChangeRow(hwnd, g_rows[g_rowFocus], 1);
             else if (act == Act::Ok && g_rows[g_rowFocus].kind == RowKind::Name)
@@ -4361,8 +4854,8 @@ namespace
             {
                 if (g_iniDirty)
                     SaveSettingsIni();
-                // VI-MP: back to the lobby when still on a server, else to the server list.
-                g_screen = !IsMp() ? Screen::Menu : (g_net != INVALID_SOCKET && !g_lobbyName.empty()) ? Screen::Lobby : Screen::Browser;
+                // VI-MP: back to the server list (no lobby).
+                g_screen = !IsMp() ? Screen::Menu : Screen::Browser;
                 g_tileFocus = 3;
             }
             break;
@@ -4383,7 +4876,7 @@ namespace
                 if (g_mpFocus < n)
                 {
                     g_selected = g_mpFocus;
-                    g_address = g_servers[g_mpFocus].address;
+                    g_address = Shown(g_mpFocus).address;
                     g_mpFocus = n + 1;   // to Join
                 }
                 else if (g_mpFocus == n)
@@ -4456,6 +4949,13 @@ namespace
                 if (PtInRect(&g_cards[i], pt))
                     g_cardFocus = i;
             break;
+        case Screen::Account:
+            if (PtInRect(&g_accField, pt))
+                g_accFocus = 0;
+            for (int b = 0; b < 2; ++b)
+                if (PtInRect(&g_accButtons[b], pt))
+                    g_accFocus = b + 1;
+            break;
         case Screen::Menu:
             for (int i = 0; i < 4; ++i)
                 if (PtInRect(&g_tiles[i], pt))
@@ -4524,12 +5024,17 @@ namespace
         }
         case Screen::Profile:
             return PtInRect(&g_cards[0], pt) || PtInRect(&g_cards[1], pt);
+        case Screen::Account:
+            return PtInRect(&g_accField, pt) || PtInRect(&g_accButtons[0], pt) || PtInRect(&g_accButtons[1], pt);
         case Screen::Menu:
             for (const RECT& r : g_tiles)
                 if (PtInRect(&r, pt))
                     return true;
             return false;
         case Screen::Settings:
+            for (const auto& [header, r] : g_tabRects)
+                if (PtInRect(&r, pt))
+                    return true;
             return RowAt(pt) >= 0 || PtInRect(&g_track, pt);
         case Screen::Browser:
         {
@@ -4542,7 +5047,13 @@ namespace
             for (int b = 0; b < kMpButtons; ++b)
                 if (PtInRect(&g_buttons[b], pt))
                     return true;
-            return PtInRect(&g_addressBox, pt) || PtInRect(&g_listTabs[0], pt) || PtInRect(&g_listTabs[1], pt);
+            for (const RECT& c : g_filterChips)
+                if (PtInRect(&c, pt))
+                    return true;
+            for (const RECT& st : g_starRects)
+                if (PtInRect(&st, pt))
+                    return true;
+            return PtInRect(&g_addressBox, pt) || PtInRect(&g_listTabs[0], pt) || PtInRect(&g_listTabs[1], pt) || PtInRect(&g_listTabs[2], pt);
         }
         case Screen::Lobby:
             return PtInRect(&g_lobbyButtons[0], pt) || PtInRect(&g_lobbyButtons[1], pt) || PtInRect(&g_lobbyButtons[2], pt);
@@ -4561,6 +5072,8 @@ namespace
             g_scroll = std::clamp(static_cast<int>((y - g_track.top - (thumb.bottom - thumb.top) / 2) * MaxScroll() / span), 0, MaxScroll());
     }
 
+#include "debug_overlay.inc"
+
     LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         switch (msg)
@@ -4577,6 +5090,7 @@ namespace
             g_main = hwnd;
             Layout(LogicalRect(hwnd));
             SetTimer(hwnd, kAnimTimer, 16, nullptr);
+            SetTimer(hwnd, debugview::kTimer, 250, nullptr);   // debug mode: the log window over the game
             if (!IsMp())
             {
                 if (HANDLE t = CreateThread(nullptr, 0, CheckUpdate, nullptr, 0, nullptr))
@@ -4651,6 +5165,9 @@ namespace
             if (g_screen == Screen::Profile)
                 for (int i = 0; i < 2; ++i)
                     g_cardAnim[i].down = PtInRect(&g_cards[i], pt) != 0;
+            if (g_screen == Screen::Account)
+                for (int b = 0; b < 2; ++b)
+                    g_accAnim[b].down = PtInRect(&g_accButtons[b], pt) != 0;
             if (g_screen == Screen::Menu)
                 for (int i = 0; i < 4; ++i)
                     g_tileAnim[i].down = PtInRect(&g_tiles[i], pt) != 0;
@@ -4736,6 +5253,15 @@ namespace
                     }
                 break;
             }
+            case Screen::Account:
+                for (int b = 0; b < 2; ++b)
+                    if (g_accAnim[b].down)
+                    {
+                        g_accAnim[b].down = false;
+                        if (PtInRect(&g_accButtons[b], pt))
+                            AccountButton(hwnd, b);
+                    }
+                break;
             case Screen::Profile:
                 for (int i = 0; i < 2; ++i)
                     if (g_cardAnim[i].down)
@@ -4755,6 +5281,12 @@ namespace
                     }
                 break;
             case Screen::Settings:
+                for (const auto& [header, r] : g_tabRects)
+                    if (PtInRect(&r, pt))
+                    {
+                        GoToSection(header);
+                        break;
+                    }
                 if (const int i = RowAt(pt); i >= 0)
                 {
                     g_rowFocus = i;
@@ -4764,6 +5296,8 @@ namespace
                         OnAct(hwnd, Act::Back);
                     else if (row.kind == RowKind::Bench)
                         StartBenchmark(hwnd);
+                    else if (row.kind == RowKind::ModsFolder)
+                        OpenModsFolder(hwnd);
                     else if (RowHasValue(row))
                         ChangeRow(hwnd, row, PtInRect(&v, pt) && pt.x < (v.left + v.right) / 2 ? -1 : 1);
                 }
@@ -4773,17 +5307,35 @@ namespace
                 break;
             case Screen::Browser:
             {
-                for (int t = 0; t < 2; ++t)
+                for (int t = 0; t < 3; ++t)
                     if (PtInRect(&g_listTabs[t], pt))
                         ShowList(hwnd, t);
-                const int n = ServerCount();
+                bool starred = false;
+                for (std::size_t k = 0; k < g_starRects.size() && static_cast<int>(k) < ServerCount(); ++k)
+                    if (PtInRect(&g_starRects[k], pt))
+                    {
+                        ToggleFavorite(Shown(static_cast<int>(k)));
+                        if (g_listTab == 2)
+                            RefreshPings();
+                        starred = true;
+                        break;
+                    }
+                if (starred)
+                {
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    break;
+                }
+                for (int c = 0; c < kFilterChips; ++c)
+                    if (PtInRect(&g_filterChips[c], pt))
+                        ChipClick(c);
+                const int n = std::min(ServerCount(), kMaxServers);
                 for (int i = 0; i < n; ++i)
                 {
                     const RECT r = ServerRect(i);
                     if (PtInRect(&r, pt))
                     {
                         g_selected = i;
-                        g_address = g_servers[i].address;
+                        g_address = Shown(i).address;
                     }
                 }
                 for (int b = 0; b < kMpButtons; ++b)
@@ -4849,7 +5401,7 @@ namespace
         {
             const wchar_t ch = static_cast<wchar_t>(wp);
             std::wstring* field = nullptr;
-            if (g_screen == Screen::Settings && g_rows[g_rowFocus].kind == RowKind::Name)
+            if ((g_screen == Screen::Settings && g_rows[g_rowFocus].kind == RowKind::Name) || (g_screen == Screen::Account && g_accFocus == 0))
                 field = &g_playerName;
             else if (g_screen == Screen::Browser && g_mpFocus == ServerCount())
                 field = &g_address;
@@ -5007,6 +5559,8 @@ namespace
                 {
                     g_cardAnim[i].hot = g_screen == Screen::Profile && g_cardFocus == i;
                     moved = StepAnim(g_cardAnim[i], 0.016f) || moved;
+                    g_accAnim[i].hot = g_screen == Screen::Account && g_accFocus == i + 1;
+                    moved = StepAnim(g_accAnim[i], 0.016f) || moved;
                     g_initAnim[i].hot = g_screen == Screen::Init && g_initFocus == i;
                     moved = StepAnim(g_initAnim[i], 0.016f) || moved;
                     const int n = std::min(static_cast<int>(g_friends.size()), VisibleFriends());
@@ -5034,6 +5588,7 @@ namespace
                 }
                 const bool typing = (g_screen == Screen::Settings && !g_rows.empty() && g_rows[g_rowFocus].kind == RowKind::Name) ||
                                     (g_screen == Screen::Browser && g_mpFocus == ServerCount()) || g_screen == Screen::Lobby ||
+                                    (g_screen == Screen::Account && g_accFocus == 0) ||
                                     (g_screen == Screen::Friends && g_friendFocus == std::min(static_cast<int>(g_friends.size()), VisibleFriends()));
                 static std::uint64_t lastBlink = 0;
                 if (typing && GetTickCount64() / 500 != lastBlink)
@@ -5043,6 +5598,11 @@ namespace
                 }
                 if (moved)
                     InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (wp == debugview::kTimer)
+            {
+                debugview::Tick();
                 return 0;
             }
             if (wp == kSaveTimer)
@@ -5097,6 +5657,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+#ifdef VI_MP
+    LoadMyPicture();   // the profile's picture, when one was chosen
+#endif
     WSADATA wsa{};
     WSAStartup(MAKEWORD(2, 2), &wsa);
     g_content = ExeDirectory() / L"Content";
@@ -5121,6 +5684,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     g_font.big = CreateFontW(-22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     g_font.tile = CreateFontW(-60, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Bahnschrift SemiBold Condensed");
     g_font.play = CreateFontW(-40, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Bahnschrift SemiBold Condensed");
+    g_font.row = CreateFontW(-19, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    g_font.tab = CreateFontW(-25, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Bahnschrift SemiBold Condensed");
     g_font.title = CreateFontW(-96, 0, 0, 0, FW_BLACK, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Bahnschrift Bold Condensed");
     g_font.logo = CreateFontW(-66, 0, 0, 0, FW_BLACK, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Bahnschrift Bold Condensed");
     g_font.icon = CreateFontW(-20, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe MDL2 Assets");
@@ -5131,7 +5696,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         HANDLE go = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\VI-Launcher-Opens-VI-MP");
         if (!go)
         {
-            MessageBoxW(nullptr, T(L"Start VI-MP from VI Launcher.", L"Lance VI-MP depuis VI Launcher."), L"VI-MP", MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(nullptr, T(L"Start VI-MP from VI Launcher.", L"Lancez VI-MP depuis VI Launcher."), L"VI-MP", MB_OK | MB_ICONINFORMATION);
             StartSibling(L"VI Launcher.exe");
             if (mutex)
                 CloseHandle(mutex);

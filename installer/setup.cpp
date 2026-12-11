@@ -14,7 +14,7 @@
 #include <ShObjIdl.h>
 #include <shellapi.h>
 #include "../src/common/version.h"
-#define VI_SP_EXE L"Content\\bin\\VI-SP.exe"
+#define VI_SP_EXE L"Content\\App\\VI-SP.exe"
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -35,7 +35,7 @@ namespace
     constexpr const wchar_t* kUninstallKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\VILauncher";
     // The uninstaller's list of what was installed: hidden next to VI-SP.exe (1.1.1), not in
     // the game folder's root any more (vi-installed.txt there before, moved by MigrateList).
-    constexpr const wchar_t* kList = L"Content\\bin\\vi-installed.dat";
+    constexpr const wchar_t* kList = L"Content\\App\\vi-installed.dat";
     constexpr const wchar_t* kOldList = L"vi-installed.txt";
 #ifdef VI_UNINSTALL
     constexpr bool kUninstaller = true;
@@ -222,10 +222,10 @@ namespace
                 Text(dc, T(L"Welcome", L"Bienvenue"), RECT{ r.left, r.top, r.right, r.top + 36 }, g_big, kWhite, DT_LEFT | DT_SINGLELINE);
                 r.top += 50;
                 Text(dc, T(L"This installs VI Launcher, VI-MP and the VI-SP runner next to the Content folder of your own copy of the game.\n\n"
-                           L"Unofficial fan project, not affiliated with Rockstar Games or Take-Two Interactive. No game files are included: "
+                           L"Unofficial project, not affiliated with Rockstar Games or Take-Two Interactive. No game files are included: "
                            L"you need your own, legally obtained copy of the game. Your game files and saves are never changed.",
                            L"Ceci installe VI Launcher, VI-MP et le lanceur VI-SP à côté du dossier Content de ta propre copie du jeu.\n\n"
-                           L"Projet de fan non officiel, sans lien avec Rockstar Games ou Take-Two Interactive. Aucun fichier du jeu n'est inclus : "
+                           L"Projet non officiel, sans lien avec Rockstar Games ou Take-Two Interactive. Aucun fichier du jeu n'est inclus : "
                            L"il te faut ta propre copie du jeu, obtenue légalement. Tes fichiers du jeu et tes sauvegardes ne sont jamais modifiés."),
                      r, g_text, RGB(235, 225, 245), DT_LEFT | DT_WORDBREAK);
                 g_next = nextR;
@@ -365,6 +365,16 @@ namespace
     // Before 1.1.1 the list was vi-installed.txt at the root, and README.txt was there too:
     // the list moves next to VI-SP.exe (its own line changed), the root README.txt goes
     // (it is in Content\bin now).
+    // 1.2.0: the runner's folder is Content\App (it was Content\bin): an older install's folder is renamed
+    // (with everything in it: the runner's files, the player's mods there), before anything is written.
+    void MigrateBin()
+    {
+        std::error_code ec;
+        const fs::path bin = g_dir / L"Content" / L"bin", app = g_dir / L"Content" / L"App";
+        if (fs::exists(bin, ec) && !fs::exists(app, ec))
+            fs::rename(bin, app, ec);
+    }
+
     void MigrateList()
     {
         std::error_code ec;
@@ -585,7 +595,7 @@ namespace
         const fs::path un = g_dir / L"VI-Uninstall.exe";
         SetString(k, L"DisplayName", L"VI Launcher");
         SetString(k, L"DisplayVersion", VI_VERSION_WSTR);
-        SetString(k, L"Publisher", L"VI Launcher (fan project)");
+        SetString(k, L"Publisher", L"VI Launcher");
         SetString(k, L"InstallLocation", g_dir.wstring());
         SetString(k, L"DisplayIcon", (g_dir / L"VI Launcher.exe").wstring());
         SetString(k, L"UninstallString", L"\"" + un.wstring() + L"\"");
@@ -647,6 +657,7 @@ namespace
 
     DWORD WINAPI InstallThread(LPVOID)
     {
+        MigrateBin();
         std::vector<Item> items = Manifest();
         items.push_back({ 99, L"VI-Uninstall.exe" });
         g_total = static_cast<int>(items.size() + g_toMove.size());
@@ -756,9 +767,10 @@ namespace
                     break;
             ++g_done;
         }
-        // The launcher's own files next to it.
+        // The launchers' own files (Content\config; older: next to VI Launcher.exe).
         fs::remove(g_dir / L"launcher.ini", ec);
         fs::remove(g_dir / L"servers.json", ec);
+        fs::remove_all(g_dir / L"Content" / L"config", ec);
         // The game's files back where they were (renames only), if asked; Content goes if empty.
         if (g_moveBack && !moved.empty())
         {
@@ -783,6 +795,7 @@ namespace
     // Only the payload's files: never the game's files, saves or any .ini.
     DWORD WINAPI PatchThread(LPVOID)
     {
+        MigrateBin();
         MigrateList();
         g_locked = false;
         g_error.clear();
@@ -859,8 +872,12 @@ namespace
             ++g_done;
         }
         // 1.1.0: the runner is VI-SP.exe; the older one (ours) goes.
-        for (const wchar_t* old : { L"Content\\bin\\IVGame.exe", L"Content\\bin\\IVGame-LICENSE.txt" })
+        for (const wchar_t* old : { L"Content\\App\\IVGame.exe", L"Content\\App\\IVGame-LICENSE.txt" })
             if (fs::exists(g_dir / VI_SP_EXE, ec))
+                fs::remove(g_dir / old, ec);
+        // 1.2.0: VI-MP's menus are Content\bin\VI-MP-App.exe; the older VI-MP.exe beside VI Launcher goes.
+        if (fs::exists(g_dir / L"Content\\App\\VI-MP-App.exe", ec))
+            for (const wchar_t* old : { L"VI-MP.exe", L"discord_partner_sdk.dll" })
                 fs::remove(g_dir / old, ec);
         fs::remove_all(backup, ec);
         // The uninstaller's list: the new files too.

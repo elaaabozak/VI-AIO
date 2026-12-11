@@ -27,7 +27,7 @@ git -C vi-mp push origin mp-sync >> "%LOG%" 2>&1 || goto failed
 
 git add -u >> "%LOG%" 2>&1 || goto failed
 rem New files of the code folders too (.gitignore keeps builds, logs, assets and secrets out).
-git add src branding docs installer >> "%LOG%" 2>&1
+git add src branding docs installer mods-example >> "%LOG%" 2>&1
 rem Our scripts next to this one (new ones too).
 git add -- *.bat >> "%LOG%" 2>&1
 git add vi-mp >> "%LOG%" 2>&1
