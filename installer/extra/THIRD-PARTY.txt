@@ -21,3 +21,8 @@ VI-MP in game (Content\bin\mp\, loaded only by Content\bin\VI-MP.exe):
   done, the ped read from the finished task) and the list of everyday character models follow VISE by
   letilav0 (https://github.com/letilav0/VISE, MIT License, Copyright (c) 2026 letilav0), whose model
   list derives from ACDevkit/Kerosene (MIT).
+
+Native ids for vehicles in VI-MP (GET_VEHICLE_PED_IS_IN, SET_PED_INTO_VEHICLE, SET_ENTITY_VELOCITY,
+GET_CLOSEST_VEHICLE): from nanoeray's ScriptHookVI trainer (MIT, github.com/nanoeray/ScriptHookVI) and
+VINet (MIT, Kassiter and contributors, github.com/Kassiter/VINet). The world-rule and fight native ids
+(densities, mission flag, script threads, health, resurrect) come from VISE's native index (MIT, letilav0).
