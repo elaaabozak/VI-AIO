@@ -428,12 +428,12 @@ fn paint(width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
         let joining = multiplayer() && server.is_some();
         let world = waiting_for_world();
         let message = match (done, lang) {
-            (true, 1) if world => "Chargement de la session en ligne...".to_owned(),
-            (true, 2) if world => "Загрузка онлайн-сессии...".to_owned(),
-            (true, 3) if world => "Caricamento della sessione online...".to_owned(),
-            (true, 4) if world => "Cargando la sesión en línea...".to_owned(),
-            (true, 5) if world => "Online-Sitzung wird geladen...".to_owned(),
-            (true, _) if world => "Loading the online session...".to_owned(),
+            (true, 1) if world => "Entrée sur le serveur...".to_owned(),
+            (true, 2) if world => "Вход на сервер...".to_owned(),
+            (true, 3) if world => "Ingresso nel server...".to_owned(),
+            (true, 4) if world => "Entrando en el servidor...".to_owned(),
+            (true, 5) if world => "Server wird betreten...".to_owned(),
+            (true, _) if world => "Entering the server...".to_owned(),
             (true, 1) if joining => format!("Connexion à {}...", server.as_deref().unwrap_or("")),
             (true, 2) if joining => format!("Подключение к {}...", server.as_deref().unwrap_or("")),
             (true, 3) if joining => format!("Connessione a {}...", server.as_deref().unwrap_or("")),
@@ -461,8 +461,9 @@ fn paint(width: u32, height: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
             rgb(255, 255, 255),
         );
         // Bottom right: the real share of pipelines made, and under the bar how many of how many.
+        // VI-MP: once the shaders are made, no bar and no pipeline count: only "Entering the server...".
         let (made, total) = vi_sp_gpu::pipeline::loading_progress();
-        if total > 0 || done {
+        if (total > 0 || done) && !(done && multiplayer()) {
             let share = SHOWN.load(Ordering::Relaxed) as f64 / 10_000.0;
             let bar = RECT { left: w - px(70.0) - px(360.0), top: cy - px(4.0), right: w - px(70.0), bottom: cy + px(4.0) };
             let back = CreateSolidBrush(rgb(90, 70, 110));

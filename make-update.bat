@@ -50,6 +50,8 @@ if exist "assets\loading.bmp" copy /y "assets\loading.bmp" "%P%\Content\App\" >n
 rem VI-MP in game: ScriptHookVI (MIT, nanoeray) and VI-MP's mod, loaded only by Content\App\VI-MP.exe.
 robocopy "build\out\mp" "%P%\Content\App\mp" /E /XF *.log *.ini *.tsv /NFL /NDL /NJH /NJS >nul
 copy /y "vi-mp\shvi\LICENSE" "%P%\Content\App\mp\ScriptHookVI-LICENSE.txt" >nul
+rem VI-MP's starting save (used when the player has no story save): assets\saves (private builds only).
+if exist "assets\saves\" robocopy "assets\saves" "%P%\Content\App\mp\saves-default" /E /NFL /NDL /NJH /NJS >nul
 copy /y "vi-sp\LICENSE" "%P%\Content\App\VI-SP-LICENSE.txt" >nul
 copy /y "installer\extra\README.txt" "%P%\Content\App\" >nul
 copy /y "installer\extra\THIRD-PARTY.txt" "%P%\Content\App\" >nul
