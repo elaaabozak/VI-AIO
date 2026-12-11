@@ -25,6 +25,8 @@ git -C vi-mp add client plugin server shvi docs >> "%LOG%" 2>&1
 git -C vi-mp diff --cached --quiet || git -C vi-mp commit -F "%MSGFILE%" >> "%LOG%" 2>&1
 git -C vi-mp push origin mp-sync >> "%LOG%" 2>&1 || goto failed
 
+rem Our TODO stays on this PC only (in .gitignore): taken off GitHub, the file itself kept.
+git rm --cached --ignore-unmatch -q TODO.md >> "%LOG%" 2>&1
 git add -u >> "%LOG%" 2>&1 || goto failed
 rem New files of the code folders too (.gitignore keeps builds, logs, assets and secrets out).
 git add src branding docs installer mods-example >> "%LOG%" 2>&1
