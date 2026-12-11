@@ -887,7 +887,7 @@ namespace
     int g_mpDisplay = 0;                    // VI-MP: 0 full screen, 1 borderless (full screen, not on top), 2 window (Settings)
     int g_music = 50;                       // the music's volume, 0..100 (Settings)
     bool g_menuMusicOn = true;              // VI-MP: its menus' music (the button at the top right)
-    int g_menuMusicVol = 1;                 // VI-MP: that music's volume, 0..100 (very low at first)
+    int g_menuMusicVol = 5;                 // VI-MP: that music's volume, 0..100 (low at first)
     bool g_fps = false;                     // the FPS counter in the game's top right corner (Settings)
     std::wstring g_benchName;               // a benchmark runs: its files' name (benchmark-<date>_<time>)
     std::atomic<bool> g_benchActive{ false };   // from the start of a benchmark until its results screen is closed
@@ -929,7 +929,7 @@ namespace
         const fs::path f = g_srvLoading.music.empty() ? fs::path() : ServerFile(g_srvLoading.music, L".mp3");
         return !f.empty() && fs::exists(f, ec) ? f : fs::path();
     }
-    std::string g_masterUrl = "http://127.0.0.1:30110";   // VI-MP: the master server list (launcher.ini master_list=)
+    std::string g_masterUrl = "http://93.113.206.32:30110";   // VI-MP: the master server list (launcher.ini master_list=)
     constexpr const wchar_t* kMpVersion = L"0.1.0";      // VI-MP's own version
     void LayerLog(const std::wstring& text);   // Content\logs\VI-Launcher.log (vimp_client.inc)
     void MenuMusicStop();                      // VI-MP's menus' music (vimp_client.inc)
@@ -952,8 +952,10 @@ namespace
     {
         std::wstring out;
         for (wchar_t c : s)
-            if (out.size() < 16 && (iswalnum(c) || c == L'_' || c == L'-'))
+            if (out.size() < 20 && (iswalnum(c) || c == L'_' || c == L'-' || (c == L' ' && !out.empty() && out.back() != L' ')))
                 out += c;
+        while (!out.empty() && out.back() == L' ')
+            out.pop_back();
         return out;
     }
 
@@ -992,7 +994,11 @@ namespace
             else if (line.rfind("debug=", 0) == 0)
                 g_debug = line.find("on") != std::string::npos;
             else if (line.rfind("master_list=", 0) == 0 && line.size() > 12)
+            {
                 g_masterUrl = line.substr(12);
+                if (g_masterUrl == "http://127.0.0.1:30110")   // the old default: the public list now
+                    g_masterUrl = "http://93.113.206.32:30110";
+            }
             else if (line.rfind("controls=", 0) == 0)
                 g_controls = line.find("pad") != std::string::npos ? 1 : line.find("mnk") != std::string::npos ? 2 : 0;
         }
@@ -2193,10 +2199,36 @@ namespace
                 g_splash.fading = true;
             if (!g_splash.fading)
             {
-                MONITORINFO mi{ sizeof(mi) };
-                GetMonitorInfoW(MonitorFromWindow(game ? game : hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
-                const RECT& m = mi.rcMonitor;
-                SetWindowPos(hwnd, HWND_TOPMOST, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_NOACTIVATE);
+                // Over the game only: its window's inside when it is a window (else its screen), and only
+                // while the game is in front: another program brought in front (or the game minimised)
+                // hides the cover, so the player can do something else while the shaders compile.
+                HWND front = GetForegroundWindow();
+                DWORD frontPid = 0;
+                GetWindowThreadProcessId(front, &frontPid);
+                const bool gameInFront = !game || frontPid == g_splash.gamePid || front == hwnd;
+                if (!gameInFront || (game && IsIconic(game)))
+                {
+                    if (IsWindowVisible(hwnd))
+                        ShowWindow(hwnd, SW_HIDE);
+                }
+                else
+                {
+                    RECT target{};
+                    if (game && (GetWindowLongPtrW(game, GWL_STYLE) & WS_CAPTION))
+                    {
+                        GetClientRect(game, &target);
+                        MapWindowPoints(game, nullptr, reinterpret_cast<POINT*>(&target), 2);
+                    }
+                    else
+                    {
+                        MONITORINFO mi{ sizeof(mi) };
+                        GetMonitorInfoW(MonitorFromWindow(game ? game : hwnd, MONITOR_DEFAULTTOPRIMARY), &mi);
+                        target = mi.rcMonitor;
+                    }
+                    if (!IsWindowVisible(hwnd))
+                        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                    SetWindowPos(hwnd, HWND_TOPMOST, target.left, target.top, target.right - target.left, target.bottom - target.top, SWP_NOACTIVATE);
+                }
             }
         }
         if (g_splash.fading)
@@ -2858,7 +2890,6 @@ namespace
             g_rows.push_back({ RowKind::Header, 0, L"launcher" });
             g_rows.push_back({ RowKind::Mode });
             g_rows.push_back({ RowKind::Rate });
-            g_rows.push_back({ RowKind::Name });
             g_rows.push_back({ RowKind::Controls });
             g_rows.push_back({ RowKind::Display });
             g_rows.push_back({ RowKind::Fps });
@@ -2956,8 +2987,8 @@ namespace
                      L"Qualité : réglages Xbox Series X, la meilleure image.\n\nPerformance : réglages Xbox Series S, plus léger et plus stable.");
         case RowKind::Rate: return T(L"Frame rate cap: 30, 40 or 60 frames per second.", L"Limite d'images par seconde : 30, 40 ou 60.");
         case RowKind::Name:
-            return T(L"Name shown to other players in VI-MP.\n\nUp to 16 letters, digits, _ or -. Type it when this row is selected.",
-                     L"Nom affiché aux autres joueurs dans VI-MP.\n\n16 lettres, chiffres, _ ou - au maximum. Saisissez-le quand cette ligne est sélectionnée.");
+            return T(L"Name shown to other players in VI-MP.\n\nUp to 20 letters, digits, spaces, _ or -. Type it when this row is selected.",
+                     L"Nom affiché aux autres joueurs dans VI-MP.\n\n20 lettres, chiffres, espaces, _ ou - au maximum. Saisissez-le quand cette ligne est sélectionnée.");
         case RowKind::Controls:
             return T(L"Controller: the game is played with a pad only; the mouse is never captured, so it cannot take over from the pad.\n\nKeyboard and mouse: the game is played with keyboard and mouse, keys shown on screen.\n\nAutomatic: keyboard and mouse until a pad is used.",
                      L"Manette : le jeu se joue uniquement à la manette ; la souris n'est jamais capturée, elle ne peut donc plus prendre la main sur la manette.\n\nClavier et souris : le jeu se joue au clavier et à la souris, avec les touches affichées à l'écran.\n\nAutomatique : clavier et souris jusqu'à ce qu'une manette soit utilisée.");
@@ -2983,8 +3014,8 @@ namespace
             return T(L"Opens Content\\mods. README.txt explains how to install a mod, and _ExampleMod is an example mod with its source code.",
                      L"Ouvre Content\\mods. README.txt explique comment installer un mod, et _ExampleMod est un mod d'exemple avec son code source.");
         case RowKind::Debug:
-            return T(L"For testing and troubleshooting. In the game: a log window at the top left (every event in real time, with its time and level: INFO, WARN, ERROR, DEBUG; multiplayer connection, players joining and leaving, sync, bots, network, mods), and the full performance panel at the top right (frame times, 1 % and 0.1 % low, GPU, VRAM, memory, pipelines; F9 changes its size). The log files are written too.",
-                     L"Pour les tests et le dépannage. En jeu : une fenêtre de journal en haut à gauche (chaque événement en temps réel, avec son heure et son niveau : INFO, WARN, ERROR, DEBUG ; connexion multijoueur, arrivées et départs des joueurs, synchronisation, bots, réseau, mods), et le panneau de performances complet en haut à droite (temps d'image, 1 % et 0,1 % low, GPU, VRAM, mémoire, pipelines ; F9 change sa taille). Les fichiers journaux sont aussi écrits.");
+            return T(L"For testing and troubleshooting. In the game: a log window at the bottom left (every event in real time, with its time and level: INFO, WARN, ERROR, DEBUG; multiplayer connection, players joining and leaving, sync, bots, network, mods), and the full performance panel at the top right (frame times, 1 % and 0.1 % low, GPU, VRAM, memory, pipelines; F9 changes its size). The log files are written too.",
+                     L"Pour les tests et le dépannage. En jeu : une fenêtre de journal en bas à gauche (chaque événement en temps réel, avec son heure et son niveau : INFO, WARN, ERROR, DEBUG ; connexion multijoueur, arrivées et départs des joueurs, synchronisation, bots, réseau, mods), et le panneau de performances complet en haut à droite (temps d'image, 1 % et 0,1 % low, GPU, VRAM, mémoire, pipelines ; F9 change sa taille). Les fichiers journaux sont aussi écrits.");
         case RowKind::Logs:
             return T(L"Enable only if asked, for troubleshooting. Off: no log file (a little faster); crashes are still reported.",
                      L"À activer uniquement sur demande, pour le dépannage. Désactivé : aucun fichier log (un peu plus rapide) ; les plantages sont quand même enregistrés.");
@@ -3864,7 +3895,7 @@ namespace
             if (Launch())
             {
 #if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
-                social::Presence(g_lobbyName, static_cast<int>(g_lobbyPlayers.size()), 0);   // "VI-MP | server | players" on Discord
+                social::Presence(g_lobbyName, static_cast<int>(g_lobbyPlayers.size()), JoinedSlots());   // "VI-MP | server | (players of slots)" on Discord
 #endif
                 AfterLaunch(hwnd);   // VI-MP stays (hidden) with the connection while the game runs
             }
@@ -4513,9 +4544,11 @@ namespace
     {
         if (i < 0 || i >= static_cast<int>(g_friends.size()))
             return;
-        if (const Seen* seen = FriendSeen(g_friends[i].id); seen && !seen->address.empty())
+        const Seen* seen = FriendSeen(g_friends[i].id);
+        const std::wstring address = seen && !seen->address.empty() ? seen->address : g_friends[i].server;
+        if (!address.empty() && address != L"local")
         {
-            g_address = seen->address;
+            g_address = address;
             ShowScreen(hwnd, Screen::Browser);
             MpButton(hwnd, 0);
         }
@@ -4594,7 +4627,7 @@ namespace
             {
                 std::wstring name;
                 for (const wchar_t ch : g_discordName)
-                    if ((iswalnum(ch) || ch == L'_' || ch == L'-') && name.size() < 16)
+                    if ((iswalnum(ch) || ch == L'_' || ch == L'-' || (ch == L' ' && !name.empty() && name.back() != L' ')) && name.size() < 20)
                         name += ch;
                 if (!name.empty())
                 {
@@ -4686,6 +4719,15 @@ namespace
                 g_address = server;   // the box keeps the address, not the password
             }
         }
+        else if (cmd == L"KICK" && f.size() >= 2 && f[1].find(L"Version mismatch") != std::wstring::npos)
+        {
+            // Not the server's VI-AIO version: said in a box, in the player's language (English / French).
+            const std::wstring& text = f[1];
+            const auto cut = text.find(L"  /  ");
+            const std::wstring said = cut == std::wstring::npos ? text : g_lang == 1 ? text.substr(cut + 5) : text.substr(0, cut);
+            g_status = said;
+            MessageBoxW(hwnd, said.c_str(), L"VI-MP", MB_OK | MB_ICONWARNING);
+        }
         else if (cmd == L"AUTHFAIL" || cmd == L"KICK")
             g_status = f.size() >= 2 ? f[1] : cmd;
         else if (cmd == L"WELCOME")
@@ -4724,7 +4766,7 @@ namespace
             g_lobbyPlayers.assign(f.begin() + 1, f.end());
 #if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
             if (!g_lobbyName.empty())
-                social::Presence(g_lobbyName, static_cast<int>(g_lobbyPlayers.size()), 0);   // Discord: the players now
+                social::Presence(g_lobbyName, static_cast<int>(g_lobbyPlayers.size()), JoinedSlots());   // Discord: the players now
 #endif
         }
         else if (cmd == L"CHAT" && f.size() >= 3)
@@ -5432,7 +5474,8 @@ namespace
                 if (!field->empty())
                     field->pop_back();
             }
-            else if (field == &g_playerName && field->size() < 16 && (iswalnum(ch) || ch == L'_' || ch == L'-'))
+            else if (field == &g_playerName && field->size() < 20 &&
+                     (iswalnum(ch) || ch == L'_' || ch == L'-' || (ch == L' ' && !field->empty() && field->back() != L' ')))
                 *field += ch;
             else if (field == &g_address && field->size() < 64 && ch > 32 && ch < 127)
                 *field += ch;
@@ -5518,6 +5561,18 @@ namespace
             {
 #if defined(VI_MP) && defined(VIMP_SOCIAL_SDK)
                 social::Tick();   // the Social SDK's callbacks, also while the game runs (VI-MP hidden)
+#endif
+#ifdef VI_MP
+                if (!g_pendingJoin.empty() && !FindGamePid())
+                {
+                    g_address = g_pendingJoin;
+                    g_pendingJoin.clear();
+                    if (IsIconic(hwnd))
+                        ShowWindow(hwnd, SW_RESTORE);
+                    SetForegroundWindow(hwnd);
+                    ShowScreen(hwnd, Screen::Browser);
+                    MpButton(hwnd, 0);
+                }
 #endif
                 if (IsWindowVisible(hwnd))
                 {

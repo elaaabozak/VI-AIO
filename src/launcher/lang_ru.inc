@@ -31,7 +31,7 @@
     { L"Back", L"Назад" },
     { L"Quality: Xbox Series X settings, the best image.\n\nPerformance: Xbox Series S settings, lighter and more stable.", L"Качество: настройки Xbox Series X, лучшая картинка.\n\nПроизводительность: настройки Xbox Series S, легче и стабильнее." },
     { L"Frame rate cap: 30, 40 or 60 frames per second.", L"Ограничение частоты кадров: 30, 40 или 60 кадров в секунду." },
-    { L"Name shown to other players in VI-MP.\n\nUp to 16 letters, digits, _ or -. Type it when this row is selected.", L"Имя, которое видят другие игроки в VI-MP.\n\nДо 16 букв, цифр, _ или -. Введите его, когда эта строка выбрана." },
+    { L"Name shown to other players in VI-MP.\n\nUp to 20 letters, digits, spaces, _ or -. Type it when this row is selected.", L"Имя, которое видят другие игроки в VI-MP.\n\nДо 20 букв, цифр, пробелов, _ или -. Введите его, когда эта строка выбрана." },
     { L"Controller: the game is played with a pad only; the mouse is never captured, so it cannot take over from the pad.\n\nKeyboard and mouse: the game is played with keyboard and mouse, keys shown on screen.\n\nAutomatic: keyboard and mouse until a pad is used.", L"Геймпад: игра только с геймпадом; мышь не захватывается и не перехватывает управление.\n\nКлавиатура и мышь: игра с клавиатурой и мышью, на экране показываются клавиши.\n\nАвтоматически: клавиатура и мышь, пока не используется геймпад." },
     { L"How the game is shown: full screen (a borderless window over the whole screen), in a window, or borderless in its window size.", L"Как отображается игра: во весь экран (окно без рамки на весь экран), в окне или без рамки в размере окна." },
     { L"Language of the launcher.", L"Язык лаунчера." },

@@ -53,8 +53,18 @@ foreach(tile continue updates vimp settings)
     endif()
     math(EXPR VI_TILE_ID "${VI_TILE_ID} + 1")
 endforeach()
-# VI-MP's cards: our own pictures (src/launcher/art, made by make_art.py), in every build.
-string(APPEND VI_RC "20 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_play.jpg\"\n21 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_host.jpg\"\n")
+# VI-MP's cards: the drawn pictures of assets/ (mp_play.jpg, mp_host.jpg; private builds), else our own
+# (src/launcher/art, made by make_art.py).
+foreach(card "20;vimp_play;mp_play" "21;vimp_host;mp_host")
+    list(GET card 0 id)
+    list(GET card 1 ours)
+    list(GET card 2 drawn)
+    if(EXISTS ${VI_ASSETS}/${drawn}.jpg)
+        string(APPEND VI_RC "${id} RCDATA \"${VI_ASSETS}/${drawn}.jpg\"\n")
+    else()
+        string(APPEND VI_RC "${id} RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/${ours}.jpg\"\n")
+    endif()
+endforeach()
 set(VI_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # Each exe its own icon (branding/, made by branding/make_logos.py): VI Launcher's neon palm "VI",
 # VI-MP's online one (cyan); assets/bozak.ico when branding/ has none.

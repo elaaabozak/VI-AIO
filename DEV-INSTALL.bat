@@ -81,7 +81,7 @@ rem server.cfg is made by the server at its first start (no example file any mor
 if exist "%GAME%\Server\server.cfg.example" del "%GAME%\Server\server.cfg.example" >> "%LOG%" 2>&1
 rem The server's default loading screen (loading_image / loading_music empty): our picture and the loading music.
 mkdir "%GAME%\Server\loading" 2>nul
-if exist "assets\loading.png" call :put "assets\loading.png" "%GAME%\Server\loading\default.png"
+if exist "assets\loading-server.jpg" call :put "assets\loading-server.jpg" "%GAME%\Server\loading\default.jpg"
 if exist "assets\SplashAudio.mp3" call :put "assets\SplashAudio.mp3" "%GAME%\Server\loading\default.mp3"
 call :put "build\out\mp\ScriptHookVI.dll" "%GAME%\Content\App\mp\ScriptHookVI.dll"
 call :put "build\out\mp\mods\VI-MP\VI-MP.asi" "%GAME%\Content\App\mp\mods\VI-MP\VI-MP.asi"
@@ -113,7 +113,7 @@ copy /y "build\out\Server\Launch Server.exe" "%DS%\" >nul
 robocopy "vi-mp\server\resources" "%DS%\resources" /E /NFL /NDL /NJH /NJS >nul
 copy /y "vi-mp\server\dedicated\README.txt" "%DS%\" >nul
 copy /y "vi-mp\server\dedicated\Start Server.bat" "%DS%\" >nul
-if exist "assets\loading.png" copy /y "assets\loading.png" "%DS%\loading\default.png" >nul
+if exist "assets\loading-server.jpg" copy /y "assets\loading-server.jpg" "%DS%\loading\default.jpg" >nul
 if exist "assets\SplashAudio.mp3" copy /y "assets\SplashAudio.mp3" "%DS%\loading\default.mp3" >nul
 rem --- Pictures of every screen (the installed exes, so with the game's settings), for checking the look ---
 echo  [4/4] Screen pictures in build\snap...

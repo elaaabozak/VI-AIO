@@ -48,7 +48,9 @@ namespace
 #else
     constexpr bool kPatcher = false;
 #endif
-    bool IsPatcher() { static volatile bool p = kPatcher; return p; }
+    // The setup updates an existing install by itself (no separate update installer any more).
+    bool g_updateMode = kPatcher;
+    bool IsPatcher() { return g_updateMode; }
     std::wstring g_oldVersion;            // the installed version (update installer)
     bool g_locked = false;                // a file to replace is in use: retry after closing
 
@@ -1053,6 +1055,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (wcsstr(GetCommandLineW(), L"--keep-content"))
         g_moveBack = false;
     LocalFree(argv);
+    // An install already there (Apps & features): the setup updates it, as the update installer did.
+    if (!kUninstaller && !kPatcher && g_dir.empty())
+    {
+        std::error_code ec;
+        const fs::path found = FindInstall();
+        if (!found.empty() && fs::exists(found / L"VI Launcher.exe", ec))
+            g_updateMode = true;
+    }
     if (IsPatcher())
     {
         if (g_dir.empty())

@@ -1,4 +1,4 @@
-// Debug mode (Settings > Advanced): a small log window over the top left corner of the game while it
+// Debug mode (Settings > Advanced): a small log window over the bottom left corner of the game while it
 // runs and is in front. It follows the game's logs as they are written:
 //   Content\logs\VI-SP.log / VI-MP.log        the game's own output (the runner, the loading, errors)
 //   Content\logs\vi-mp-game.log               the multiplayer layer's start (VI-MP)
@@ -275,9 +275,10 @@ namespace debugview
         }
         if (!g_window)
             return;
+        // Bottom left of the game's picture (the admin menu and the game's own panels use the top).
         RECT client{};
         GetClientRect(game, &client);
-        POINT at{ 12, 12 };
+        POINT at{ 12, std::max<LONG>(12, client.bottom - kHeight - 12) };
         ClientToScreen(game, &at);
         static POINT last{ -1, -1 };
         if (g_dirty || at.x != last.x || at.y != last.y || !IsWindowVisible(g_window))

@@ -6,7 +6,6 @@ rem  Developper\release: the installer with solo (VI-SP) and multiplayer (VI-MP)
 rem  pictures of assets\. Channel: Testing (default) or Release. KIND: -Private (these pictures are
 rem  ours to use, not to publish: Discord only, never GitHub); set KIND= empty for a public build.
 rem    release\VI-AIO-<v><KIND>-<channel>.exe           the installer
-rem    release\VI-AIO-Update-<v><KIND>-<channel>.exe    the update installer
 rem    release\SHA256SUMS-<v><KIND>-<channel>.txt
 rem  Needs: Visual Studio 2022, the runner files (DLLs, D3D12, dlss, fsr, Streamline,
 rem  shader-replace) kept in release\runner (made once from VI_GAME_DIR\Content\App);
@@ -70,16 +69,15 @@ mkdir "%P%\Server"
 copy /y "build\out\Server\Launch Server.exe" "%P%\Server\" >nul
 rem The server's default loading screen: our picture and the loading music (private build).
 mkdir "%P%\Server\loading"
-if exist "assets\loading.png" copy /y "assets\loading.png" "%P%\Server\loading\default.png" >nul
+if exist "assets\loading-server.jpg" copy /y "assets\loading-server.jpg" "%P%\Server\loading\default.jpg" >nul
 if exist "assets\SplashAudio.mp3" copy /y "assets\SplashAudio.mp3" "%P%\Server\loading\default.mp3" >nul
 robocopy "vi-mp\server\resources" "%P%\Server\resources" /E /NFL /NDL /NJH /NJS >nul
 
 rem 3. Setup, uninstaller and update installer.
 "%CMAKE%" -S installer -B build-setup -DVI_PAYLOAD="%~dp0%P%" >nul || goto failed
 "%CMAKE%" --build build-setup --config Release --target vi_uninstall || goto failed
-"%CMAKE%" --build build-setup --config Release --target vi_setup vi_patch || goto failed
+"%CMAKE%" --build build-setup --config Release --target vi_setup || goto failed
 copy /y "build-setup\out\VI-Setup.exe" "release\VI-AIO-%V%%KIND%-%CHANNEL%.exe" >nul || goto failed
-copy /y "build-setup\out\VI-Update-%V%.exe" "release\VI-AIO-Update-%V%%KIND%-%CHANNEL%.exe" >nul || goto failed
 
 echo.
 echo  Done:
@@ -91,7 +89,7 @@ copy /y "build\out\Server\Launch Server.exe" "%DS%\" >nul
 robocopy "vi-mp\server\resources" "%DS%\resources" /E /NFL /NDL /NJH /NJS >nul
 copy /y "vi-mp\server\dedicated\README.txt" "%DS%\" >nul
 copy /y "vi-mp\server\dedicated\Start Server.bat" "%DS%\" >nul
-if exist "assets\loading.png" copy /y "assets\loading.png" "%DS%\loading\default.png" >nul
+if exist "assets\loading-server.jpg" copy /y "assets\loading-server.jpg" "%DS%\loading\default.jpg" >nul
 if exist "assets\SplashAudio.mp3" copy /y "assets\SplashAudio.mp3" "%DS%\loading\default.mp3" >nul
 powershell -NoProfile -Command "Compress-Archive -Path '%DS%\*' -DestinationPath 'release\VI-MP-Dedicated-Server-%V%.zip' -Force"
 powershell -NoProfile -Command "Get-ChildItem 'release' -Filter 'VI-AIO*%V%%KIND%-%CHANNEL%.exe' | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash + '  ' + $_.Name }" > "release\SHA256SUMS-%V%%KIND%-%CHANNEL%.txt"
