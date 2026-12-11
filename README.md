@@ -39,20 +39,27 @@ No game files are included or linked here: you need your own, legally obtained c
 | **VI-MP** (multiplayer, *testing*) | Menus, Discord sign-in, public server list, friends, in-game sync, dedicated server. Source: [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP) (`vi-mp/`). |
 
 ### VI-MP — multiplayer
-**Menus** — Home, Profile (in-game name and picture), Servers, Friends, Settings.
-- **Server browser**: public list, recent servers, favourites; name, description, country flag, players, ping, mode; filters (not full, not empty, no password, country) and sorting; direct connect by address.
-- **Discord**: sign-in when VI-MP starts (no bot, no secret: each server asks Discord itself who is playing), friends and where they play, **join a friend** from the friends list or from Discord, Rich Presence with party size.
-- **Server loading screen**: each server can show its own picture, music and text while its files download (with progress).
-- **Version check**: client and server must run the same version; otherwise the connection is refused with a clear message.
+**Menus** — Home, Profile, Servers, Friends, Settings.
+- **Server browser**: public list, recent servers, favourites; name, description, country flag (a white flag with "?" when not set), players, ping, mode, the server's resources; filters and sorting; direct connect by address.
+- **Discord**: sign-in when VI-MP starts (no bot, no secret: each server asks Discord itself who is playing), friends and where they play, **join a friend** from the friends list or from Discord, Rich Presence.
+- **Profile**: in-game name and picture; your Discord account shown apart (read-only); **achievements** (servers joined, hours played, hosting, friends).
+- **Streamer mode**: hides your Discord name, ID and picture.
+- **Settings** in tabs: VI-MP, Display, Frame generation, Gameplay, Graphics, Advanced. One display setting and one language for VI-MP and the game.
+- **Server loading screen**: each server can show its own picture, music and text while its files download.
+- **Version check**: client and server must run the same version and sync revision, else the connection is refused with a clear message.
 
-**In the game** (being tested)
-- **Players**: positions synced with smooth interpolation, the server's arrival point, the same character for everyone (`player_model`).
-- **Vehicles**: what a player drives appears for everyone, driven by their character. Left vehicles stay parked; `/clear` removes parked vehicles within 50 m.
-- **Player vs player**: hits go through the server and are applied in the victim's game; deaths are shown to everyone; automatic respawn at the arrival point.
-- **Same world for everyone** (server settings): no passers-by or traffic (`ambient_peds`), no missions or police (`story`), no money.
-- **Many players**: full update rate within 400 m, reduced beyond.
-- **Admin tools**: **F1** player list (go to a player, vehicle), **F2** command console (`/help`). The same key opens and closes; one window at a time.
-- If the server goes away, the game closes after 15 seconds with a message.
+**In the game**
+| | Status |
+|---|---|
+| Players: positions, smooth movement, arrival point, same character for everyone | ✅ works, being polished |
+| Multiplayer save: its own generic save, the story save never touched | ✅ |
+| Empty world: no passers-by, scenario peds, traffic, parked cars, police, missions, money | 🧪 testing |
+| Vehicles: the others' vehicles, parked vehicles, passengers | 🧪 testing |
+| Fights: damage through the server, deaths, respawn at the arrival point | 🧪 testing |
+| Map and minimap icons hidden | 🧪 experimental |
+| Admin tools: **F1** players, **F2** console (`/cars`, `/car`, `/tp`, `/kick`, `/ban`, `/bans`, `/unban`, `/clear`) | ✅ |
+| Connection lost: a box with a 15 s countdown, the game closes if the server does not come back | ✅ |
+| Shared NPCs spawned by the server, weapons, vehicle damage, admin menu inside the game | 🔜 next |
 
 > Native code is never sent by servers: `.asi` / `.dll` mods work in **solo only**. Servers use Lua resources.
 
@@ -89,7 +96,7 @@ No game files are included or linked here: you need your own, legally obtained c
 > **First launch after an update:** shaders may be compiled again once (the loading screen shows the progress). The next launches are fast.
 
 ### Settings
-Mode (Quality = Xbox Series X, Performance = Xbox Series S), frame rate, language, every graphics option of the game's `settings.ini` with a description, menu music volume, **Mods** (solo), **Debug** (a live log window and the performance panel in the game; **F9** changes the panel's size) and **Logs** (for troubleshooting).
+In tabs (Display, Frame generation, Gameplay, Graphics, Advanced). Mode (Quality = Xbox Series X, Performance = Xbox Series S), frame rate, language (the launcher and the game), every graphics option of the game with a description, menu music volume, **Mods** (solo), **Debug** (a live log window and the performance panel in the game; **F9** changes the panel's size) and **Logs** (for troubleshooting).
 
 ### Mods (solo)
 Put `.asi` mods in `Content\mods\` and turn **Mods** on in Settings. An example mod with its source is in [`mods-example/`](mods-example/). Mods are never loaded in multiplayer.
@@ -141,20 +148,27 @@ Put `.asi` mods in `Content\mods\` and turn **Mods** on in Settings. An example 
 | **VI-MP** (multijoueur, *en test*) | Menus, connexion Discord, liste publique des serveurs, amis, synchro en jeu, serveur dédié. Code : [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP) (`vi-mp/`). |
 
 ### VI-MP — multijoueur
-**Menus** — Accueil, Profil (pseudo en jeu et photo), Serveurs, Amis, Paramètres.
-- **Navigateur de serveurs** : liste publique, serveurs récents, favoris ; nom, description, drapeau du pays, joueurs, ping, mode ; filtres (pas plein, pas vide, sans mot de passe, pays) et tri ; connexion directe par adresse.
-- **Discord** : connexion au lancement de VI-MP (pas de bot ni de secret : chaque serveur demande lui-même à Discord qui joue), amis et où ils jouent, **rejoindre un ami** depuis la liste d'amis ou depuis Discord, Rich Presence avec le nombre de joueurs.
-- **Écran de chargement du serveur** : chaque serveur peut afficher sa propre image, sa musique et son texte pendant le téléchargement de ses fichiers (avec progression).
-- **Vérification de version** : client et serveur doivent avoir la même version, sinon la connexion est refusée avec un message clair.
+**Menus** — Accueil, Profil, Serveurs, Amis, Paramètres.
+- **Navigateur de serveurs** : liste publique, serveurs récents, favoris ; nom, description, drapeau du pays (drapeau blanc avec « ? » s'il n'est pas réglé), joueurs, ping, mode, ressources du serveur ; filtres et tri ; connexion directe par adresse.
+- **Discord** : connexion au lancement de VI-MP (pas de bot ni de secret : chaque serveur demande lui-même à Discord qui joue), amis et où ils jouent, **rejoindre un ami** depuis la liste d'amis ou depuis Discord, Rich Presence.
+- **Profil** : pseudo en jeu et image ; votre compte Discord affiché à part (non modifiable) ; **succès** (serveurs rejoints, heures de jeu, hébergement, amis).
+- **Mode streamer** : masque votre nom, ID et photo Discord.
+- **Paramètres** en onglets : VI-MP, Affichage, Génération d'images, Jeu, Graphismes, Avancé. Un seul réglage d'affichage et une seule langue pour VI-MP et le jeu.
+- **Écran de chargement du serveur** : chaque serveur peut afficher sa propre image, sa musique et son texte pendant le téléchargement de ses fichiers.
+- **Vérification de version** : client et serveur doivent avoir la même version et la même révision de synchro, sinon la connexion est refusée avec un message clair.
 
-**En jeu** (en test)
-- **Joueurs** : positions synchronisées et fluides, point d'arrivée du serveur, même personnage pour tous (`player_model`).
-- **Véhicules** : ce qu'un joueur conduit apparaît chez tout le monde, avec son personnage au volant. Les véhicules laissés restent garés ; `/clear` enlève ceux à moins de 50 m.
-- **Combats entre joueurs** : les tirs passent par le serveur et s'appliquent dans le jeu de la victime ; la mort se voit chez tous ; respawn automatique au point d'arrivée.
-- **Même monde pour tous** (réglages du serveur) : sans passants ni trafic (`ambient_peds`), sans missions ni police (`story`), sans argent.
-- **Beaucoup de joueurs** : mises à jour à pleine vitesse à moins de 400 m, réduites au-delà.
-- **Outils admin** : **F1** liste des joueurs (aller vers un joueur, véhicule), **F2** console de commandes (`/help`). La même touche ouvre et ferme ; une fenêtre à la fois.
-- Si le serveur s'arrête, le jeu se ferme au bout de 15 secondes avec un message.
+**En jeu**
+| | État |
+|---|---|
+| Joueurs : positions, mouvements fluides, point d'arrivée, même personnage pour tous | ✅ marche, en amélioration |
+| Sauvegarde du multi : sa propre sauvegarde générique, celle de l'histoire jamais touchée | ✅ |
+| Monde vide : sans passants, PNJ de scénario, trafic, voitures garées, police, missions, argent | 🧪 en test |
+| Véhicules : ceux des autres joueurs, véhicules garés, passagers | 🧪 en test |
+| Combats : dégâts par le serveur, morts, respawn au point d'arrivée | 🧪 en test |
+| Icônes de la carte et de la minimap masquées | 🧪 expérimental |
+| Outils admin : **F1** joueurs, **F2** console (`/cars`, `/car`, `/tp`, `/kick`, `/ban`, `/bans`, `/unban`, `/clear`) | ✅ |
+| Connexion perdue : un message avec un compte à rebours de 15 s, le jeu se ferme si le serveur ne revient pas | ✅ |
+| PNJ partagés créés par le serveur, armes, dégâts des véhicules, menu admin dans le jeu | 🔜 ensuite |
 
 > Les serveurs n'envoient jamais de code natif : les mods `.asi` / `.dll` marchent **en solo uniquement**. Les serveurs utilisent des ressources Lua.
 
@@ -179,7 +193,7 @@ La **mise à jour** utilise le même setup : lancez le nouveau setup `VI-AIO-<ve
 > **Premier lancement après une mise à jour :** les shaders peuvent être recompilés une fois (l'écran de chargement affiche la progression). Les lancements suivants sont rapides.
 
 ### Paramètres
-Mode (Qualité = Xbox Series X, Performance = Xbox Series S), images par seconde, langue, toutes les options graphiques du `settings.ini` du jeu avec leur description, volume de la musique du menu, **Mods** (solo), **Debug** (une fenêtre de journal en direct et le panneau de performances en jeu ; **F9** change la taille du panneau) et **Logs** (pour le dépannage).
+En onglets (Affichage, Génération d'images, Jeu, Graphismes, Avancé). Mode (Qualité = Xbox Series X, Performance = Xbox Series S), images par seconde, langue (le launcher et le jeu), toutes les options graphiques du jeu avec leur description, volume de la musique du menu, **Mods** (solo), **Debug** (une fenêtre de journal en direct et le panneau de performances en jeu ; **F9** change la taille du panneau) et **Logs** (pour le dépannage).
 
 ### Mods (solo)
 Placez les mods `.asi` dans `Content\mods\` et activez **Mods** dans les Paramètres. Un exemple de mod avec son code est dans [`mods-example/`](mods-example/). Les mods ne sont jamais chargés en multijoueur.
