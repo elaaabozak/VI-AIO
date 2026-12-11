@@ -61,15 +61,21 @@ pub fn size() -> Size {
 }
 
 /// Whether F9 is held, as last seen.
-/// VI-SP: the F9 performance panel is turned off.
-const VISP_NO_PANEL: bool = true;
+/// VI-SP: F9 works only when the launcher asked for the panel (debug mode, or the FPS counter):
+/// `LARP_PERF_OVERLAY` set. Otherwise the key does nothing.
+fn visp_no_panel() -> bool {
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| {
+        matches!(std::env::var("LARP_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str(), "" | "0" | "off")
+    })
+}
 
 static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// F9 seen held or not (by the title's input or by [`poll_key`]): a press shows the next size.
 pub fn key(held: bool) {
-    // VI-SP: F9 does not show the performance panel.
-    if VISP_NO_PANEL {
+    // VI-SP: F9 only in debug mode (or with the FPS counter).
+    if visp_no_panel() {
         return;
     }
     if HELD.swap(held, Ordering::AcqRel) != held && held {
