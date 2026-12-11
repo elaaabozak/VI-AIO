@@ -260,6 +260,13 @@ namespace debugview
             Hide();
             return;
         }
+        // One window at a time: while the VI-MP admin menu (F1) is open, the log window steps aside.
+        HWND admin = FindWindowW(L"VI-MP admin", nullptr);
+        if (admin && IsWindowVisible(admin))
+        {
+            Hide();
+            return;
+        }
         if (!g_window)
         {
             WNDCLASSW wc{};

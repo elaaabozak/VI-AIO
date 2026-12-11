@@ -1258,6 +1258,15 @@ fn wake_decoder() {
                     // SAFETY: this thread's own priority.
                     unsafe { SetThreadPriority(GetCurrentThread(), priority) };
                 }
+                // The decoder as Windows' multimedia scheduler (MMCSS) treats sound: "Pro Audio", so a busy
+                // frame does not starve it (crackles); and denormal floats flushed to zero (FTZ + DAZ), which
+                // the decode's filters reach on silence and fades and which are many times slower.
+                #[cfg(windows)]
+                if std::env::var("LARP_XMA_MMCSS").map_or(true, |v| v.trim() != "0") {
+                    mmcss_pro_audio();
+                }
+                #[cfg(target_arch = "x86_64")]
+                flush_denormals();
                 let mut busy = Vec::new();
                 loop {
                     DIRTY.store(false, Ordering::SeqCst);
@@ -1287,6 +1296,33 @@ fn wake_decoder() {
 /// The decoder thread `spawned`, if it started. One that did not start is
 /// logged, and nothing takes its place: it used to be the calling thread,
 /// which never decodes, so every XMA voice stayed silent without a word.
+/// This thread in the "Pro Audio" MMCSS task (avrt.dll), kept for the thread's life. Logged once.
+#[cfg(windows)]
+fn mmcss_pro_audio() {
+    #[link(name = "avrt")]
+    unsafe extern "system" {
+        fn AvSetMmThreadCharacteristicsW(task: *const u16, index: *mut u32) -> *mut core::ffi::c_void;
+    }
+    let task: Vec<u16> = "Pro Audio".encode_utf16().chain(std::iter::once(0)).collect();
+    let mut index = 0u32;
+    // SAFETY: a NUL-terminated task name and a valid out pointer; the handle is never released (the
+    // registration lasts as long as the thread).
+    let handle = unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index) };
+    tracing::info!(registered = !handle.is_null(), "XMA decoder: MMCSS \"Pro Audio\" (LARP_XMA_MMCSS=0 turns it off)");
+}
+
+/// FTZ (bit 15) and DAZ (bit 6) in this thread's MXCSR: denormal results and inputs become zero.
+#[cfg(target_arch = "x86_64")]
+fn flush_denormals() {
+    let mut csr: u32 = 0;
+    // SAFETY: reads and writes this thread's own SSE control register; only the two flush bits change.
+    unsafe {
+        core::arch::asm!("stmxcsr [{}]", in(reg) &mut csr, options(nostack));
+        csr |= (1 << 15) | (1 << 6);
+        core::arch::asm!("ldmxcsr [{}]", in(reg) &csr, options(nostack));
+    }
+}
+
 fn decoder_thread<T>(
     spawned: std::io::Result<std::thread::JoinHandle<T>>,
 ) -> Option<std::thread::Thread> {
