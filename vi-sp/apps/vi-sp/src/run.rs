@@ -76,7 +76,9 @@ pub fn run(
         HostPolicy::default()
     });
     let wanted = |dll: &str| title_dll(&resolver.host, dll);
-    let storage = cfg.data_subdir(&format!("{:08X}/storage", title.id))?;
+    // VI-MP never touches the story: its own persistent storage (and its own saves, `Title::saves`).
+    let mp = std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"));
+    let storage = cfg.data_subdir(&format!("{:08X}/{}", title.id, if mp { "storage-mp" } else { "storage" }))?;
     println!(
         "title          {:08X}, storage {} ({} MB)",
         title.id,

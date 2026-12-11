@@ -117,8 +117,10 @@ impl Title {
 
     /// Where game saves live: next to persistent local storage, under the
     /// data directory, never the cache.
+    /// VI-MP (`VI_MODE=mp`): `saves-mp`, so multiplayer never reads or writes the story's saves.
     pub fn saves(&self) -> PathBuf {
-        self.storage.with_file_name("saves")
+        let mp = std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"));
+        self.storage.with_file_name(if mp { "saves-mp" } else { "saves" })
     }
 
     /// The layer's settings file for the title (`crate::settings`): beside

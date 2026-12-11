@@ -18569,14 +18569,17 @@ pub fn alt_enter(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lpara
         }
         return true;
     }
-    if message == WM_ACTIVATE && hwnd as usize == SHOWN_IN.load(Ordering::Acquire) {
+    // WM_ACTIVATEAPP (0x1C) too: the Windows key's Start menu and other programs take the foreground
+    // without always sending WA_INACTIVE first, and the game stayed on top of everything.
+    const WM_ACTIVATEAPP_: u32 = 0x001C;
+    if (message == WM_ACTIVATE || message == WM_ACTIVATEAPP_) && hwnd as usize == SHOWN_IN.load(Ordering::Acquire) {
         let topmost = WINDOWED
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .is_some_and(|w| w.hwnd == hwnd as usize && w.topmost);
         if topmost {
-            let active = (wparam & 0xFFFF) != WA_INACTIVE as usize;
+            let active = if message == WM_ACTIVATEAPP_ { wparam != 0 } else { (wparam & 0xFFFF) != WA_INACTIVE as usize };
             let z_after = if active { HWND_TOPMOST } else { HWND_NOTOPMOST };
             // SAFETY: the shown window on its own thread; Z-order update only.
             unsafe {

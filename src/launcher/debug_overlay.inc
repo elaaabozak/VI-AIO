@@ -255,7 +255,9 @@ namespace debugview
         HWND front = GetForegroundWindow();
         DWORD frontPid = 0;
         GetWindowThreadProcessId(front, &frontPid);
-        if (!game || IsIconic(game) || (frontPid != pid && front != g_window))
+        // (The launcher's own loading cover over the game counts as the game: in solo it is in front
+        // while the game loads, and the log window went away.)
+        if (!game || IsIconic(game) || (frontPid != pid && front != g_window && frontPid != GetCurrentProcessId()))
         {
             Hide();
             return;

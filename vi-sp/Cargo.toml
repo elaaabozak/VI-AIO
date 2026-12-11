@@ -71,9 +71,6 @@ debug = "line-tables-only"
 # Across crates: every title call enters `vi-sp-hle` and crosses into
 # `vi-sp-gpu`, and without this nothing is inlined over that line.
 lto = "thin"
-# One code unit per crate: the optimizer sees whole crates (more inlining in the per-draw and
-# per-call hot paths). Longer to build, the same on every CPU (no instruction-set change).
-codegen-units = 1
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p vi_sp --features diagnostics`),

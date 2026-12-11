@@ -85,6 +85,8 @@ if exist "assets\loading-server.jpg" call :put "assets\loading-server.jpg" "%GAM
 if exist "assets\SplashAudio.mp3" call :put "assets\SplashAudio.mp3" "%GAME%\Server\loading\default.mp3"
 call :put "build\out\mp\ScriptHookVI.dll" "%GAME%\Content\App\mp\ScriptHookVI.dll"
 call :put "build\out\mp\mods\VI-MP\VI-MP.asi" "%GAME%\Content\App\mp\mods\VI-MP\VI-MP.asi"
+rem VI-MP's starting save (used when the player has no story save): assets\saves (private).
+if exist "assets\saves\" robocopy "assets\saves" "%GAME%\Content\App\mp\saves-default" /E /NFL /NDL /NJH /NJS >> "%LOG%" 2>&1
 call :put "vi-sp\target\release\VI-SP.exe" "%GAME%\Content\App\VI-SP.exe"
 rem VI-SP's loading screen picture (ours: assets\loading.bmp).
 if exist "assets\loading.bmp" call :put "assets\loading.bmp" "%GAME%\Content\App\loading.bmp"

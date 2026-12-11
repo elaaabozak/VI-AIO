@@ -6,3 +6,7 @@
 #define VI_VERSION_PATCH 1
 #define VI_VERSION_STR "1.2.1"
 #define VI_VERSION_WSTR L"1.2.1"
+// The multiplayer sync's own revision: client and server must match it too (builds of the same version
+// with a different sync were let in and saw each other wrong). Raised at each sync change.
+#define VI_SYNC_REV "s4"
+#define VI_SYNC_REV_W L"s4"

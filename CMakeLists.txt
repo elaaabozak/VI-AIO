@@ -90,6 +90,16 @@ string(APPEND VI_MP_RC "23 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets/vimp_music.bin)
     string(APPEND VI_MP_RC "22 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/assets/vimp_music.bin\"\n")
 endif()
+# VI-MP's generic save (assets/saves, private builds): zipped into VI-MP (RCDATA 24), so the launcher can
+# make Content\App\mp\saves-default again if it was deleted.
+if(EXISTS ${VI_ASSETS}/saves)
+    file(MAKE_DIRECTORY ${VI_GENERATED})
+    execute_process(COMMAND ${CMAKE_COMMAND} -E tar cf ${VI_GENERATED}/mp_save.zip --format=zip .
+                    WORKING_DIRECTORY ${VI_ASSETS}/saves RESULT_VARIABLE VI_SAVE_ZIP)
+    if(VI_SAVE_ZIP EQUAL 0 AND EXISTS ${VI_GENERATED}/mp_save.zip)
+        string(APPEND VI_MP_RC "24 RCDATA \"${VI_GENERATED}/mp_save.zip\"\n")
+    endif()
+endif()
 file(CONFIGURE OUTPUT ${VI_GENERATED}/vi_mp.rc CONTENT "${VI_MP_RC}")
 file(CONFIGURE OUTPUT ${VI_GENERATED}/vi.rc CONTENT "${VI_LAUNCHER_RC}")
 
