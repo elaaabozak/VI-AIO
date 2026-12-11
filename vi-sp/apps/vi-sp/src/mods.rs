@@ -425,9 +425,59 @@ pub fn load_mods() {
 pub fn load_all(host: crate::host_name::Guard) {
     load_mfg();
     load_winmm(host.shown_as());
-    load_mods();
+    if is_multiplayer() {
+        // VI-MP never runs the player's mods: only its own layer (ScriptHookVI and VI-MP.asi).
+        tracing::info!("VI-MP: the player's mods are not loaded in multiplayer");
+    } else {
+        load_mods();
+        load_solo_scripts();
+    }
     load_multiplayer();
     drop(host);
+}
+
+/// VI-MP's game program (`Content\bin\VI-MP.exe`) or `VI_MODE=mp`.
+fn is_multiplayer() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()))
+        .is_some_and(|s| s.starts_with("vi-mp"))
+        || std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"))
+}
+
+/// Solo: script mods (`Content\mods\<ModName>\*.asi`) run on ScriptHookVI (`Content\bin\mp\ScriptHookVI.dll`),
+/// told to take its mods from `Content\mods` (`VI_SHVI_MODS`) instead of VI-MP's. Loaded only when a
+/// mod's folder (its name not starting with `_` or `.`) holds an `.asi`. `LARP_NO_MODS=1` turns it off.
+fn load_solo_scripts() {
+    if std::env::var("LARP_NO_MODS").is_ok_and(|v| v.trim() == "1") {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(bin) = exe.parent() else { return };
+    let Some(content) = bin.parent() else { return };
+    let mods = content.join("mods");
+    let dll = bin.join("mp").join("ScriptHookVI.dll");
+    let any = std::fs::read_dir(&mods).ok().is_some_and(|dirs| {
+        dirs.flatten().any(|d| {
+            let name = d.file_name().to_string_lossy().to_string();
+            d.path().is_dir()
+                && !name.starts_with('_')
+                && !name.starts_with('.')
+                && std::fs::read_dir(d.path()).ok().is_some_and(|f| f.flatten().any(|f| has_ext(&f.path(), "asi")))
+        })
+    });
+    if !any || !dll.is_file() {
+        return;
+    }
+    // SAFETY: set before ScriptHookVI is loaded, on the starting thread.
+    unsafe { std::env::set_var("VI_SHVI_MODS", &mods) };
+    match load_library(&dll) {
+        Ok(()) => {
+            tracing::info!(path = %dll.display(), mods = %mods.display(), "VI-SP: ScriptHookVI loaded for the script mods");
+            eprintln!("VI-SP: script mods from {} (ScriptHookVI).", mods.display());
+        }
+        Err(code) => tracing::warn!(path = %dll.display(), code, "VI-SP: ScriptHookVI failed to load"),
+    }
 }
 
 /// VI-MP: `Content\bin\VI-MP.exe` (or `VI_MODE=mp`) loads ScriptHookVI from `mp\ScriptHookVI.dll`

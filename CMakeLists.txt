@@ -86,7 +86,7 @@ file(CONFIGURE OUTPUT ${VI_GENERATED}/vi.rc CONTENT "${VI_LAUNCHER_RC}")
 function(vi_exe target output rc)
     add_executable(${target} WIN32 src/launcher/launcher.cpp ${VI_GENERATED}/${rc} src/common/version.rc src/common/app.manifest)
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN ${ARGN})
-    target_link_libraries(${target} PRIVATE windowscodecs ole32 user32 gdi32 msimg32 winmm advapi32 ws2_32 xinput shell32 winhttp crypt32)
+    target_link_libraries(${target} PRIVATE windowscodecs ole32 user32 gdi32 comdlg32 msimg32 winmm advapi32 ws2_32 xinput shell32 winhttp crypt32)
     if(MSVC)
         target_compile_options(${target} PRIVATE /utf-8 /W4 $<$<CONFIG:Release>:/O2>)
     endif()
@@ -155,6 +155,16 @@ set_target_properties(vi_shvi PROPERTIES OUTPUT_NAME "ScriptHookVI"
     ARCHIVE_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/lib)
 set_target_properties(vi_mp_mod PROPERTIES OUTPUT_NAME "VI-MP" SUFFIX ".asi"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/mp/mods/VI-MP)
+
+# The example mod for solo (mods-example/ExampleMod): Content\mods\_ExampleMod\ExampleMod.asi, off until renamed.
+add_library(vi_example_mod SHARED mods-example/ExampleMod/example_mod.cpp)
+target_include_directories(vi_example_mod PRIVATE vi-mp/shvi/sdk)
+target_link_libraries(vi_example_mod PRIVATE vi_shvi)
+if(MSVC)
+    target_compile_options(vi_example_mod PRIVATE /utf-8 $<$<CONFIG:Release>:/O2>)
+endif()
+set_target_properties(vi_example_mod PROPERTIES OUTPUT_NAME "ExampleMod" SUFFIX ".asi"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/mods/_ExampleMod)
 
 # mp_icon: VI-MP's game program made from VI-SP.exe with VI-MP's icon (DEV-INSTALL, make-update).
 add_executable(vi_mp_icon src/tools/mp_icon.cpp)

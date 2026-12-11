@@ -15,22 +15,22 @@
 #endif
 
 #if defined(VI_MP)
-#define VI_DESC "VI-MP server browser (fan project)"
+#define VI_DESC "VI-MP server browser"
 #define VI_NAME "VI-MP.exe"
 #elif defined(VI_UNINSTALL)
-#define VI_DESC "VI Launcher uninstaller (fan project)"
+#define VI_DESC "VI Launcher uninstaller"
 #define VI_NAME "VI-Uninstall.exe"
 #elif defined(VI_SERVER)
-#define VI_DESC "VI-MP dedicated server: Launch Server (fan project)"
+#define VI_DESC "VI-MP dedicated server: Launch Server"
 #define VI_NAME "Launch Server.exe"
 #elif defined(VI_PATCH)
-#define VI_DESC "VI Launcher update (fan project)"
+#define VI_DESC "VI Launcher update"
 #define VI_NAME "VI-Update.exe"
 #elif defined(VI_SETUP)
-#define VI_DESC "VI Launcher setup (fan project)"
+#define VI_DESC "VI Launcher setup"
 #define VI_NAME "VI-Setup.exe"
 #else
-#define VI_DESC "VI Launcher (fan project)"
+#define VI_DESC "VI Launcher"
 #define VI_NAME "VI Launcher.exe"
 #endif
 
