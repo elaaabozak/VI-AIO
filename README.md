@@ -16,6 +16,8 @@ No game files are included or linked here: you need your own, legally obtained c
 <img width="2104" height="1053" alt="Screenshot 2026-12-10 235103" src="https://github.com/user-attachments/assets/23ac77b3-9c63-400e-a7d6-9b50cd64607c" />
 <img width="1214" height="714" alt="Screenshot 2026-12-10 212719" src="https://github.com/user-attachments/assets/0057721a-22ec-4364-ba2d-34817e12f86e" />
 <img width="2559" height="1439" alt="Screenshot 2026-12-10 211811" src="https://github.com/user-attachments/assets/0da66db8-2924-4cab-b06f-ea5561ea0888" />
+<img width="1906" height="1075" alt="Screenshot 2026-12-11 013950" src="https://github.com/user-attachments/assets/df8ca7b5-940a-4969-b234-db16326a4998" />
+
 
 ---
 
