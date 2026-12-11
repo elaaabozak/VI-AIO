@@ -6,6 +6,8 @@
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
+![Version](https://img.shields.io/badge/version-1.2.1-e91e8c)
+![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
 
 [English](#english) · [Français](#français) · [Русский](#русский)
 
@@ -14,74 +16,101 @@ No game files are included or linked here: you need your own, legally obtained c
 ## English
 
 ### What it is
-**VI-AIO** is the all-in-one package: one installer for solo **and** multiplayer, with its full source code in this repository.
-- **VI Launcher**: the menu (Continue / New game, Settings, updates, VI-MP), in English, French and Russian.
-- **VI-SP** (solo): the game runner, a modified [LarpCity](https://github.com/larpcity/larp) (`vi-sp/`). It shows its own loading screen while shaders compile (pipelines done / total, time left, music), plays the intro, then passes the PLAYER / profile screens for you.
-- **VI-MP** (multiplayer, *in testing*, source in [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP), `vi-mp/`):
-  - Menu: Profile, Servers, Friends, Lobby, Settings.
-  - Discord sign-in when VI-MP starts (no bot, no secret: each server asks Discord itself who is playing). VI-MP starts only from VI Launcher.
-  - Public server list (servers announce themselves to the master list) and recent servers, with live players, ping and mode.
-  - Friends: add players from a lobby, see where they play, join them.
-  - Dedicated server `Server\Launch Server.exe`: anyone can host, Lua resources, bans by Discord account + IP + PC.
-  - In game (being tested): player positions are synced, other players appear and walk.
+**VI-AIO** is the all-in-one package: one setup for solo **and** multiplayer, with its full source code in this repository.
+
+| Part | What it does |
+|---|---|
+| **VI Launcher** | The menu: Continue / New game, Settings, Mods, updates, VI-MP. 6 languages: English, French, Russian, Italian, Spanish, German. |
+| **VI-SP** (solo) | The game runner, a modified [LarpCity](https://github.com/larpcity/larp) (`vi-sp/`). Its own loading screen while shaders compile (progress, time left, music), the intro, then straight into the game. |
+| **VI-MP** (multiplayer, *testing*) | Menus, Discord sign-in, public server list, friends, in-game sync, dedicated server. Source: [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP) (`vi-mp/`). |
+
+### VI-MP — multiplayer
+**Menus** — Home, Profile (in-game name and picture), Servers, Friends, Settings.
+- **Server browser**: public list, recent servers, favourites; name, description, country flag, players, ping, mode; filters (not full, not empty, no password, country) and sorting; direct connect by address.
+- **Discord**: sign-in when VI-MP starts (no bot, no secret: each server asks Discord itself who is playing), friends and where they play, **join a friend** from the friends list or from Discord, Rich Presence with party size.
+- **Server loading screen**: each server can show its own picture, music and text while its files download (with progress).
+- **Version check**: client and server must run the same version; otherwise the connection is refused with a clear message.
+
+**In the game** (being tested)
+- **Players**: positions synced with smooth interpolation, the server's arrival point, the same character for everyone (`player_model`).
+- **Vehicles**: what a player drives appears for everyone, driven by their character. Left vehicles stay parked; `/clear` removes parked vehicles within 50 m.
+- **Player vs player**: hits go through the server and are applied in the victim's game; deaths are shown to everyone; automatic respawn at the arrival point.
+- **Same world for everyone** (server settings): no passers-by or traffic (`ambient_peds`), no missions or police (`story`), no money.
+- **Many players**: full update rate within 400 m, reduced beyond.
+- **Admin tools**: **F1** player list (go to a player, vehicle), **F2** command console (`/help`). The same key opens and closes; one window at a time.
+- If the server goes away, the game closes after 15 seconds with a message.
+
+> Native code is never sent by servers: `.asi` / `.dll` mods work in **solo only**. Servers use Lua resources.
 
 ### Versions
-- **`-Release`**: stable versions. The launcher offers them as updates.
-- **`-Testing`**: test versions, published as **pre-releases** (never offered by the launcher's update check). We stay in testing until multiplayer is stable.
+- **`-Release`**: stable versions, offered as updates by the launcher.
+- **`-Testing`**: test versions, published as **pre-releases** (never offered by the launcher's update check).
+- Test builds in between are shared on our [Discord](https://discord.gg/RwxdJ8BHn7).
 
 ### Requirements
-- Windows 10 or 11, 64-bit, an NVIDIA or AMD DirectX 12 graphics card with up-to-date drivers.
+- Windows 10 or 11, 64-bit; an NVIDIA or AMD DirectX 12 graphics card with up-to-date drivers.
 - Your own, legally obtained copy of the game (its files, with `game_scarlett_master.exe`).
 - VI-MP: a Discord account.
 
-### Install
+### Install and update
 1. Download **`VI-AIO-<version>-Release.exe`** (or `-Testing`) from [Releases](../../releases).
 2. Run it. If SmartScreen shows "Windows protected your PC": **More info → Run anyway** (not code-signed).
 3. Choose your game folder. The game files are only **moved** into a `Content` folder (nothing is copied, changed or deleted).
 4. Choose shortcuts, **Install**, **Finish**.
 
+**Updating** uses the same setup: run the new `VI-AIO-<version>` setup, it finds your install and updates it (settings kept). The launcher shows "Update available" when a new **Release** is out (it only reads the latest release tag on GitHub, nothing is sent).
+
 ```
 <your game folder>\
-  VI Launcher.exe   README.txt   VI-Uninstall.exe
-  Content\          <- your game files
-  Content\bin\      <- VI-SP.exe, VI-MP.exe (VI-MP's game), VI-MP-App.exe (VI-MP's menus), config\ (settings), mp\ (VI-MP in game), DLLs, D3D12, dlss, fsr, Streamline, shader-replace
-  Server\           <- Launch Server.exe (VI-MP), server.cfg.example, resources\
+  VI Launcher.exe
+  Content\            your game files
+  Content\App\        VI-SP.exe, VI-MP.exe (VI-MP's game), VI-MP-App.exe (VI-MP's menus), mp\ (VI-MP in game), runtimes
+  Content\config\     launcher and VI-MP settings, favourites
+  Content\mods\       solo mods (.asi)
+  Content\cache\vi-mp\  files downloaded from servers, one folder per server
+  Content\logs\       logs (when Logs or Debug is on)
+  Server\             Launch Server.exe (VI-MP), server.cfg, resources\, loading\
 ```
 
-### Update
-Already installed? Download **`VI-AIO-Update-<version>-Release.exe`** (or `-Testing`) and run it: it finds your install and updates it. The launcher shows "Update available" when a new **Release** is out (it only reads the latest release tag on GitHub, nothing is sent).
-
-> **First launch after an update:** the shaders may be compiled again once (the loading screen shows the progress and time left). The next launches are fast.
+> **First launch after an update:** shaders may be compiled again once (the loading screen shows the progress). The next launches are fast.
 
 ### Settings
-Mode (Quality = Xbox Series X, Performance = Xbox Series S), frame rate, player name, language (English / French / Russian), every graphics option of the game's `settings.ini` with a description, benchmark, and **Logs** (off by default, turn on only for troubleshooting).
+Mode (Quality = Xbox Series X, Performance = Xbox Series S), frame rate, language, every graphics option of the game's `settings.ini` with a description, menu music volume, **Mods** (solo), **Debug** (a live log window and the performance panel in the game; **F9** changes the panel's size) and **Logs** (for troubleshooting).
+
+### Mods (solo)
+Put `.asi` mods in `Content\mods\` and turn **Mods** on in Settings. An example mod with its source is in [`mods-example/`](mods-example/). Mods are never loaded in multiplayer.
 
 ### Host a VI-MP server
-Run `Server\Launch Server.exe` and answer its questions (name, players, password, port, public or hidden). Open its TCP port (30120 by default) in your router and firewall for players on the Internet. Console: `help`, `status`, `kick`, `ban`, `unban`, `bans`, `start` / `stop` / `restart <resource>`. Details: [`vi-mp/docs/discord-and-server-list.md`](https://github.com/elaaabozak/VI-MP/blob/main/docs/discord-and-server-list.md).
+- **On your PC**: **Host** in VI-MP, or run `Server\Launch Server.exe` and answer its questions (name, players, password, port, public or hidden).
+- **On a dedicated machine** (no game needed): unzip `VI-MP-Dedicated-Server-<version>.zip` on any 64-bit Windows PC or Windows Server, then run `Start Server.bat`.
+- Open the server's TCP port (30120 by default) in the firewall (and the router at home). Public servers appear in the server list by themselves.
+- `server.cfg`: name, description, country, password, max players, arrival point (`spawn`), character (`player_model`, working models listed in the file), `ambient_peds`, `story`, loading picture / music / text, Discord link.
+- Console: `help`, `status`, `kick`, `ban`, `unban`, `bans`, `start` / `stop` / `restart <resource>`. Bans by Discord account, IP and PC.
 
 ### Uninstall
-**Windows Settings → Apps → VI Launcher → Uninstall** (or `VI-Uninstall.exe`). It removes only what the setup installed and can move your game files back out of `Content`. Game files and saves are never deleted.
+**Windows Settings → Apps → VI Launcher → Uninstall**. It removes only what the setup installed and can move your game files back out of `Content`. Game files and saves are never deleted.
 
 ### Troubleshooting
 - **"Game not found"**: `VI Launcher.exe` must sit next to `Content`, with `Content\game_scarlett_master.exe` inside.
-- **The game does not start**: turn **Logs** on in Settings, launch again, then send `Content\logs\` on Discord.
-- **VI-MP stays on "Initialisation"**: allow VI-MP in the Discord page your browser opened, then come back.
+- **The game does not start**: turn **Logs** (or **Debug**) on in Settings, launch again, then send `Content\logs\` on Discord.
+- **VI-MP**: send `Content\logs\` and `Content\App\mp\mods\ScriptHookVI\ScriptHookVI.log`.
+- **"Version mismatch"**: update VI-AIO (or the server) to the same version.
 
 ### Build from source
-- Clone with the VI-MP sources (a submodule, [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP)): `git clone --recursive https://github.com/elaaabozak/VI-SP.git`.
-- **Launcher, VI-MP, server, setup**: Visual Studio 2022 ("Desktop development with C++"), run `BUILD.bat`. Public build (no pictures): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`. `make-update.bat [Testing|Release]` builds the VI-AIO installers into `release\Setup` and `release\Update`.
+- Clone with the VI-MP sources (a submodule): `git clone --recursive https://github.com/elaaabozak/VI-AIO.git`.
+- **Launcher, VI-MP, server, setup**: Visual Studio 2022 ("Desktop development with C++"), run `BUILD.bat`. Public build (no pictures): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`. `make-update.bat [Testing|Release]` builds the setup and the dedicated server zip into `release\`.
 - **VI-SP**: Rust 1.98.1 MSVC (`vi-sp/rust-toolchain.toml`):
   ```
   cd vi-sp
   set LARP_BUILD=vi-sp-<version>
   cargo build --release -p vi-sp
   ```
-  then copy `target\release\VI-SP.exe` to `Content\bin\` (and as `Content\bin\VI-MP.exe`).
+  then copy `target\release\VI-SP.exe` to `Content\App\` (and as `Content\App\VI-MP.exe`).
 
 ### Credits and license
 - **VI-SP** is a modified version of the [LarpCity runner](https://github.com/larpcity/larp) (GPL-3.0-or-later), forked from commit `df13626`; what changed is listed in [`vi-sp/NOTICE.md`](vi-sp/NOTICE.md). Credit and copyright of the runner belong to the LarpCity authors.
-- VI-MP uses [ScriptHookVI](https://github.com/nanoeray) (nanoeray, MIT) and [Lua 5.4](https://www.lua.org) (MIT).
-- Third-party runtimes in the release (`Content\bin\THIRD-PARTY.txt`): DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Visual C++ runtime, LarpCity replacement shaders.
+- VI-MP uses [ScriptHookVI](https://github.com/nanoeray/ScriptHookVI) (nanoeray, MIT) and [Lua 5.4](https://www.lua.org) (MIT). Native ids from nanoeray's ScriptHookVI, [VINet](https://github.com/Kassiter/VINet) and [VISE](https://github.com/letilav0/VISE) (MIT).
+- Third-party runtimes in the release (`THIRD-PARTY.txt`): DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Discord Social SDK, Visual C++ runtime, LarpCity replacement shaders.
 - This repository is distributed under the GNU GPL v3 (`LICENSE`).
 
 ---
@@ -89,57 +118,80 @@ Run `Server\Launch Server.exe` and answer its questions (name, players, password
 ## Français
 
 ### C'est quoi
-**VI-AIO** est le pack tout-en-un : un seul installateur pour le solo **et** le multijoueur, avec tout son code source dans ce dépôt.
-- **VI Launcher** : le menu (Continuer / Nouvelle partie, Paramètres, mises à jour, VI-MP), en français, anglais et russe.
-- **VI-SP** (solo) : le lanceur du jeu, un [LarpCity](https://github.com/larpcity/larp) modifié (`vi-sp/`). Il affiche son propre écran de chargement pendant la compilation des shaders (pipelines faits / total, temps restant, musique), lance l'intro, puis passe les écrans PLAYER / profil à ta place.
-- **VI-MP** (multijoueur, *en test*, code dans [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP), `vi-mp/`) :
-  - menu : Profil, Serveurs, Amis, Salon, Paramètres ;
-  - connexion Discord au lancement de VI-MP (pas de bot ni de secret : chaque serveur demande lui-même à Discord qui joue). VI-MP se lance seulement depuis VI Launcher ;
-  - liste des serveurs publics (les serveurs se signalent eux-mêmes à la liste maître) et serveurs récents, avec joueurs, ping et mode en direct ;
-  - amis : ajoute des joueurs depuis un salon, vois où ils jouent, rejoins-les ;
-  - serveur dédié `Server\Launch Server.exe` : tout le monde peut héberger, ressources Lua, bans par compte Discord + IP + PC ;
-  - en jeu (en test) : les positions des joueurs sont synchronisées, les autres joueurs apparaissent et marchent.
+**VI-AIO** est le pack tout-en-un : un seul setup pour le solo **et** le multijoueur, avec tout son code source dans ce dépôt.
+
+| Partie | Rôle |
+|---|---|
+| **VI Launcher** | Le menu : Continuer / Nouvelle partie, Paramètres, Mods, mises à jour, VI-MP. 6 langues : français, anglais, russe, italien, espagnol, allemand. |
+| **VI-SP** (solo) | Le lanceur du jeu, un [LarpCity](https://github.com/larpcity/larp) modifié (`vi-sp/`). Son propre écran de chargement pendant la compilation des shaders (progression, temps restant, musique), l'intro, puis directement le jeu. |
+| **VI-MP** (multijoueur, *en test*) | Menus, connexion Discord, liste publique des serveurs, amis, synchro en jeu, serveur dédié. Code : [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP) (`vi-mp/`). |
+
+### VI-MP — multijoueur
+**Menus** — Accueil, Profil (pseudo en jeu et photo), Serveurs, Amis, Paramètres.
+- **Navigateur de serveurs** : liste publique, serveurs récents, favoris ; nom, description, drapeau du pays, joueurs, ping, mode ; filtres (pas plein, pas vide, sans mot de passe, pays) et tri ; connexion directe par adresse.
+- **Discord** : connexion au lancement de VI-MP (pas de bot ni de secret : chaque serveur demande lui-même à Discord qui joue), amis et où ils jouent, **rejoindre un ami** depuis la liste d'amis ou depuis Discord, Rich Presence avec le nombre de joueurs.
+- **Écran de chargement du serveur** : chaque serveur peut afficher sa propre image, sa musique et son texte pendant le téléchargement de ses fichiers (avec progression).
+- **Vérification de version** : client et serveur doivent avoir la même version, sinon la connexion est refusée avec un message clair.
+
+**En jeu** (en test)
+- **Joueurs** : positions synchronisées et fluides, point d'arrivée du serveur, même personnage pour tous (`player_model`).
+- **Véhicules** : ce qu'un joueur conduit apparaît chez tout le monde, avec son personnage au volant. Les véhicules laissés restent garés ; `/clear` enlève ceux à moins de 50 m.
+- **Combats entre joueurs** : les tirs passent par le serveur et s'appliquent dans le jeu de la victime ; la mort se voit chez tous ; respawn automatique au point d'arrivée.
+- **Même monde pour tous** (réglages du serveur) : sans passants ni trafic (`ambient_peds`), sans missions ni police (`story`), sans argent.
+- **Beaucoup de joueurs** : mises à jour à pleine vitesse à moins de 400 m, réduites au-delà.
+- **Outils admin** : **F1** liste des joueurs (aller vers un joueur, véhicule), **F2** console de commandes (`/help`). La même touche ouvre et ferme ; une fenêtre à la fois.
+- Si le serveur s'arrête, le jeu se ferme au bout de 15 secondes avec un message.
+
+> Les serveurs n'envoient jamais de code natif : les mods `.asi` / `.dll` marchent **en solo uniquement**. Les serveurs utilisent des ressources Lua.
 
 ### Versions
 - **`-Release`** : versions stables, proposées en mise à jour par le launcher.
-- **`-Testing`** : versions de test, publiées en **pré-release** (jamais proposées par le launcher). On reste en test tant que le multijoueur n'est pas stable.
+- **`-Testing`** : versions de test, publiées en **pré-release** (jamais proposées par le launcher).
+- Les builds de test intermédiaires sont partagées sur notre [Discord](https://discord.gg/RwxdJ8BHn7).
 
 ### Configuration requise
-- Windows 10 ou 11, 64 bits, une carte graphique NVIDIA ou AMD DirectX 12 avec des pilotes à jour.
-- Ta propre copie du jeu, obtenue légalement (avec `game_scarlett_master.exe`).
+- Windows 10 ou 11, 64 bits ; une carte graphique NVIDIA ou AMD DirectX 12 avec des pilotes à jour.
+- Votre propre copie du jeu, obtenue légalement (avec `game_scarlett_master.exe`).
 - VI-MP : un compte Discord.
 
-### Installation
-1. Télécharge **`VI-AIO-<version>-Release.exe`** (ou `-Testing`) dans [Releases](../../releases).
-2. Lance-le. Si SmartScreen affiche « Windows a protégé votre ordinateur » : **Informations complémentaires → Exécuter quand même** (non signé).
-3. Choisis le dossier du jeu. Les fichiers du jeu sont seulement **déplacés** dans un dossier `Content` (rien n'est copié, modifié ni supprimé).
-4. Choisis les raccourcis, **Installer**, **Terminer**.
+### Installation et mise à jour
+1. Téléchargez **`VI-AIO-<version>-Release.exe`** (ou `-Testing`) dans [Releases](../../releases).
+2. Lancez-le. Si SmartScreen affiche « Windows a protégé votre ordinateur » : **Informations complémentaires → Exécuter quand même** (non signé).
+3. Choisissez le dossier du jeu. Les fichiers du jeu sont seulement **déplacés** dans un dossier `Content` (rien n'est copié, modifié ni supprimé).
+4. Choisissez les raccourcis, **Installer**, **Terminer**.
 
-### Mise à jour
-Déjà installé ? Télécharge **`VI-AIO-Update-<version>-Release.exe`** (ou `-Testing`) et lance-le : il trouve ton installation et la met à jour. Le launcher affiche « Mise à jour dispo » quand une nouvelle **Release** sort (il lit seulement le numéro de la dernière release sur GitHub, rien n'est envoyé).
+La **mise à jour** utilise le même setup : lancez le nouveau setup `VI-AIO-<version>`, il trouve votre installation et la met à jour (réglages conservés). Le launcher affiche « Mise à jour disponible » quand une nouvelle **Release** sort (il lit seulement le numéro de la dernière release sur GitHub, rien n'est envoyé).
 
-> **Premier lancement après une mise à jour :** les shaders peuvent être recompilés une fois (l'écran de chargement affiche la progression et le temps restant). Les lancements suivants sont rapides.
+> **Premier lancement après une mise à jour :** les shaders peuvent être recompilés une fois (l'écran de chargement affiche la progression). Les lancements suivants sont rapides.
 
 ### Paramètres
-Mode (Qualité = Xbox Series X, Performance = Xbox Series S), images par seconde, nom du joueur, langue (français / anglais / russe), toutes les options graphiques du `settings.ini` du jeu avec leur description, benchmark, et **Logs** (désactivé par défaut, à activer seulement pour un dépannage).
+Mode (Qualité = Xbox Series X, Performance = Xbox Series S), images par seconde, langue, toutes les options graphiques du `settings.ini` du jeu avec leur description, volume de la musique du menu, **Mods** (solo), **Debug** (une fenêtre de journal en direct et le panneau de performances en jeu ; **F9** change la taille du panneau) et **Logs** (pour le dépannage).
+
+### Mods (solo)
+Placez les mods `.asi` dans `Content\mods\` et activez **Mods** dans les Paramètres. Un exemple de mod avec son code est dans [`mods-example/`](mods-example/). Les mods ne sont jamais chargés en multijoueur.
 
 ### Héberger un serveur VI-MP
-Lance `Server\Launch Server.exe` et réponds aux questions (nom, joueurs, mot de passe, port, public ou caché). Ouvre son port TCP (30120 par défaut) dans ta box et ton pare-feu pour les joueurs sur Internet. Console : `help`, `status`, `kick`, `ban`, `unban`, `bans`, `start` / `stop` / `restart <ressource>`.
+- **Sur votre PC** : **Héberger** dans VI-MP, ou lancez `Server\Launch Server.exe` et répondez aux questions (nom, joueurs, mot de passe, port, public ou caché).
+- **Sur une machine dédiée** (sans le jeu) : décompressez `VI-MP-Dedicated-Server-<version>.zip` sur n'importe quel PC Windows 64 bits ou Windows Server, puis lancez `Start Server.bat`.
+- Ouvrez le port TCP du serveur (30120 par défaut) dans le pare-feu (et la box à la maison). Les serveurs publics apparaissent seuls dans la liste.
+- `server.cfg` : nom, description, pays, mot de passe, joueurs max, point d'arrivée (`spawn`), personnage (`player_model`, modèles qui marchent listés dans le fichier), `ambient_peds`, `story`, image / musique / texte de chargement, lien Discord.
+- Console : `help`, `status`, `kick`, `ban`, `unban`, `bans`, `start` / `stop` / `restart <ressource>`. Bans par compte Discord, IP et PC.
 
 ### Désinstallation
-**Paramètres Windows → Applications → VI Launcher → Désinstaller** (ou `VI-Uninstall.exe`). Seul ce que l'installateur a mis est retiré, et il peut ressortir tes fichiers du jeu de `Content`. Les fichiers du jeu et les sauvegardes ne sont jamais supprimés.
+**Paramètres Windows → Applications → VI Launcher → Désinstaller**. Seul ce que le setup a installé est retiré, et il peut ressortir vos fichiers du jeu de `Content`. Les fichiers du jeu et les sauvegardes ne sont jamais supprimés.
 
 ### Problèmes fréquents
 - **« Jeu introuvable »** : `VI Launcher.exe` doit être à côté de `Content`, avec `Content\game_scarlett_master.exe` dedans.
-- **Le jeu ne démarre pas** : active **Logs** dans les Paramètres, relance, puis envoie `Content\logs\` sur le Discord.
-- **VI-MP reste sur « Initialisation »** : autorise VI-MP sur la page Discord ouverte dans ton navigateur, puis reviens.
+- **Le jeu ne démarre pas** : activez **Logs** (ou **Debug**) dans les Paramètres, relancez, puis envoyez `Content\logs\` sur le Discord.
+- **VI-MP** : envoyez `Content\logs\` et `Content\App\mp\mods\ScriptHookVI\ScriptHookVI.log`.
+- **« Versions différentes »** : mettez VI-AIO (ou le serveur) à la même version.
 
 ### Compiler
 Voir [Build from source](#build-from-source) (Visual Studio 2022 + Rust 1.98.1).
 
 ### Crédits et licence
 - **VI-SP** est une version modifiée du [lanceur LarpCity](https://github.com/larpcity/larp) (GPL-3.0 ou ultérieure), à partir du commit `df13626` ; les changements sont listés dans [`vi-sp/NOTICE.md`](vi-sp/NOTICE.md). Le crédit et les droits du lanceur appartiennent aux auteurs de LarpCity.
-- VI-MP utilise ScriptHookVI (nanoeray, MIT) et Lua 5.4 (MIT).
+- VI-MP utilise ScriptHookVI (nanoeray, MIT) et Lua 5.4 (MIT). Identifiants de fonctions du jeu issus de ScriptHookVI, VINet et VISE (MIT).
 - Ce dépôt est distribué sous licence GNU GPL v3 (`LICENSE`).
 
 ---
@@ -148,21 +200,21 @@ Voir [Build from source](#build-from-source) (Visual Studio 2022 + Rust 1.98.1).
 
 ### Что это
 **VI-AIO** — пакет «всё в одном»: один установщик для одиночной игры **и** мультиплеера, весь исходный код в этом репозитории.
-- **VI Launcher**: меню (Продолжить / Новая игра, Настройки, обновления, VI-MP) на русском, английском и французском.
+- **VI Launcher**: меню (Продолжить / Новая игра, Настройки, моды, обновления, VI-MP), 6 языков.
 - **VI-SP** (одиночная игра): раннер игры, модифицированный [LarpCity](https://github.com/larpcity/larp) (`vi-sp/`), со своим экраном загрузки во время компиляции шейдеров.
-- **VI-MP** (мультиплеер, *тестируется*): меню, вход через Discord, список публичных серверов, друзья, выделенный сервер `Server\Launch Server.exe` с ресурсами на Lua и банами по Discord + IP + ПК.
+- **VI-MP** (мультиплеер, *тестируется*): вход через Discord, список публичных серверов, друзья и присоединение к другу, синхронизация игроков и транспорта, бои между игроками, выделенный сервер (в том числе без игры) с ресурсами на Lua.
 
 ### Версии
 - **`-Release`** — стабильные версии, лаунчер предлагает их как обновления.
-- **`-Testing`** — тестовые версии (pre-release), лаунчер их не предлагает. Мы остаёмся в тестовом режиме, пока мультиплеер не станет стабильным.
+- **`-Testing`** — тестовые версии (pre-release), лаунчер их не предлагает.
 
-### Установка
+### Установка и обновление
 1. Скачайте **`VI-AIO-<версия>-Release.exe`** (или `-Testing`) в [Releases](../../releases).
 2. Запустите. Если SmartScreen пишет «Windows защитила ваш компьютер»: **Подробнее → Выполнить в любом случае**.
 3. Выберите папку с игрой: файлы игры только **перемещаются** в папку `Content`.
 4. Выберите ярлыки, **Установить**, **Готово**.
 
-Обновление: **`VI-AIO-Update-<версия>-Release.exe`** (или `-Testing`). Нужна ваша собственная, легально полученная копия игры. Помощь: Discord ниже.
+Для обновления запустите новый установщик: он найдёт установку и обновит её. Нужна ваша собственная, легально полученная копия игры. Помощь: Discord ниже.
 
 ---
 
