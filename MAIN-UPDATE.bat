@@ -9,10 +9,10 @@ cd /d "%~dp0"
 set "LOG=%~dp0main-update.log"
 echo ===== MAIN UPDATE %DATE% %TIME% ===== > "%LOG%"
 set "MSG=%TEMP%\main-msg.txt"
->"%MSG%" echo VI 1.2.0 (testing): VI-AIO installer, VI-MP 0.1.0, faster menus, Russian
+>"%MSG%" echo VI-AIO 1.2.1 (testing): VI-MP vehicles, fights, world rules, public server list
 >>"%MSG%" echo.
->>"%MSG%" echo The branch mp-sync brought to main: FiveM-style VI-MP menu, Discord sign-in, public server
->>"%MSG%" echo list, friends, bans by Discord + IP + PC, player sync in testing, VI-AIO installer names.
+>>"%MSG%" echo The branch mp-sync brought to main: vehicle sync, player vs player, server world rules,
+>>"%MSG%" echo public server list, version check, admin tools F1 / F2, new menus, 6 languages, engine tuning.
 >>"%MSG%" echo.
 >>"%MSG%" echo Co-Authored-By: Claude Opus 5.5 ^<noreply@anthropic.com^>
 >>"%MSG%" echo Claude-Session: https://claude.ai/code/session_01XYVjNb67u2JsQE1M6M7KJo
@@ -20,7 +20,9 @@ set "MSG=%TEMP%\main-msg.txt"
 rem --- VI-MP: merge mp-sync into main (detached: no local branch moved) ---
 git -C vi-mp fetch origin >> "%LOG%" 2>&1 || goto failed
 git -C vi-mp checkout --detach origin/main >> "%LOG%" 2>&1 || goto failed
-git -C vi-mp merge --no-edit -F "%MSG%" mp-sync >> "%LOG%" 2>&1 || goto vimpfail
+rem On a conflict (a README edited on GitHub and here), mp-sync's version wins: edits made on
+rem GitHub must be brought into mp-sync first.
+git -C vi-mp merge --no-edit -X theirs -F "%MSG%" mp-sync >> "%LOG%" 2>&1 || goto vimpfail
 git -C vi-mp push origin HEAD:main >> "%LOG%" 2>&1 || goto vimpfail
 for /f %%s in ('git -C vi-mp rev-parse HEAD') do set "VIMP=%%s"
 git -C vi-mp checkout mp-sync >> "%LOG%" 2>&1
