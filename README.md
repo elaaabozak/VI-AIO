@@ -7,7 +7,7 @@
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
-![Version](https://img.shields.io/badge/version-1.2.1-e91e8c)
+![Version](https://img.shields.io/badge/version-1.2.2-e91e8c)
 ![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
 
 [English](#english) · [Français](#français) · [Русский](#русский)
