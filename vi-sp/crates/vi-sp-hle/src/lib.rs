@@ -28,18 +28,27 @@ macro_rules! assert_layout {
     }};
 }
 
+mod achievements;
 pub mod firstperson;
+pub mod fov;
 mod host;
 pub mod mousehook;
+pub mod screenfx;
 pub mod modules;
 pub mod inputnames;
 mod registry;
+pub mod playtime;
 pub mod rainrange;
+pub mod namehash;
 pub mod runtime;
 pub mod mapmouse;
+pub mod memcheck;
+pub mod scriptevents;
 pub mod settings;
+pub mod weather;
 pub mod spatial_fallback;
 pub mod vehicle;
+pub mod actionnames;
 
 pub use host::HostPolicy;
 pub use registry::{HleExport, HleModule, registry};
@@ -56,7 +65,9 @@ pub use vi_sp_gpu::slfg;
 pub use vi_sp_gpu::console;
 pub use vi_sp_gpu::copyback;
 pub use vi_sp_gpu::descriptor::translate_as_host;
+pub use vi_sp_gpu::on_wine;
 pub use vi_sp_gpu::reflex;
+pub use vi_sp_gpu::antilag;
 pub use vi_sp_gpu::{fence::wait_on_address, opt_fence_wait};
 pub use modules::xmem::alias_pool_pages;
 pub use vi_sp_gpu::title_wc_heap;

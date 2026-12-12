@@ -1056,13 +1056,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
         g_moveBack = false;
     LocalFree(argv);
     // An install already there (Apps & features): the setup updates it, as the update installer did.
-    if (!kUninstaller && !kPatcher && g_dir.empty())
-    {
-        std::error_code ec;
-        const fs::path found = FindInstall();
-        if (!found.empty() && fs::exists(found / L"VI Launcher.exe", ec))
-            g_updateMode = true;
-    }
+    if constexpr (!kUninstaller && !kPatcher)
+        if (g_dir.empty())
+        {
+            std::error_code ec;
+            const fs::path found = FindInstall();
+            if (!found.empty() && fs::exists(found / L"VI Launcher.exe", ec))
+                g_updateMode = true;
+        }
     if (IsPatcher())
     {
         if (g_dir.empty())

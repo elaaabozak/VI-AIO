@@ -13,8 +13,10 @@ zlib-rs.workspace = true
 # Keys of the rules for single programs (`emit::by_hash`).
 blake3.workspace = true
 # Its source files are part of the shader cache key (`sources()`), so they keep the
-# upstream crate names: the tracing crate under its upstream name.
+# upstream crate names: the tracing and core crates under their upstream names.
 larp_tracy = { package = "vi-sp-tracy", path = "../vi-sp-tracy" }
+# The switch words (`larp_core::switch`) and Wine detection (`larp_core::wine`).
+larp_core = { package = "vi-sp-core", path = "../vi-sp-core" }
 windows-sys = { workspace = true, features = ["Win32_System_LibraryLoader"] }
 windows = { workspace = true, optional = true, features = [
     "Win32_Foundation",

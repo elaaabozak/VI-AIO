@@ -3,7 +3,8 @@
 VI-SP is a **modified version of LarpCity** (https://github.com/larpcity/larp), forked on
 **10 December 2026** from upstream commit `df13626`. It is distributed under the same
 license, the **GNU General Public License v3.0 or later** (see `LICENSE`). All upstream
-copyright notices are kept. VI-SP is not affiliated with or endorsed by the LarpCity project.
+copyright notices are kept. On **12 December 2026** it was brought up to upstream
+commit `12419e16` (937 upstream commits merged, VI-SP changes kept). VI-SP is not affiliated with or endorsed by the LarpCity project.
 
 ## What was changed (all files below `vi-sp/` may have been modified)
 

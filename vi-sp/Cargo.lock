@@ -696,6 +696,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "tracing-subscriber",
+ "windows-sys",
 ]
 
 [[package]]
@@ -793,6 +794,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "thiserror",
+ "vi-sp-core",
  "vi-sp-tracy",
  "windows",
  "windows-sys",
