@@ -2,16 +2,16 @@
 #include <winver.h>
 #include "version.h"
 
-// VI-MP (VI-MP.exe and Launch Server.exe) has its own version.
+// VI-MP (VI-MP.exe and Launch Server.exe) has its own version (VI_MP_VERSION_* in version.h).
 #if defined(VI_MP) || defined(VI_SERVER)
 #undef VI_VERSION_MAJOR
 #undef VI_VERSION_MINOR
 #undef VI_VERSION_PATCH
 #undef VI_VERSION_STR
-#define VI_VERSION_MAJOR 0
-#define VI_VERSION_MINOR 1
-#define VI_VERSION_PATCH 0
-#define VI_VERSION_STR "0.1.0"
+#define VI_VERSION_MAJOR VI_MP_VERSION_MAJOR
+#define VI_VERSION_MINOR VI_MP_VERSION_MINOR
+#define VI_VERSION_PATCH VI_MP_VERSION_PATCH
+#define VI_VERSION_STR VI_MP_VERSION_STR
 #endif
 
 #if defined(VI_MP)
