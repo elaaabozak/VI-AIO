@@ -10,8 +10,6 @@ No game files are included or linked here: you need your own, legally obtained c
 ![Version](https://img.shields.io/badge/version-1.2.2-e91e8c)
 ![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
 
-[English](#english) · [Français](#français) · [Русский](#русский)
-
 <img width="1209" height="714" alt="Screenshot 2026-12-11 110021" src="https://github.com/user-attachments/assets/3808cec0-d747-41c2-a149-303e514351f7" />
 <img width="1209" height="714" alt="Screenshot 2026-12-11 110013" src="https://github.com/user-attachments/assets/52fdee05-0119-4866-8a9d-94928f099fba" />
 
@@ -25,9 +23,6 @@ No game files are included or linked here: you need your own, legally obtained c
 <img width="2559" height="1439" alt="Screenshot 2026-12-11 110039" src="https://github.com/user-attachments/assets/f291ea95-a929-4202-909b-a7a640720b9a" />
 <img width="1902" height="1068" alt="Screenshot 2026-12-11 064902" src="https://github.com/user-attachments/assets/34984bd9-0fcb-408c-b150-a6f334b2cb96" />
 
-
-
-## English
 
 ### What it is
 **VI-AIO** is the all-in-one package: one setup for solo **and** multiplayer, with its full source code in this repository.
