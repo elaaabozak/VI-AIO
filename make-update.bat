@@ -41,7 +41,7 @@ set "P=release\payload"
 if exist "%P%" rmdir /s /q "%P%"
 mkdir "%P%\Content\App"
 rem The runner's folders and DLLs; VI-SP.exe from its own build, not an older runner.
-robocopy "%RUNNER%" "%P%\Content\App" /E /XF launch.ps1 larp.exe IVGame.exe IVGame-LICENSE.txt loading.bmp VI-SP.exe VI-MP.exe VI-MP-App.exe "VI-MP Game.exe" *.log *.ini /NFL /NDL /NJH /NJS >nul
+robocopy "%RUNNER%" "%P%\Content\App" /E /XF launch.ps1 larp.exe IVGame.exe IVGame-LICENSE.txt loading.bmp VI-SP.exe VI-MP.exe VI-MP-App.exe VI-Browser.exe "VI-MP Game.exe" *.log *.ini /NFL /NDL /NJH /NJS >nul
 copy /y "vi-sp\target\release\VI-SP.exe" "%P%\Content\App\" >nul
 rem VI-MP's game program: VI-SP.exe with VI-MP's icon (same program: shared caches).
 "build\tools\mp_icon.exe" "vi-sp\target\release\VI-SP.exe" "%P%\Content\App\VI-MP.exe" >nul || copy /y "vi-sp\target\release\VI-SP.exe" "%P%\Content\App\VI-MP.exe" >nul
@@ -62,7 +62,7 @@ copy /y "build\out\mods\_ExampleMod\ExampleMod.asi" "%P%\Content\mods\_ExampleMo
 copy /y "mods-example\ExampleMod\example_mod.cpp" "%P%\Content\mods\_ExampleMod\" >nul
 copy /y "build\out\VI Launcher.exe" "%P%\" >nul
 rem VI-MP's menus in Content\App (the game folder: VI Launcher.exe, Content and Server only).
-copy /y "build\out\VI-MP.exe" "%P%\Content\App\VI-MP-App.exe" >nul
+copy /y "build\out\VI-Browser.exe" "%P%\Content\App\VI-Browser.exe" >nul
 rem Discord's Social SDK (VI-MP: friends, Rich Presence, global chat), when VI-MP was built with it.
 if exist "build\out\discord_partner_sdk.dll" copy /y "build\out\discord_partner_sdk.dll" "%P%\Content\App\" >nul
 rem The VI-MP dedicated server: Server\Launch Server.exe, an example settings file and the example

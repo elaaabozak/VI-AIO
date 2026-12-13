@@ -345,8 +345,8 @@ pub(crate) fn probe_view_limit() {
         // have `PORTABLE_VIEWS` (1,000,000) slot indices built in (null slot 999,999, title
         // end 606,782, heap view 606,783). Giving AMD `UNCAPPED_VIEWS` (2,097,152) shifted
         // those slots so lighting & RT shadows read garbage and rendered pitch black!
-        // `LARP_VIEW_HEAP=uncapped` opts back into the larger heap if needed.
-        let uncapped = vi_sp_core::switch::word("LARP_VIEW_HEAP", &["uncapped"]).is_some();
+        // `VI_VIEW_HEAP=uncapped` opts back into the larger heap if needed.
+        let uncapped = vi_sp_core::switch::word("VI_VIEW_HEAP", &["uncapped"]).is_some();
         // Other vendors keep the larger heap when every replacement has its
         // variant for it (as before the port).
         let missing_wide_variants = crate::shader_replace::missing_wide_variants();
@@ -354,7 +354,7 @@ pub(crate) fn probe_view_limit() {
         if uncapped && missing_wide_variants > 0 {
             tracing::warn!(
                 missing_wide_variants,
-                "LARP_VIEW_HEAP=uncapped: {missing_wide_variants} replacement shaders have no variant for the larger heap; \
+                "VI_VIEW_HEAP=uncapped: {missing_wide_variants} replacement shaders have no variant for the larger heap; \
                  lighting can render wrong with them"
             );
         }
@@ -571,7 +571,7 @@ impl HostHeap {
         let slots_end = if sampler { count } else { dynamic_base + SINGLES + STAGED };
         // The dynamic slots that are never handed out.
         let fixed = if cfg!(feature = "diagnostics") && vi_sp_shader::emit::loop_report() { 2 } else { 1 };
-        let mode = std::env::var("LARP_DESCRIPTOR_STRIPES")
+        let mode = std::env::var("VI_DESCRIPTOR_STRIPES")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
@@ -2116,7 +2116,7 @@ impl HostHeap {
     }
 
     /// What a shader that picks title slot `index` of this view heap reads
-    /// there, in a line (diagnostics, `LARP_DUMP_DRAW_BYTES` `slot@`):
+    /// there, in a line (diagnostics, `VI_DUMP_DRAW_BYTES` `slot@`):
     /// whether the host slot is null (it holds no resource: a null view,
     /// which reads zeros), else the resource it views (dimension, size,
     /// levels, format); the view it was made from, and whether that is the
@@ -2844,13 +2844,13 @@ fn parse_copy_memo(raw: Option<&str>) -> bool {
 }
 
 /// Whether opt-in per-list thread-local buffer copy memoization (`find_in_list`)
-/// is enabled (`LARP_COPY_MEMO`, default off / `0`; `1`/`on`/`true`/`yes` enables).
+/// is enabled (`VI_COPY_MEMO`, default off / `0`; `1`/`on`/`true`/`yes` enables).
 pub(crate) fn copy_memo() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = parse_copy_memo(std::env::var("LARP_COPY_MEMO").ok().as_deref());
+        let on = parse_copy_memo(std::env::var("VI_COPY_MEMO").ok().as_deref());
         if on {
-            tracing::info!("descriptor: LARP_COPY_MEMO=1, per-list weak shadow copy memo enabled");
+            tracing::info!("descriptor: VI_COPY_MEMO=1, per-list weak shadow copy memo enabled");
         }
         on
     })
@@ -2971,7 +2971,7 @@ thread_local! {
 }
 
 /// RAII guard restoring [`MEMO_LIST`] when a bind scope exits.
-/// Holds `None` when `LARP_COPY_MEMO` is disabled so neither entry nor drop
+/// Holds `None` when `VI_COPY_MEMO` is disabled so neither entry nor drop
 /// touches `MEMO_LIST` TLS.
 pub(crate) struct MemoScope(Option<usize>);
 
@@ -2994,7 +2994,7 @@ fn memo_scope_with(list: usize, enabled: bool) -> MemoScope {
 }
 
 /// Scopes [`find_in_list`] lookups on this thread to `list` until dropped.
-/// Returns a no-op guard without touching TLS when `LARP_COPY_MEMO` is off.
+/// Returns a no-op guard without touching TLS when `VI_COPY_MEMO` is off.
 #[inline]
 pub(crate) fn memo_scope(list: usize) -> MemoScope {
     memo_scope_with(list, copy_memo())
@@ -3012,8 +3012,8 @@ pub(crate) fn clear_list_memo(list: usize) {
 
 /// Looks up a title-memory shadow copy via the fed-heap fast path and this
 /// thread's per-list weak [`CopyMemo`] while inside [`memo_scope`] and
-/// `LARP_COPY_MEMO=1`; falls back directly to [`crate::shadow::find`] without
-/// touching TLS when `LARP_COPY_MEMO` is off (default) or outside a bind scope.
+/// `VI_COPY_MEMO=1`; falls back directly to [`crate::shadow::find`] without
+/// touching TLS when `VI_COPY_MEMO` is off (default) or outside a bind scope.
 #[track_caller]
 pub(crate) fn find_in_list(address: u64, len: u64) -> Option<std::sync::Arc<crate::shadow::Shadow>> {
     if !copy_memo() {
@@ -3737,6 +3737,9 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
                 {
                     return None;
                 }
+                // A list already sent may read the slot: the texture must be
+                // resident before its view is there (`crate::residency`).
+                crate::residency::settle(texture);
                 // SAFETY: a live texture and a slot of our heap.
                 unsafe {
                     device.CreateShaderResourceView(
@@ -3804,6 +3807,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
             {
                 return None;
             }
+            crate::residency::settle(texture);
             // SAFETY: a live texture and a slot of our heap.
             unsafe {
                 device.CreateUnorderedAccessView(
@@ -3923,6 +3927,7 @@ fn make_event_found(
     }
     #[cfg(feature = "diagnostics")]
     crate::nullviews::made(if hosted.ready() { 0 } else { crate::nullviews::NOT_FILLED });
+    crate::residency::settle(texture);
     // SAFETY: a live texture and a slot of our heap.
     unsafe { host.device.CreateShaderResourceView(texture, Some(&desc), at) };
     crate::shows::wrote(at, Some(texture), "as a view of a placed texture");
@@ -4910,7 +4915,7 @@ mod tests {
         // made already, the host's that the other hardware tests share among
         // them, and every later one then fails to make a device (0x887A0007).
         // So this runs in a process of its own.
-        const CHILD: &str = "LARP_TEST_DEBUG_LAYER_CHILD";
+        const CHILD: &str = "VI_TEST_DEBUG_LAYER_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let out =
                 std::process::Command::new(std::env::current_exe().expect("this test binary"))
@@ -5470,7 +5475,7 @@ mod tests {
         // (0x887A0005), and turning the layer on also removes whatever device
         // the process made first: it runs in a process of its own, as
         // `the_host_takes_every_null_view_description` does (#3502).
-        const CHILD: &str = "LARP_TEST_SAMPLER_LAYER_CHILD";
+        const CHILD: &str = "VI_TEST_SAMPLER_LAYER_CHILD";
         if std::env::var_os(CHILD).is_none() {
             let out =
                 std::process::Command::new(std::env::current_exe().expect("this test binary"))
@@ -5493,6 +5498,8 @@ mod tests {
             return;
         }
         // SAFETY: set before the host is made, on the one test thread that uses it.
+        unsafe { std::env::set_var("VI_D3D12_DEBUG", "1") };
+        // SAFETY: as above. The translator reads the internal `LARP_` spelling.
         unsafe { std::env::set_var("LARP_D3D12_DEBUG", "1") };
         let host = host().expect("a D3D12 host");
         let heap = HostHeap::new(false, 64).expect("a host view heap");
@@ -5715,4 +5722,4 @@ mod free_run_tests {
         assert_eq!(free_run(&ring("...."), 0, 0), None);
         assert_eq!(free_run(&ring("...."), 9, 4), Some(0));
     }
-}
+}

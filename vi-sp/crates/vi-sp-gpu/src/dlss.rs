@@ -1,5 +1,5 @@
 //! NVIDIA DLSS or AMD FSR in place of the title's FidelityFX upscaler
-//! (on by default; `LARP_UPSCALER=off` leaves the title as it is).
+//! (on by default; `VI_UPSCALER=off` leaves the title as it is).
 //!
 //! The title calls FidelityFX through four imports of
 //! `amd_fidelityfx_loader_xbox.dll`; `apps/vi-sp` puts [`create_context`],
@@ -56,10 +56,10 @@ use crate::object::This;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
 /// (checked when the title loads; with neither, the title keeps its own).
-/// `LARP_UPSCALER=off` (or `0`, its number) leaves the title's own, unhooked.
+/// `VI_UPSCALER=off` (or `0`, its number) leaves the title's own, unhooked.
 pub fn wanted() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| wanted_for(std::env::var("LARP_UPSCALER").ok().as_deref()))
+    *ON.get_or_init(|| wanted_for(std::env::var("VI_UPSCALER").ok().as_deref()))
 }
 
 /// [`wanted`] for the variable's value: every value but `off` or `0`, the
@@ -828,10 +828,10 @@ fn export(module: usize, name: &std::ffi::CStr) -> Result<usize, String> {
     }
 }
 
-/// The model folder (`LARP_DLSS_PATH`), or `dlss\` beside `VI-SP.exe` if present:
+/// The model folder (`VI_DLSS_PATH`), or `dlss\` beside `VI-SP.exe` if present:
 /// NGX looks for its models there after the program's own folder.
 pub(crate) fn model_folder() -> Option<String> {
-    folder_of(std::env::var("LARP_DLSS_PATH").ok()).or_else(|| {
+    folder_of(std::env::var("VI_DLSS_PATH").ok()).or_else(|| {
         std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(|d| d.join("dlss")))
@@ -841,7 +841,7 @@ pub(crate) fn model_folder() -> Option<String> {
 }
 
 /// The folder a variable of the value `value` names, without the spaces
-/// and quotes cmd keeps (`set LARP_DLSS_PATH="D:\My Games\dlss"`): none where
+/// and quotes cmd keeps (`set VI_DLSS_PATH="D:\My Games\dlss"`): none where
 /// it is not set or nothing is left.
 fn folder_of(value: Option<String>) -> Option<String> {
     value
@@ -863,14 +863,14 @@ fn a_variable_that_is_unset_empty_or_blank_names_no_folder() {
     assert_eq!(folder_of(Some(r#""""#.to_owned())), None);
 }
 
-/// NGX's own log lines (`LARP_DLSS_LOG=1`).
+/// NGX's own log lines (`VI_DLSS_LOG=1`).
 unsafe extern "C" fn ngx_log(message: *const u8, _level: u32, _feature: i32) {
     if message.is_null() {
         return;
     }
     // SAFETY: NGX passes a terminated string, valid for the call.
     let text = unsafe { std::ffi::CStr::from_ptr(message.cast()) };
-    // This callback is registered only when LARP_DLSS_LOG=1. Keep it at INFO
+    // This callback is registered only when VI_DLSS_LOG=1. Keep it at INFO
     // so an opt-in NGX capture is available in ordinary release builds too;
     // the release logging cap intentionally filters DEBUG events.
     tracing::info!(
@@ -902,19 +902,19 @@ fn probe(allocate: GetParams, destroy: DestroyParams) -> Option<Layout> {
     None
 }
 
-/// The preset asked (`LARP_DLSS_PRESET`: a letter or the number), else M.
+/// The preset asked (`VI_DLSS_PRESET`: a letter or the number), else M.
 /// Read once, at NGX's start: a value it does not know is said once.
 fn preset() -> u32 {
-    let value = std::env::var("LARP_DLSS_PRESET").ok();
+    let value = std::env::var("VI_DLSS_PRESET").ok();
     parse_preset(value.as_deref()).unwrap_or_else(|v| {
         tracing::warn!(
-            "LARP_DLSS_PRESET=\"{v}\" is no preset NGX has (A to O, or 0 to 15): preset M is asked"
+            "VI_DLSS_PRESET=\"{v}\" is no preset NGX has (A to O, or 0 to 15): preset M is asked"
         );
         PRESET_M
     })
 }
 
-/// `LARP_DLSS_PRESET`'s value as NGX's preset number: `A`..`O` are 1..15,
+/// `VI_DLSS_PRESET`'s value as NGX's preset number: `A`..`O` are 1..15,
 /// and a number is taken as it is if NGX has it (0, its default, to 15).
 /// Unset or blank is M; anything else is the trimmed value, refused.
 fn parse_preset(value: Option<&str>) -> Result<u32, &str> {
@@ -980,7 +980,7 @@ pub fn prepare() -> Result<String, String> {
     let paths: &'static [*const u16] = Box::leak(
         model.as_deref().map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr()).into_iter().collect(),
     );
-    let log = std::env::var_os("LARP_DLSS_LOG").is_some_and(|v| v == "1");
+    let log = std::env::var_os("VI_DLSS_LOG").is_some_and(|v| v == "1");
     let info: &'static CommonInfo = Box::leak(Box::new(CommonInfo {
         paths: if paths.is_empty() { std::ptr::null() } else { paths.as_ptr() },
         path_count: paths.len() as u32,
@@ -1036,11 +1036,11 @@ pub fn prepare() -> Result<String, String> {
             "DLSS is not available (SuperSampling.Available {available:?}, FeatureInitResult {}; \
              model folder {})",
             init_result_text(init_result),
-            model.as_deref().unwrap_or("none: LARP_DLSS_PATH unset")
+            model.as_deref().unwrap_or("none: VI_DLSS_PATH unset")
         ));
     }
     let preset = preset();
-    let negate_jitter = parse_negate_jitter(std::env::var("LARP_DLSS_JITTER").ok().as_deref());
+    let negate_jitter = parse_negate_jitter(std::env::var("VI_DLSS_JITTER").ok().as_deref());
     let _ = NGX.set(Ngx {
         capability: get_capability,
         allocate,
@@ -1057,14 +1057,14 @@ pub fn prepare() -> Result<String, String> {
         model.as_deref().unwrap_or("none (the program's own)"),
         preset_name(preset),
         layout.name,
-        if negate_jitter { ", jitter negated (LARP_DLSS_JITTER=negate)" } else { "" }
+        if negate_jitter { ", jitter negated (VI_DLSS_JITTER=negate)" } else { "" }
     ))
 }
 
-/// `LARP_DLSS_JITTER=negate`, as [`vi_sp_core::switch::word`] reads it.
+/// `VI_DLSS_JITTER=negate`, as [`vi_sp_core::switch::word`] reads it.
 fn parse_negate_jitter(value: Option<&str>) -> bool {
     let value = value.map(std::ffi::OsStr::new);
-    vi_sp_core::switch::word_in("LARP_DLSS_JITTER", value, &["negate"]).is_some()
+    vi_sp_core::switch::word_in("VI_DLSS_JITTER", value, &["negate"]).is_some()
 }
 
 /// The title's mode pick went through the detour: `picked` is what the
@@ -1908,7 +1908,7 @@ pub(crate) fn report(frames: f64) {
     let pre = pre.map_or("none".to_owned(), |(p, bad)| format!("{}..{}, {bad} not finite", p[0], p[1]));
     let fsr = crate::fsr::report(frames);
     tracing::debug!(
-        "  upscaler (LARP_UPSCALER) per frame: DLSS {:.2} evaluated, {:.2} failed, {:.2} resets, {:.2} dispatches \
+        "  upscaler (VI_UPSCALER) per frame: DLSS {:.2} evaluated, {:.2} failed, {:.2} resets, {:.2} dispatches \
          with nothing recorded (no host list or resource), {:.2} without an exposure texture; {fsr}; queries {:.2} \
          phase counts, {:.2} jitters, {:.2} memory, {:.2} other; jitter passed {jitter}; pre-exposure passed {pre}; \
          last render {}x{}, output {}x{}; since the start {} DLSS features made, {} released, {} mode picks answered \

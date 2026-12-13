@@ -5,7 +5,7 @@ rem  DEV-INSTALL.bat - build everything and install it into the game folder
 rem    1. BUILD.bat: VI Launcher, VI-MP, Launch Server (+ resources), ScriptHookVI, VI-MP.asi
 rem    2. cargo build --release -p vi-sp: VI-SP.exe (also copied as Content\App\VI-MP.exe, VI-MP's game)
 rem    3. copies them into the game folder (VI_GAME_DIR, default D:\Games\BozakVI)
-rem    4. pictures of every screen in build\snap (VI Launcher.exe / Content\App\VI-MP-App.exe --snapshot)
+rem    4. pictures of every screen in build\snap (VI Launcher.exe / Content\App\VI-Browser.exe --snapshot)
 rem  Everything is written to dev-install.log beside this file.
 rem  Close VI Launcher, VI-MP, the game and the server first (their files are in use).
 rem  The window closes by itself (the log says what happened). Option: DEV-INSTALL.bat /pause (waits after an error)
@@ -34,7 +34,7 @@ echo  [2/3] VI-SP.exe (cargo, a few minutes when the runner changed)...
 echo ----- cargo build ----- >> "%LOG%"
 where cargo >nul 2>nul || set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 pushd "%~dp0vi-sp"
-set "LARP_BUILD=vi-sp-%V%"
+set "VI_BUILD=vi-sp-%V%"
 cargo build --release -p vi-sp >> "%LOG%" 2>&1
 set "CARGO_ERR=%errorlevel%"
 popd
@@ -45,7 +45,7 @@ if not "%CARGO_ERR%"=="0" (
 
 rem --- Programs still running from the game folder: their files cannot be replaced ---
 set "BUSY="
-for %%p in ("VI Launcher.exe" "VI-MP.exe" "VI-SP.exe" "VI-MP-App.exe" "VI-MP Game.exe" "Launch Server.exe") do (
+for %%p in ("VI Launcher.exe" "VI-MP.exe" "VI-SP.exe" "VI-Browser.exe" "VI-MP-App.exe" "VI-MP Game.exe" "Launch Server.exe") do (
     tasklist /fi "imagename eq %%~p" /nh 2>nul | "%SystemRoot%\System32\find.exe" /i "%%~p" >nul && set "BUSY=!BUSY! %%~p,"
 )
 if defined BUSY (
@@ -67,8 +67,10 @@ if not exist "%GAME%\Content\App\" (
 mkdir "%GAME%\Server" 2>nul
 mkdir "%GAME%\Content\App\mp\mods\VI-MP" 2>nul
 call :put "build\out\VI Launcher.exe" "%GAME%\VI Launcher.exe"
-rem VI-MP's menus: Content\App\VI-MP-App.exe (the game folder keeps only VI Launcher.exe, Content and Server).
-call :put "build\out\VI-MP.exe" "%GAME%\Content\App\VI-MP-App.exe"
+rem VI-MP's menus: Content\App\VI-Browser.exe (the game folder keeps only VI Launcher.exe, Content and Server).
+call :put "build\out\VI-Browser.exe" "%GAME%\Content\App\VI-Browser.exe"
+rem 1.3.0: VI-MP-App.exe was renamed VI-Browser.exe: the old name goes.
+if exist "%GAME%\Content\App\VI-MP-App.exe" del "%GAME%\Content\App\VI-MP-App.exe" >> "%LOG%" 2>&1
 rem Discord's Social SDK (VI-MP: friends, Rich Presence, global chat), when VI-MP was built with it.
 if exist "build\out\discord_partner_sdk.dll" call :put "build\out\discord_partner_sdk.dll" "%GAME%\Content\App\discord_partner_sdk.dll"
 rem The older places: VI-MP.exe and the dll beside VI Launcher.exe; the settings into Content\config.
@@ -120,8 +122,9 @@ if exist "assets\SplashAudio.mp3" copy /y "assets\SplashAudio.mp3" "%DS%\loading
 rem --- Pictures of every screen (the installed exes, so with the game's settings), for checking the look ---
 echo  [4/4] Screen pictures in build\snap...
 if exist "%~dp0build\snap" rmdir /s /q "%~dp0build\snap"
+set "VI_DEV_SNAPSHOT=1"
 start "" /wait "%GAME%\VI Launcher.exe" --snapshot "%~dp0build\snap\launcher"
-start "" /wait "%GAME%\Content\App\VI-MP-App.exe" --snapshot "%~dp0build\snap\vimp"
+start "" /wait "%GAME%\Content\App\VI-Browser.exe" --snapshot "%~dp0build\snap\vimp"
 for %%f in ("%~dp0build\snap\launcher\*.png" "%~dp0build\snap\vimp\*.png") do echo   snapshot %%~nxf >> "%LOG%"
 echo DEV-INSTALL OK >> "%LOG%"
 echo.

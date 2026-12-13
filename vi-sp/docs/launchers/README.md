@@ -2,7 +2,7 @@
 
 Ready-to-use, pure-ASCII `.bat` launchers for the root of a LarpCity `ViSp\` runtime folder (next to `bin\`, `controls.ini`, `cache\`, and `data\`).
 
-Each launcher pairs the right input mode (`LARP_CONTROLS`) with matching on-screen button prompts (`LARP_PROMPTS`) and writes timestamped logs under `logs\`. When the game ends with a code other than `0`, the play launchers run `bin\VI-SP.exe zip-logs` and print the path of the zip to attach to a report. The console window of each play launcher is titled `LarpCity - Series S/X (...)`; folder, file and `LARP_*` variable names are unchanged.
+Each launcher pairs the right input mode (`VI_CONTROLS`) with matching on-screen button prompts (`VI_PROMPTS`) and writes timestamped logs under `logs\`. When the game ends with a code other than `0`, the play launchers run `bin\VI-SP.exe zip-logs` and print the path of the zip to attach to a report. The console window of each play launcher is titled `LarpCity - Series S/X (...)`; folder, file and `VI_*` variable names are unchanged.
 
 ## Quick Usage
 
@@ -16,27 +16,27 @@ Copy the `.bat` files from this folder into the root of your `ViSp\` folder, the
 
 | Launcher | Profile | Input Mode | On-Screen Prompts | Notes |
 |---|---|---|---|---|
-| `3-Play-SeriesS-KBM.bat` / `3-Play-SeriesX-KBM.bat` | Series S / X | `LARP_CONTROLS=mnk` | PC key caps (`LARP_PROMPTS=keys`) | Direct 1:1 mouse (`LARP_MOUSE_CAMERA=direct`), `LARP_KEYBOARD_DRIVING=1`, `LARP_VEHICLE_AUTO_CENTER=0`, uses `controls.ini` |
-| `4-Play-SeriesS-Gamepad-Xbox.bat` / `4-Play-SeriesX-Gamepad-Xbox.bat` | Series S / X | `LARP_CONTROLS=pad` | Xbox (`A/B/X/Y`, `LARP_PROMPTS=xbox`) | Pure gamepad mode, mouse cursor stays free |
-| `5-Play-SeriesS-Gamepad-PS.bat` / `5-Play-SeriesX-Gamepad-PS.bat` | Series S / X | `LARP_CONTROLS=pad` | PlayStation (`LARP_PROMPTS=playstation`) | Native DualSense / DualShock 4 over USB & Bluetooth (no DS4Windows needed) + `LARP_DS_TRIGGERS=1` adaptive triggers |
+| `3-Play-SeriesS-KBM.bat` / `3-Play-SeriesX-KBM.bat` | Series S / X | `VI_CONTROLS=mnk` | PC key caps (`VI_PROMPTS=keys`) | Direct 1:1 mouse (`VI_MOUSE_CAMERA=direct`), `VI_KEYBOARD_DRIVING=1`, `VI_VEHICLE_AUTO_CENTER=0`, uses `controls.ini` |
+| `4-Play-SeriesS-Gamepad-Xbox.bat` / `4-Play-SeriesX-Gamepad-Xbox.bat` | Series S / X | `VI_CONTROLS=pad` | Xbox (`A/B/X/Y`, `VI_PROMPTS=xbox`) | Pure gamepad mode, mouse cursor stays free |
+| `5-Play-SeriesS-Gamepad-PS.bat` / `5-Play-SeriesX-Gamepad-PS.bat` | Series S / X | `VI_CONTROLS=pad` | PlayStation (`VI_PROMPTS=playstation`) | Native DualSense / DualShock 4 over USB & Bluetooth (no DS4Windows needed) + `VI_DS_TRIGGERS=1` adaptive triggers |
 
 ## Optional: External MFG Unlocker (RTX 20/30)
 
-RTX 40 (Ada) and RTX 50 (Blackwell) GPUs use `vi-sp`'s built-in MFG unlocker (`LARP_MFG_UNLOCKER=1` or `F10` -> **MFG Unlocker**) without any external DLL.
+RTX 40 (Ada) and RTX 50 (Blackwell) GPUs use `vi-sp`'s built-in MFG unlocker (`VI_MFG_UNLOCKER=1` or `F10` -> **MFG Unlocker**) without any external DLL.
 
 If you use a third-party `MFGUnlocker.dll` or `winmm.dll` (for example on RTX 20/30 alongside NVIDIA Streamline DLLs in `bin\streamline\`):
 
-1. **Auto-discovery (recommended):** Place `MFGUnlocker.dll` or `winmm.dll` in `ViSp\mfg\`, `ViSp\bin\mfg\`, or `%LOCALAPPDATA%\vi-sp\mfg-unlocker\`, and enable `LARP_MFG_UNLOCKER=1` (or `F10` -> **MFG Unlocker**).
-2. **Custom folder via `LARP_MFG_UNLOCKER_DLL`:** If you place the DLL at `ViSp\bin\mfg-unlocker\MFGUnlocker.dll`, use a launcher-relative path rather than a hardcoded drive letter:
+1. **Auto-discovery (recommended):** Place `MFGUnlocker.dll` or `winmm.dll` in `ViSp\mfg\`, `ViSp\bin\mfg\`, or `%LOCALAPPDATA%\vi-sp\mfg-unlocker\`, and enable `VI_MFG_UNLOCKER=1` (or `F10` -> **MFG Unlocker**).
+2. **Custom folder via `VI_MFG_UNLOCKER_DLL`:** If you place the DLL at `ViSp\bin\mfg-unlocker\MFGUnlocker.dll`, use a launcher-relative path rather than a hardcoded drive letter:
    - In `bin\launch.ps1`:
      ```powershell
-     $env:LARP_MFG_UNLOCKER = '1'
-     $env:LARP_MFG_UNLOCKER_DLL = Join-Path $bin 'mfg-unlocker\MFGUnlocker.dll'
+     $env:VI_MFG_UNLOCKER = '1'
+     $env:VI_MFG_UNLOCKER_DLL = Join-Path $bin 'mfg-unlocker\MFGUnlocker.dll'
      ```
-   - In any `.bat` launcher from this folder (before `pushd "%LARP_ROOT%"`):
+   - In any `.bat` launcher from this folder (before `pushd "%VI_ROOT%"`):
      ```bat
-     set "LARP_MFG_UNLOCKER=1"
-     set "LARP_MFG_UNLOCKER_DLL=%LARP_ROOT%\bin\mfg-unlocker\MFGUnlocker.dll"
+     set "VI_MFG_UNLOCKER=1"
+     set "VI_MFG_UNLOCKER_DLL=%VI_ROOT%\bin\mfg-unlocker\MFGUnlocker.dll"
      ```
 
 > [!NOTE]

@@ -8,7 +8,7 @@
 //! on the paths that do not wait.
 //!
 //! A thread of ours ([`start`]) looks at the frame count once a second.
-//! When no frame has begun for `LARP_STALL_S` seconds (20 by default; 0
+//! When no frame has begun for `VI_STALL_S` seconds (20 by default; 0
 //! turns it off) it says, once per stall, every slot that is not idle: the
 //! thread (its id and name), what it waits for, where, and for how long;
 //! and the state of the locks it can look at without waiting (the guards'
@@ -109,7 +109,7 @@ static SLOT: [Slot; SLOTS] = [const {
 static COARSE: AtomicU64 = AtomicU64::new(0);
 
 /// [`COARSE`], or the clock itself while nothing keeps it (the watching
-/// thread not started, or `LARP_STALL_S=0`).
+/// thread not started, or `VI_STALL_S=0`).
 fn coarse() -> u64 {
     match COARSE.load(Relaxed) {
         0 => now_ms(),
@@ -238,14 +238,14 @@ pub(crate) fn took(which: usize) {
 }
 
 /// The seconds without a new frame after which the stall is said
-/// (`LARP_STALL_S`, 20 by default; 0: never).
+/// (`VI_STALL_S`, 20 by default; 0: never).
 fn after_s() -> u64 {
     static S: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *S.get_or_init(|| parse_stall_s(std::env::var("LARP_STALL_S").ok().as_deref()))
+    *S.get_or_init(|| parse_stall_s(std::env::var("VI_STALL_S").ok().as_deref()))
 }
 
 /// The stacks' reason at the `said`-th report of one stall: the first report
-/// and the second, so a stall that ends before three times `LARP_STALL_S` -
+/// and the second, so a stall that ends before three times `VI_STALL_S` -
 /// a tester's 20.7 s gap on a 20 s threshold, whose submitting thread sat
 /// between submissions while a DirectStorage thread held the guards' lock -
 /// still dumps every thread's stack, which names the waiter behind the lock
@@ -258,8 +258,8 @@ fn stack_reason(said: u32) -> Option<&'static str> {
     }
 }
 
-/// `LARP_STALL_S`'s value in seconds, 20 when unset or not a number.
-/// Trimmed like the other env numbers: `set LARP_STALL_S=0 && ...` in
+/// `VI_STALL_S`'s value in seconds, 20 when unset or not a number.
+/// Trimmed like the other env numbers: `set VI_STALL_S=0 && ...` in
 /// cmd keeps the space, and a padded `0` must still turn the watcher off.
 fn parse_stall_s(value: Option<&str>) -> u64 {
     value.and_then(|v| v.trim().parse().ok()).unwrap_or(20)
@@ -280,7 +280,7 @@ mod tests {
     }
 
     /// The first report dumps the stacks as well as the second, so a stall
-    /// that ends between `LARP_STALL_S` and three times it still names what
+    /// that ends between `VI_STALL_S` and three times it still names what
     /// the threads were waiting on; after the second there is nothing new to
     /// dump (`stacks` is once per run).
     #[test]
@@ -339,10 +339,10 @@ pub(crate) fn stacks_with(dump: fn()) {
 
 /// Every thread's stack, once per run: where each thread waits during a
 /// stall (at a lock of ours, the title's, or in the system). At the first
-/// report of a stall, `LARP_STALL_S` without a frame, and again at the
+/// report of a stall, `VI_STALL_S` without a frame, and again at the
 /// second, three times it (the guard above makes the second a no-op): a
 /// title that has stopped for good says nothing else, and no debugger
-/// attaches from outside under Proton. `LARP_STACKS` (diagnostics
+/// attaches from outside under Proton. `VI_STACKS` (diagnostics
 /// builds) prints them at set times instead.
 fn stacks(why: &str) {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -425,10 +425,10 @@ pub(crate) fn say(why: &str) {
         taker(1),
         locks.2
     );
-    // Into a file of its own first (`stalls.log` in `LARP_DATA_DIR`):
+    // Into a file of its own first (`stalls.log` in `VI_DATA_DIR`):
     // if what stopped the title is the log itself (a writer that no
     // longer reads the output), the lines below never come out.
-    if let Some(dir) = vi_sp_core::config::env_path("LARP_DATA_DIR") {
+    if let Some(dir) = vi_sp_core::config::env_path("VI_DATA_DIR") {
         use std::io::Write;
         if let Ok(mut file) =
             std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&dir).join("stalls.log"))

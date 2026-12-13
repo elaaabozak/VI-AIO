@@ -18,7 +18,7 @@ tracing-subscriber.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_LibraryLoader"] }
 
 [features]
-# Lets `LARP_LOG` enable debug and trace output.
+# Lets `VI_LOG` enable debug and trace output.
 diagnostics = []
 
 [lints]

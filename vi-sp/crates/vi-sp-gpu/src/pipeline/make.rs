@@ -22,7 +22,7 @@
 //! its SPIR-V in the host's memory for the whole run (11.7 GB resident in
 //! one run, the size of the blobs on disk), for the few thousand a
 //! session draws with. Set `keep_graphics_pipelines = on` or
-//! `LARP_KEEP_GRAPHICS_PIPELINES=1` to retain those pipelines through first use.
+//! `VI_KEEP_GRAPHICS_PIPELINES=1` to retain those pipelines through first use.
 //!
 //! A compute pipeline is kept from its making on, as the title holds its
 //! own: it creates each of its few thousand before its world. They are the
@@ -67,7 +67,7 @@ pub(crate) struct Pending {
     /// first and the last frame ([`note_dropped`]).
     #[cfg(feature = "diagnostics")]
     dropped: Mutex<Option<(u64, u64, u64)>>,
-    /// Latest title frame in which a budgeted wait (`LARP_PIPELINE_WAIT_MS`)
+    /// Latest title frame in which a budgeted wait (`VI_PIPELINE_WAIT_MS`)
     /// dropped a draw with this pipeline (`NO_DROPPED_FRAME` while never
     /// dropped). Tracking the latest missed frame instead of a boolean
     /// prevents same-frame repeats (including zero-budget returns and
@@ -157,7 +157,7 @@ impl Pending {
         // amd 09023980 (vi_sp #208: amdxc64.dll+0x861b9f).
         if is_bad_key(&self.key) {
             SKIPPED_BAD.fetch_add(1, Ordering::Relaxed);
-            tracing::warn!(pipeline = %self.key, shaders = ?self.shaders, "pipeline: not made, the driver's compiler crashed on it before (LARP_WARM_BAD=0: the list is unread)");
+            tracing::warn!(pipeline = %self.key, shaders = ?self.shaders, "pipeline: not made, the driver's compiler crashed on it before (VI_WARM_BAD=0: the list is unread)");
             let _ = self.made.set(None);
             let (lock, done) = &DONE;
             let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -206,7 +206,7 @@ impl Pending {
         // drawn whole with its base pipeline until then ([`ready`]), which
         // shows (dithered clouds flickering).
         let keep_quad = !compute && keeps_quad_variant(self.base.is_some(), commit_low);
-        // One the title created during its world's load (`LARP_KEEP_WORLD_LOAD`)
+        // One the title created during its world's load (`VI_KEEP_WORLD_LOAD`)
         // is made and kept too, as if a draw had asked for it, under the same
         // commit guard as the drawn ones and the quad mask variants.
         let world = !compute && kept_under_commit_guard(self.world.load(Ordering::Relaxed), commit_low);
@@ -471,9 +471,9 @@ fn keep_drawn_pipelines_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
         // The same reading as the preload run's own check (`preload_asked`),
-        // so `LARP_PRELOAD=0 ` (cmd keeps the space) is a normal run here too.
-        let preload = preload_asked(std::env::var("LARP_PRELOAD").ok().as_deref());
-        !preload && parse_keep_drawn_pipelines(std::env::var("LARP_KEEP_DRAWN_PIPELINES").ok().as_deref())
+        // so `VI_PRELOAD=0 ` (cmd keeps the space) is a normal run here too.
+        let preload = preload_asked(std::env::var("VI_PRELOAD").ok().as_deref());
+        !preload && parse_keep_drawn_pipelines(std::env::var("VI_KEEP_DRAWN_PIPELINES").ok().as_deref())
     })
 }
 
@@ -578,7 +578,7 @@ fn drawn_before(key: &str) -> bool {
             let drawn = super::created::drawn();
             tracing::info!(
                 count = drawn.len(),
-                "pipelines: graphics pipelines draws asked for in earlier runs are kept resident (LARP_KEEP_DRAWN_PIPELINES=0 to disable)"
+                "pipelines: graphics pipelines draws asked for in earlier runs are kept resident (VI_KEEP_DRAWN_PIPELINES=0 to disable)"
             );
             drawn
         })
@@ -639,7 +639,7 @@ fn keeps_quad_variant(is_quad_variant: bool, commit_low: bool) -> bool {
 /// Whether a pipeline `wanted` resident is kept: not while the Windows
 /// commit headroom is below the drawn-pipeline floor
 /// ([`refresh_drawn_commit_guard`]). The one guard of the quad mask variants
-/// ([`keeps_quad_variant`]) and of the world's load (`LARP_KEEP_WORLD_LOAD`,
+/// ([`keeps_quad_variant`]) and of the world's load (`VI_KEEP_WORLD_LOAD`,
 /// [`world_load_may_mark`]).
 fn kept_under_commit_guard(wanted: bool, commit_low: bool) -> bool {
     wanted && !commit_low
@@ -669,8 +669,8 @@ fn keep_graphics_pipelines() -> bool {
 
 /// The pipeline worker count asked for in the settings file's `[layer]`
 /// `preload_threads`, set once at startup (`vi_sp run` reads it there, as it
-/// reads `keep_graphics_pipelines`). `LARP_PRELOAD_THREADS` (or
-/// `LARP_PRELOAD_CPU`) still wins over it in [`worker_count`].
+/// reads `keep_graphics_pipelines`). `VI_PRELOAD_THREADS` (or
+/// `VI_PRELOAD_CPU`) still wins over it in [`worker_count`].
 static PRELOAD_THREADS: OnceLock<Option<String>> = OnceLock::new();
 
 /// Sets the settings file's pipeline worker count before any host pipelines
@@ -1080,12 +1080,12 @@ enum BudgetedWait {
 /// - `lasting` pipelines (compute + `BAKE_PIXEL_SHADERS`, including lasting
 ///   quad mask variants) always use `DefaultPath`.
 /// - Non-lasting quad mask variants are never waited for unless
-///   `LARP_QUAD_VARIANT_WAIT=1` ([`quad_variant_waits`], #1640) — and even then
-///   skip the budget under `LARP_PIPELINE_WAIT_MS` (#1277) because
+///   `VI_QUAD_VARIANT_WAIT=1` ([`quad_variant_waits`], #1640) — and even then
+///   skip the budget under `VI_PIPELINE_WAIT_MS` (#1277) because
 ///   `draw::State::quad_pipeline` falls back to the base pipeline.
-/// - Without `LARP_PIPELINE_WAIT_MS` (unset or `0`), all other pipelines use
+/// - Without `VI_PIPELINE_WAIT_MS` (unset or `0`), all other pipelines use
 ///   `DefaultPath`.
-/// - Under `LARP_PIPELINE_WAIT_MS > 0`:
+/// - Under `VI_PIPELINE_WAIT_MS > 0`:
 ///   - First miss (`dropped_frame == NO_DROPPED_FRAME`) spends up to `budget`
 ///     so fast PSOs still complete in-frame.
 ///   - Same-frame repeats (`frame <= dropped_frame`, also covering any earlier
@@ -1117,7 +1117,7 @@ fn budgeted_wait(
 }
 
 /// Whether a draw waits for its quad mask variant (`Pending::quad_of`)
-/// being made, `LARP_QUAD_VARIANT_WAIT=1` (the earlier behaviour). By
+/// being made, `VI_QUAD_VARIANT_WAIT=1` (the earlier behaviour). By
 /// default it does not: a variant not made yet is made on the thread that
 /// waits for it, the title's, a graphics compile of up to 2.7 s in one run
 /// at sea with the whole frame held. Drawn with its base pipeline meanwhile,
@@ -1126,9 +1126,9 @@ fn budgeted_wait(
 fn quad_variant_waits() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = std::env::var("LARP_QUAD_VARIANT_WAIT").as_deref() == Ok("1");
+        let on = std::env::var("VI_QUAD_VARIANT_WAIT").as_deref() == Ok("1");
         if on {
-            tracing::info!("pipelines: draws wait for their quad mask variant being made (LARP_QUAD_VARIANT_WAIT)");
+            tracing::info!("pipelines: draws wait for their quad mask variant being made (VI_QUAD_VARIANT_WAIT)");
         }
         on
     })
@@ -1191,16 +1191,16 @@ fn parse_wait_budget(raw: Option<&str>) -> Option<Duration> {
     (ms > 0).then(|| Duration::from_millis(ms))
 }
 
-/// Opt-in per-frame wait budget (`LARP_PIPELINE_WAIT_MS=<ms>`) for
+/// Opt-in per-frame wait budget (`VI_PIPELINE_WAIT_MS=<ms>`) for
 /// non-lasting graphics pipelines. Unset or 0 keeps the default wait path.
 fn pipeline_wait_budget() -> Option<Duration> {
     static BUDGET: OnceLock<Option<Duration>> = OnceLock::new();
     *BUDGET.get_or_init(|| {
-        let budget = parse_wait_budget(std::env::var("LARP_PIPELINE_WAIT_MS").ok().as_deref());
+        let budget = parse_wait_budget(std::env::var("VI_PIPELINE_WAIT_MS").ok().as_deref());
         if let Some(d) = budget {
             tracing::info!(
                 budget_ms = d.as_millis() as u64,
-                "pipelines: graphics pipelines use opt-in per-frame wait budget (LARP_PIPELINE_WAIT_MS)"
+                "pipelines: graphics pipelines use opt-in per-frame wait budget (VI_PIPELINE_WAIT_MS)"
             );
         }
         budget
@@ -1245,7 +1245,7 @@ pub(crate) fn feed_watchdog_at(at: usize) {
 
 /// Whether the watchdog is fed for the whole run and not only while a title
 /// thread waits for a pipeline: with GPU-based validation on
-/// (`LARP_D3D12_GBV` with the debug layer; [`crate::host::d3d12_gbv_on`]). Validation
+/// (`VI_D3D12_GBV` with the debug layer; [`crate::host::d3d12_gbv_on`]). Validation
 /// patches every shader, a pipeline's first use then takes a third of a
 /// second to a second with no title thread in [`wait_for`], and the
 /// world's first frame outlasts the watchdog's 30 seconds (one run
@@ -1743,7 +1743,7 @@ pub(crate) fn shared(p: Pending) -> Arc<Pending> {
 }
 
 /// Hands `p` to the workers unless it is queued or made, or one of its
-/// shaders is skipped (`LARP_SKIP_PIPELINES`).
+/// shaders is skipped (`VI_SKIP_PIPELINES`).
 fn queue(p: &Arc<Pending>) {
     // One made and released already has its blob: its first draw makes it,
     // unless the title created it during its world's load: a blob on disk
@@ -1770,7 +1770,7 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
     CREATED[usize::from(p.computes())].fetch_add(1, Ordering::Relaxed);
     let p = shared(p);
     // The world's load (after the menu's hold, before the render phases):
-    // kept once made (`LARP_KEEP_WORLD_LOAD=1`, opt-in). Otherwise these
+    // kept once made (`VI_KEEP_WORLD_LOAD=1`, opt-in). Otherwise these
     // are made and let go with nothing asking, and the world's first frames
     // make them again at their draws (139 in the first second of one run, a
     // 1.6 s frame).
@@ -1788,14 +1788,14 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
         p.world.store(true, Ordering::Relaxed);
     }
     queue(&p);
-    // `LARP_QUAD_PREWARM`: a creation before the render phases (the menu's
+    // `VI_QUAD_PREWARM`: a creation before the render phases (the menu's
     // set, the world's load) has its quad mask variant queued with it, so
     // that the hold and the load make both, and keep it (`keeps_quad_variant`,
     // under the commit guard). Without it, on a start with no list of
     // variants (a new install) each variant's first draw finds none: drawn
     // whole with its base pipeline until the workers have made it
     // (`BudgetedWait::SkipQuadVariant`, the dithered fade-in flickering), or
-    // made on the draw thread with `LARP_QUAD_VARIANT_WAIT=1`. `shared` and
+    // made on the draw thread with `VI_QUAD_VARIANT_WAIT=1`. `shared` and
     // the queue hand back the one already queued or made, so a variant is
     // never queued twice.
     if quad_prewarm()
@@ -1846,7 +1846,7 @@ fn world_load_may_mark(marked: u64, commit_low: bool) -> bool {
     kept_under_commit_guard(marked < WORLD_LOAD_MAX, commit_low)
 }
 
-/// Whether `LARP_KEEP_WORLD_LOAD` keeps the pipelines made for the world's
+/// Whether `VI_KEEP_WORLD_LOAD` keeps the pipelines made for the world's
 /// load: opt-in, only when it is `1`.
 fn parse_keep_world_load(value: Option<&str>) -> bool {
     value.is_some_and(|v| v.trim() == "1")
@@ -1854,7 +1854,7 @@ fn parse_keep_world_load(value: Option<&str>) -> bool {
 
 fn keep_world_load() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| parse_keep_world_load(std::env::var("LARP_KEEP_WORLD_LOAD").ok().as_deref()))
+    *ON.get_or_init(|| parse_keep_world_load(std::env::var("VI_KEEP_WORLD_LOAD").ok().as_deref()))
 }
 
 /// The detour of the title's render-phase build is placed
@@ -1870,7 +1870,7 @@ static HOLD_ENDED_MS: AtomicU64 = AtomicU64::new(0);
 const WORLD_LOAD_WINDOW_MS: u64 = 600_000;
 
 /// The menu's hold ended: opens the world-load window ([`in_world_load`]).
-/// The clock is read only with `LARP_KEEP_WORLD_LOAD=1`.
+/// The clock is read only with `VI_KEEP_WORLD_LOAD=1`.
 fn note_hold_ended() {
     if keep_world_load() {
         HOLD_ENDED_MS.store(crate::host::now_ms().max(1), Ordering::Relaxed);
@@ -1901,7 +1901,7 @@ fn in_world_load(hooked: bool, hold: bool, phases_done: bool, hold_ended_ms: u64
 /// keys a previous draw requested. Many pipelines share render targets
 /// with fading draws but never use the mask. A first request for a new
 /// variant is handled by [`ready`], including its usual cache lookup.
-/// `LARP_QUAD_PREWARM=1` ([`quad_prewarm`]) adds the variant of every
+/// `VI_QUAD_PREWARM=1` ([`quad_prewarm`]) adds the variant of every
 /// pipeline that can take the mask.
 fn listed() {
     HOLD.store(true, Ordering::Relaxed);
@@ -1919,14 +1919,14 @@ fn listed() {
             let p = shared(pending);
             queue(&p);
             queued += 1;
-            // `LARP_QUAD_PREWARM=1`: also every pipeline that can take the
+            // `VI_QUAD_PREWARM=1`: also every pipeline that can take the
             // quad sample mask (the title's dithered fade-in), not only those
             // an earlier run's draw asked a variant of. An unseen variant is
             // not ready at its first fade-in draw: since v1.2.1 that draw is
             // drawn whole with the base pipeline until the workers have made
             // it (by default), or waits for it to be compiled on the draw
             // thread, 0.3-1.8 s each (83 of one run's 93 in-play compiles),
-            // with `LARP_QUAD_VARIANT_WAIT=1`. Prewarmed, it is made here and
+            // with `VI_QUAD_VARIANT_WAIT=1`. Prewarmed, it is made here and
             // kept (`keeps_quad_variant`), so it is ready. Guessing is why it
             // is opt-in: #109 narrowed the startup prewarm to the variants
             // used before, as guessed ones caused real creations on warm
@@ -1976,7 +1976,7 @@ fn listed() {
     progress();
 }
 
-/// `LARP_QUAD_PREWARM=1`: [`listed`] and [`created`] also prewarm the quad
+/// `VI_QUAD_PREWARM=1`: [`listed`] and [`created`] also prewarm the quad
 /// mask variant of every pipeline that can take the mask
 /// (`GraphicsState::takes_quad_mask`), not only those a draw asked for in an
 /// earlier run. Opt-in: upstream's #109 narrowed the startup prewarm to
@@ -1987,21 +1987,21 @@ fn listed() {
 fn quad_prewarm() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = parse_quad_prewarm(std::env::var("LARP_QUAD_PREWARM").ok().as_deref());
+        let on = parse_quad_prewarm(std::env::var("VI_QUAD_PREWARM").ok().as_deref());
         if on {
-            tracing::info!("pipelines (LARP_QUAD_PREWARM): quad mask variants of every depth-tested triangle pipeline are prewarmed");
+            tracing::info!("pipelines (VI_QUAD_PREWARM): quad mask variants of every depth-tested triangle pipeline are prewarmed");
         }
         on
     })
 }
 
-/// The value of `LARP_QUAD_PREWARM`: on only for `1`.
+/// The value of `VI_QUAD_PREWARM`: on only for `1`.
 fn parse_quad_prewarm(value: Option<&str>) -> bool {
     value.is_some_and(|v| v.trim() == "1")
 }
 
 /// Quad mask variants queued with their pipeline's creation before the
-/// render phases (`LARP_QUAD_PREWARM`).
+/// render phases (`VI_QUAD_PREWARM`).
 static QUAD_AT_CREATION: AtomicU64 = AtomicU64::new(0);
 
 /// Whether [`listed`] has queued all it had.
@@ -2094,7 +2094,7 @@ pub fn wait_until_all_made() {
         tracing::info!(
             world_load_kept = WORLD_LOAD_KEPT.load(Ordering::Relaxed),
             world_load_marked = WORLD_LOAD_MARKED.load(Ordering::Relaxed),
-            "pipelines (LARP_KEEP_WORLD_LOAD): the world's load is over"
+            "pipelines (VI_KEEP_WORLD_LOAD): the world's load is over"
         );
     }
 }
@@ -2318,10 +2318,10 @@ fn progress() {
                     if quad_prewarm() {
                         tracing::info!(
                             quad_variants_at_creation = QUAD_AT_CREATION.load(Ordering::Relaxed),
-                            "pipelines (LARP_QUAD_PREWARM): quad mask variants queued with their pipeline's creation"
+                            "pipelines (VI_QUAD_PREWARM): quad mask variants queued with their pipeline's creation"
                         );
                     }
-                    if preload_asked(std::env::var("LARP_PRELOAD").ok().as_deref()) {
+                    if preload_asked(std::env::var("VI_PRELOAD").ok().as_deref()) {
                         preload_done(made);
                     }
                 }
@@ -2703,7 +2703,7 @@ fn resolve_asked_workers(env: Option<&str>, setting: Option<&str>, logical: usiz
 /// On AMD under Windows, with the compiler guard asked for ([`guard_on`]),
 /// the default is capped at 8: the driver's compiler (amdxc64) crashes
 /// under parallel load. An explicit count still wins:
-/// `LARP_PRELOAD_THREADS` (or `LARP_PRELOAD_CPU`) sets one count for both:
+/// `VI_PRELOAD_THREADS` (or `VI_PRELOAD_CPU`) sets one count for both:
 /// `low`, `medium`, `high`, `max` or a number; where neither variable names
 /// a count, the settings file's `preload_threads` ([`resolve_asked_workers`])
 /// does, and where that asks for none the counts above stand.
@@ -2715,8 +2715,8 @@ fn worker_count() -> (usize, usize) {
     } else {
         default_workers_for(logical, ram_gib)
     };
-    let env_val = std::env::var("LARP_PRELOAD_THREADS")
-        .or_else(|_| std::env::var("LARP_PRELOAD_CPU"))
+    let env_val = std::env::var("VI_PRELOAD_THREADS")
+        .or_else(|_| std::env::var("VI_PRELOAD_CPU"))
         .ok();
     let asked = resolve_asked_workers(env_val.as_deref(), configured_preload_threads(), logical);
     let (mut workers, mut while_held) = match asked {
@@ -2732,7 +2732,7 @@ fn worker_count() -> (usize, usize) {
                 while_held,
                 logical,
                 "host pipeline workers: AMD default capped at 8 (amdxc64 compiler crashes, vi_sp #208; a count \
-                 from LARP_PRELOAD_THREADS or the settings file's preload_threads wins)"
+                 from VI_PRELOAD_THREADS or the settings file's preload_threads wins)"
             );
         }
     }
@@ -2800,11 +2800,11 @@ fn leaves(index: usize, steady: usize, holding: bool) -> bool {
 /// The host driver compiles on these threads: under Wine, vkd3d-proton's
 /// DXIL to SPIR-V translation recurses deep enough to pass 2 MiB on some of
 /// the title's programs (taken from the Darner fork, `0a7cc751e`).
-/// `LARP_WORKER_STACK_MB=<n>` sets it (`0`: the default); unset, 64 MiB
+/// `VI_WORKER_STACK_MB=<n>` sets it (`0`: the default); unset, 64 MiB
 /// under Wine, the default elsewhere. Reserved, not committed: it costs
 /// address space, not memory.
 fn worker_stack() -> Option<usize> {
-    let mb = std::env::var("LARP_WORKER_STACK_MB").ok().and_then(|v| v.trim().parse::<usize>().ok());
+    let mb = std::env::var("VI_WORKER_STACK_MB").ok().and_then(|v| v.trim().parse::<usize>().ok());
     match mb {
         Some(0) => None,
         Some(mb) => Some(mb.min(1024) << 20),
@@ -2828,10 +2828,10 @@ fn workers() -> bool {
 
 /// Whether the workers run at normal priority while the title is held at
 /// its menu ([`holding_input`]), and below normal only from then on.
-/// `LARP_PIPELINE_HOLD_PRIORITY=normal|below`.
+/// `VI_PIPELINE_HOLD_PRIORITY=normal|below`.
 fn raise_in_hold() -> bool {
     static RAISE: OnceLock<bool> = OnceLock::new();
-    *RAISE.get_or_init(|| parse_raise_in_hold(std::env::var("LARP_PIPELINE_HOLD_PRIORITY").ok().as_deref()))
+    *RAISE.get_or_init(|| parse_raise_in_hold(std::env::var("VI_PIPELINE_HOLD_PRIORITY").ok().as_deref()))
 }
 
 fn parse_raise_in_hold(value: Option<&str>) -> bool {
@@ -3211,10 +3211,10 @@ fn say_drained() {
 /// Breakable-glass alpha prepass pixel shader that crashes AMD's `amdxc64`
 /// shader compiler on RX 9060 XT / 9070 XT (RDNA 3/4). Skipped automatically
 /// on AMD GPUs under Windows (not under Wine, where RADV compiles it) unless
-/// `LARP_AMD_GLASS_PREPASS=1`; `0` skips it on any card.
+/// `VI_AMD_GLASS_PREPASS=1`; `0` skips it on any card.
 const AMD_GLASS_PREPASS: &str = "cad3ecfdcdcf2a7d";
 
-/// Parses `LARP_LEAVE_OUT` hashes (with an optional `0x` prefix) and invalid entries.
+/// Parses `VI_LEAVE_OUT` hashes (with an optional `0x` prefix) and invalid entries.
 fn parse_leave_out(value: Option<&str>) -> (Vec<String>, Vec<String>) {
     let mut hashes = Vec::new();
     let mut invalid = Vec::new();
@@ -3239,17 +3239,17 @@ fn parse_leave_out(value: Option<&str>) -> (Vec<String>, Vec<String>) {
     (hashes, invalid)
 }
 
-/// Shader hashes whose pipelines are skipped via `LARP_LEAVE_OUT=<hash>[,...]`.
+/// Shader hashes whose pipelines are skipped via `VI_LEAVE_OUT=<hash>[,...]`.
 fn leave_out() -> &'static [String] {
     static HASHES: OnceLock<Vec<String>> = OnceLock::new();
     HASHES.get_or_init(|| {
-        let value = std::env::var("LARP_LEAVE_OUT").ok();
+        let value = std::env::var("VI_LEAVE_OUT").ok();
         let (hashes, invalid) = parse_leave_out(value.as_deref());
         if !invalid.is_empty() {
             tracing::warn!(
                 invalid = ?invalid,
                 valid = hashes.len(),
-                "LARP_LEAVE_OUT ignored invalid shader hash entries"
+                "VI_LEAVE_OUT ignored invalid shader hash entries"
             );
         }
         hashes
@@ -3258,7 +3258,7 @@ fn leave_out() -> &'static [String] {
 
 fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
     static ASKED: OnceLock<Option<bool>> = OnceLock::new();
-    let asked = *ASKED.get_or_init(|| vi_sp_core::switch::asked("LARP_AMD_GLASS_PREPASS"));
+    let asked = *ASKED.get_or_init(|| vi_sp_core::switch::asked("VI_AMD_GLASS_PREPASS"));
     let skip = glass_skipped(asked, || {
         static IS_WINDOWS_AMD: OnceLock<bool> = OnceLock::new();
         *IS_WINDOWS_AMD.get_or_init(|| !crate::host::on_wine() && crate::host::host().is_some_and(|h| h.is_amd()))
@@ -3268,7 +3268,7 @@ fn amd_glass_left_out(shaders: &[Arc<Shader>]) -> bool {
         .any(|s| s.hash.eq_ignore_ascii_case(AMD_GLASS_PREPASS))
 }
 
-/// Whether the glass prepass is left out, by `LARP_AMD_GLASS_PREPASS`
+/// Whether the glass prepass is left out, by `VI_AMD_GLASS_PREPASS`
 /// (`asked`: an on word keeps it, an off word leaves it out), else where AMD's
 /// Windows compiler runs (`windows_amd`).
 fn glass_skipped(asked: Option<bool>, windows_amd: impl FnOnce() -> bool) -> bool {
@@ -3277,10 +3277,10 @@ fn glass_skipped(asked: Option<bool>, windows_amd: impl FnOnce() -> bool) -> boo
 
 fn left_out(shaders: &[Arc<Shader>]) -> Option<&'static str> {
     if !leave_out().is_empty() && shaders.iter().any(|s| leave_out().contains(&s.hash)) {
-        return Some("named in LARP_LEAVE_OUT");
+        return Some("named in VI_LEAVE_OUT");
     }
     if amd_glass_left_out(shaders) {
-        return Some("AMD amdxc64 breakable-glass prepass crash workaround (LARP_AMD_GLASS_PREPASS=1 keeps it)");
+        return Some("AMD amdxc64 breakable-glass prepass crash workaround (VI_AMD_GLASS_PREPASS=1 keeps it)");
     }
     None
 }
@@ -3300,13 +3300,13 @@ static SKIPPED_BAD: AtomicU64 = AtomicU64::new(0);
 static GUARD_CAUGHT: AtomicU64 = AtomicU64::new(0);
 
 /// The keys of the pipelines the driver's compiler crashed or hung on.
-/// Loaded on first use; `LARP_WARM_BAD=0` leaves the file unread.
+/// Loaded on first use; `VI_WARM_BAD=0` leaves the file unread.
 static BAD_KEYS: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// Whether `warm-bad.txt` is ignored (`LARP_WARM_BAD=0`, or another off
+/// Whether `warm-bad.txt` is ignored (`VI_WARM_BAD=0`, or another off
 /// word of [`vi_sp_core::switch`]; an empty or other value keeps it read).
 fn warm_bad_disabled() -> bool {
-    vi_sp_core::switch::asked("LARP_WARM_BAD") == Some(false)
+    vi_sp_core::switch::asked("VI_WARM_BAD") == Some(false)
 }
 
 /// Whether the host GPU is an AMD card (read-only use of the existing host
@@ -3445,7 +3445,7 @@ fn is_bad_key(key: &str) -> bool {
 }
 
 /// Whether the driver's compiler crashes are caught (on x86_64 only): when
-/// asked for (`LARP_COMPILER_GUARD=1`), unset as
+/// asked for (`VI_COMPILER_GUARD=1`), unset as
 /// [`vi_sp_shader::emit::WINDOWS_AMD_DEFAULTS`] says. The crashes are
 /// AMD's Windows driver's (`amdxc64.dll`), with whose other defaults it goes.
 fn guard_on() -> bool {
@@ -3454,7 +3454,7 @@ fn guard_on() -> bool {
     // address, which it reads on x86_64 only.
     *ON.get_or_init(|| {
         guard_for(
-            vi_sp_core::switch::asked("LARP_COMPILER_GUARD"),
+            vi_sp_core::switch::asked("VI_COMPILER_GUARD"),
             cfg!(target_arch = "x86_64"),
         )
     })
@@ -3556,7 +3556,7 @@ fn guard_start() {
         unsafe {
             AddVectoredExceptionHandler(1, Some(compiler_crashed));
         }
-        tracing::info!("the driver's compiler crashing on a worker is caught (LARP_COMPILER_GUARD is on)");
+        tracing::info!("the driver's compiler crashing on a worker is caught (VI_COMPILER_GUARD is on)");
     });
 }
 
@@ -3682,7 +3682,7 @@ fn watch() {
                 crate::host::fail(format_args!(
                     "pipelines: none created in {} s since the driver's compiler crashed, with {} in the making: \
                      the driver is stuck where the crash left it. The pipeline it crashed on is in warm-bad.txt, \
-                     and the next run passes over it (LARP_COMPILER_GUARD is on)",
+                     and the next run passes over it (VI_COMPILER_GUARD is on)",
                     STUCK_AFTER_CRASH.as_secs(),
                     making_now()
                 ));
@@ -3706,7 +3706,7 @@ fn lost(slot: usize) {
         shaders = ?p.shaders,
         rip = format_args!("{:#x}", FAULT_RIP[slot].load(Ordering::Relaxed)),
         address = format_args!("{:#x}", FAULT_ADDR[slot].load(Ordering::Relaxed)),
-        "the driver's compiler crashed making a pipeline: it is left out, the worker is replaced (LARP_COMPILER_GUARD is on)"
+        "the driver's compiler crashed making a pipeline: it is left out, the worker is replaced (VI_COMPILER_GUARD is on)"
     );
     // Left out for the rest of this run either way.
     let known = bad_keys(|keys| !keys.insert(p.key.clone()));
@@ -3750,7 +3750,7 @@ fn lost(slot: usize) {
     if caught > MAX_GUARD_REPLACEMENTS {
         crate::host::fail(format_args!(
             "pipelines: the driver's compiler crashed {caught} times in this run; each crash is noted in warm-bad.txt \
-             and a pipeline that crashes it in two runs is left out from then on (LARP_COMPILER_GUARD is on)"
+             and a pipeline that crashes it in two runs is left out from then on (VI_COMPILER_GUARD is on)"
         ));
     } else if !spawn_worker() {
         tracing::warn!("no worker to take the place of the one the compiler crashed under");
@@ -3760,15 +3760,15 @@ fn lost(slot: usize) {
 /// Workers [`lost`] replaces in one run before the run is ended.
 const MAX_GUARD_REPLACEMENTS: u64 = 4;
 
-/// `LARP_PRELOAD=1` (off unless set): the run only makes the pipelines the
+/// `VI_PRELOAD=1` (off unless set): the run only makes the pipelines the
 /// list of earlier runs names, then leaves before any input, once the
 /// list and the blobs are on disk; the next start finds them all and its
-/// hold at the menu is short. `LARP_PRELOAD_FLUSH_S` (default 120): how long
+/// hold at the menu is short. `VI_PRELOAD_FLUSH_S` (default 120): how long
 /// it waits at most for the blob writer before leaving.
 fn preload_done(made: u64) {
     super::blobs::save_created();
     // The blobs are written by their own thread: until it has none left.
-    let limit = Duration::from_secs(flush_limit_s(std::env::var("LARP_PRELOAD_FLUSH_S").ok().as_deref()));
+    let limit = Duration::from_secs(flush_limit_s(std::env::var("VI_PRELOAD_FLUSH_S").ok().as_deref()));
     let began = Instant::now();
     while !flushed(super::blobs::queued_writes(), began.elapsed(), limit) {
         std::thread::sleep(Duration::from_millis(100));
@@ -3780,16 +3780,16 @@ fn preload_done(made: u64) {
 
 const PRELOAD_FLUSH_S: u64 = 120;
 
-/// Whether `LARP_PRELOAD`'s value asks for a preload run, which leaves
+/// Whether `VI_PRELOAD`'s value asks for a preload run, which leaves
 /// before any input: only `1` (or `on`, `true`, `yes`), case and
 /// surrounding whitespace ignored. Anything else, empty and `0 ` (cmd
-/// keeps the space in `set LARP_PRELOAD=0 && ...`) among them, is a
+/// keeps the space in `set VI_PRELOAD=0 && ...`) among them, is a
 /// normal run.
 fn preload_asked(value: Option<&str>) -> bool {
     value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
 }
 
-/// `LARP_PRELOAD_FLUSH_S`'s value in seconds, [`PRELOAD_FLUSH_S`] when unset or not a number.
+/// `VI_PRELOAD_FLUSH_S`'s value in seconds, [`PRELOAD_FLUSH_S`] when unset or not a number.
 fn flush_limit_s(value: Option<&str>) -> u64 {
     value.and_then(|s| s.trim().parse().ok()).unwrap_or(PRELOAD_FLUSH_S)
 }
@@ -4142,7 +4142,7 @@ mod tests {
     #[test]
     fn preload_runs_only_when_asked_for() {
         assert!(!preload_asked(None));
-        // `set LARP_PRELOAD=0 && vi_sp ...` in cmd keeps the space before `&&`.
+        // `set VI_PRELOAD=0 && vi_sp ...` in cmd keeps the space before `&&`.
         for off in ["0", "0 ", " 0", "", " ", "off", "OFF", "false", "no"] {
             assert!(!preload_asked(Some(off)), "{off:?}");
         }
@@ -4529,7 +4529,7 @@ mod tests {
     #[test]
     fn quad_mask_variants_skip_wait_budget_and_same_frame_retries_skip_in_flight() {
         let b = Some(Duration::from_millis(8));
-        // With LARP_QUAD_VARIANT_WAIT=1, an unset budget keeps the default path.
+        // With VI_QUAD_VARIANT_WAIT=1, an unset budget keeps the default path.
         for lasting in [false, true] {
             for is_quad in [false, true] {
                 for dropped_frame in [u64::MAX, 10, 11] {
@@ -5097,7 +5097,7 @@ mod tests {
         assert_eq!(warm_or_make(true, || panic!("undescribed"), || p.release_if_unasked(false), || Some(1)), Some(Some(1)));
     }
 
-    /// One kept resident (the world's load, `LARP_KEEP_WORLD_LOAD`, or any
+    /// One kept resident (the world's load, `VI_KEEP_WORLD_LOAD`, or any
     /// other reason) is not made only for its blob, so the manifest never
     /// passes it over unless the commit guard clears retention.
     #[test]

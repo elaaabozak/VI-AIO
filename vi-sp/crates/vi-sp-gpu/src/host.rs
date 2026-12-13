@@ -120,7 +120,7 @@ pub(crate) struct Host {
     /// The size of a render target descriptor, for the slots of the
     /// threads' own view heaps ([`TargetViews`]; the depth heap has one).
     rtv_size: u32,
-    /// With `LARP_D3D12_DEBUG` on: the debug layer's messages.
+    /// With `VI_D3D12_DEBUG` on: the debug layer's messages.
     messages: Option<ID3D12InfoQueue>,
     presenter: Mutex<Option<Presenter>>,
     /// Per-host-queue stack of open PIX `BeginEvent` scopes tagged by
@@ -912,7 +912,7 @@ mod oversized_generation_tests {
             ),
             "{said}"
         );
-        assert!(said.contains("LARP_RESOLUTION=2560x1440"), "{said}");
+        assert!(said.contains("VI_RESOLUTION=2560x1440"), "{said}");
         // 4K in a 1080p window: three quarters.
         assert!(close(
             downscaled((3840, 2160), (1920, 1080)).unwrap().2,
@@ -929,11 +929,11 @@ mod oversized_generation_tests {
         // A framed window on a 1440p screen: the client is not a size the
         // setting takes, and 2560x1440 does not fit in it.
         let said = oversized_generation_warning((3840, 2160), (2560, 1377), OFFERED).unwrap();
-        assert!(said.contains("LARP_RESOLUTION=1920x1080 or the F10 Resolution row (#2445)"), "{said}");
+        assert!(said.contains("VI_RESOLUTION=1920x1080 or the F10 Resolution row (#2445)"), "{said}");
         assert!(!said.contains("2560x1377 or"), "{said}");
         // A 1366x768 screen: 1280x720.
         let said = oversized_generation_warning((1920, 1080), (1366, 768), OFFERED).unwrap();
-        assert!(said.contains("LARP_RESOLUTION=1280x720"), "{said}");
+        assert!(said.contains("VI_RESOLUTION=1280x720"), "{said}");
         // An exact fit is named as it is.
         assert_eq!(fitting_size(OFFERED, (2560, 1440)), Some((2560, 1440)));
         // A wide client takes the widest that fits, by pixels.
@@ -944,10 +944,10 @@ mod oversized_generation_tests {
     fn a_window_no_offered_size_fits_in_is_told_so() {
         let said = oversized_generation_warning((3840, 2160), (1000, 600), OFFERED).unwrap();
         assert!(said.contains("No output size the title offers fits in this window"), "{said}");
-        assert!(!said.contains("LARP_RESOLUTION="), "{said}");
+        assert!(!said.contains("VI_RESOLUTION="), "{said}");
         // Sizes not known yet: no number is named.
         let said = oversized_generation_warning((3840, 2160), (2560, 1377), &[]).unwrap();
-        assert!(said.contains("a size no larger than the window: LARP_RESOLUTION or"), "{said}");
+        assert!(said.contains("a size no larger than the window: VI_RESOLUTION or"), "{said}");
     }
 
     #[test]
@@ -1005,7 +1005,7 @@ mod oversized_generation_tests {
         // Oversized output in a readable window: the warning, naming the
         // largest offered size the window shows whole.
         let said = generation_warning(1, packed(3840, 2160), Some((2560, 1440)), OFFERED).unwrap();
-        assert!(said.contains("LARP_RESOLUTION=2560x1440"), "{said}");
+        assert!(said.contains("VI_RESOLUTION=2560x1440"), "{said}");
     }
 }
 
@@ -1153,7 +1153,7 @@ pub(crate) fn copy_line(frames: f64) {
     let mb = |v: u64| v as f64 / 1e6 / frames;
     let class = |k: CopyClass| (n(c[2 * k as usize]), mb(c[2 * k as usize + 1]));
     let [h, o, t, w] = [CopyClass::Heap, CopyClass::Object, CopyClass::Taken, CopyClass::Pieces].map(class);
-    // With `LARP_CARD_TIMES` an INFO line: what the copy queue carries over the bus each frame.
+    // With `VI_CARD_TIMES` an INFO line: what the copy queue carries over the bus each frame.
     macro_rules! copy_say {
         ($($t:tt)*) => {
             if crate::cardzones::times() { tracing::info!($($t)*) } else { tracing::debug!($($t)*) }
@@ -1277,17 +1277,17 @@ pub(crate) fn ram_idle_ms(avail_phys: Option<u64>) -> u64 {
 }
 
 /// The least free physical RAM, in MiB, for making new host copies
-/// (`LARP_HOST_RAM_FLOOR_MB`, default 768; `0` turns the gate off).
+/// (`VI_HOST_RAM_FLOOR_MB`, default 768; `0` turns the gate off).
 /// Ported from Kelvaroq's 0091 host RAM floor: a run there died
 /// `E_OUTOFMEMORY` with commit still showing 1,682 MB free but only
 /// 147 MB of RAM resident — commit charge is not the resource that ran
 /// out.
 fn host_ram_floor_mb() -> u64 {
     static FLOOR: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    *FLOOR.get_or_init(|| host_ram_floor_from(std::env::var("LARP_HOST_RAM_FLOOR_MB").ok().as_deref()))
+    *FLOOR.get_or_init(|| host_ram_floor_from(std::env::var("VI_HOST_RAM_FLOOR_MB").ok().as_deref()))
 }
 
-/// `LARP_HOST_RAM_FLOOR_MB`'s value: the megabyte count it parses to
+/// `VI_HOST_RAM_FLOOR_MB`'s value: the megabyte count it parses to
 /// (default 768, junk reads as the default).
 fn host_ram_floor_from(value: Option<&str>) -> u64 {
     value
@@ -1363,7 +1363,7 @@ fn should_sweep_before_submit(behind: bool, now: u64, last_swept: u64) -> bool {
 }
 
 /// Whether [`Host::sweep`] runs now: with no flights in the air, at once;
-/// behind flights, once a second, or with `settle` (`LARP_SWEEP_SETTLE=1`)
+/// behind flights, once a second, or with `settle` (`VI_SWEEP_SETTLE=1`)
 /// after [`SWEEP_SETTLE_MS`] as [`should_sweep_before_submit`] says.
 fn sweep_due(behind: bool, settle: bool, now: u64, last_swept: u64) -> bool {
     if !behind || settle {
@@ -1406,33 +1406,33 @@ pub(crate) fn started() -> u64 {
     STARTED.load(Ordering::Acquire)
 }
 
-/// `LARP_D3D12_DEBUG`: whether the D3D12 debug layer is asked for. Read once
+/// `VI_D3D12_DEBUG`: whether the D3D12 debug layer is asked for. Read once
 /// per run, so device creation and the pipeline watchdog see one answer.
 pub(crate) fn d3d12_debug_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| vi_sp_core::switch::on("LARP_D3D12_DEBUG"))
+    *ON.get_or_init(|| vi_sp_core::switch::on("VI_D3D12_DEBUG"))
 }
 
-/// `LARP_D3D12_GBV`: whether GPU-based validation is asked for, which acts
+/// `VI_D3D12_GBV`: whether GPU-based validation is asked for, which acts
 /// only with the debug layer on ([`d3d12_debug_on`]). Read once per run.
 pub(crate) fn d3d12_gbv_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        // Read `LARP_D3D12_GBV` first: behind `&&` it was never read (and
+        // Read `VI_D3D12_GBV` first: behind `&&` it was never read (and
         // never warned on an unknown word) when the debug layer was off.
-        let gbv = vi_sp_core::switch::on("LARP_D3D12_GBV");
+        let gbv = vi_sp_core::switch::on("VI_D3D12_GBV");
         d3d12_debug_on() && gbv
     })
 }
 
-/// `LARP_NOTE_BUFFERS=1`: whether host objects of 1 MiB or more are
+/// `VI_NOTE_BUFFERS=1`: whether host objects of 1 MiB or more are
 /// logged as they are made and as they go ([`note_buffer`], [`note_texture`]).
 fn notes_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LARP_NOTE_BUFFERS").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("VI_NOTE_BUFFERS").is_some_and(|v| v == "1"))
 }
 
-/// `LARP_NOTE_BUFFERS=1`: a log line for each host buffer of 1 MiB or
+/// `VI_NOTE_BUFFERS=1`: a log line for each host buffer of 1 MiB or
 /// more as it is made (what it is for, its size, its address on the card),
 /// and one as the host destroys it ([`Gone`]), to name the objects whose
 /// memory a fault report's address lay in: the report lists every range
@@ -1447,7 +1447,7 @@ pub(crate) fn note_buffer(what: &'static str, buffer: &ID3D12Resource, size: u64
     Gone::attach(buffer, what, format!("size={size} at={at:#x}"));
 }
 
-/// `LARP_NOTE_BUFFERS=1`: as [`note_buffer`], for a host texture of 1 MiB
+/// `VI_NOTE_BUFFERS=1`: as [`note_buffer`], for a host texture of 1 MiB
 /// or more (by the host's allocation size). D3D12 gives a texture no address
 /// on the card: the fault report names its range by the image's size, levels
 /// and format, so its line gives those.
@@ -1876,7 +1876,7 @@ fn bury(finished: u64) {
 }
 
 /// Immediately offloads an already-settled release-only object to `vi-sp-reaper`
-/// when `LARP_OPT_RELEASE_HELD` is active and within budget; else drops inline.
+/// when `VI_OPT_RELEASE_HELD` is active and within budget; else drops inline.
 pub(crate) fn reap_now<T: Send + 'static>(bytes: usize, object: T) {
     if crate::perf_flags::opt_release_held()
         && bytes <= REAPER_BYTE_BUDGET
@@ -2363,7 +2363,7 @@ static CARD_CLOCK_WATCHED: [std::sync::atomic::AtomicBool; 2] =
 /// ([`CARD_CLOCK_WATCHED`]).
 ///
 /// The line is at debug, which a release build does not log, except with
-/// `LARP_CARD_TIMES` set ([`crate::cardzones::times`]): asked for, it is at
+/// `VI_CARD_TIMES` set ([`crate::cardzones::times`]): asked for, it is at
 /// info, so a release play.log can tell the card idle behind the submitting
 /// thread from a queue standing at a wait for the other.
 fn card_clock_line(frames: f64, ms: f64) -> Option<f64> {
@@ -2607,7 +2607,7 @@ pub(crate) fn frame_thread() {
 }
 
 /// Ends the run on a host GPU failure: what failed, the removal reason and
-/// the debug layer's first error, if any (`LARP_D3D12_DEBUG=1` names
+/// the debug layer's first error, if any (`VI_D3D12_DEBUG=1` names
 /// the command, on a D3D12 that has the layer).
 pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
     let mut text = what.to_string();
@@ -2628,7 +2628,7 @@ pub(crate) fn fail(what: std::fmt::Arguments) -> ! {
         match host.log_messages() {
             Some(first) => text.push_str(&format!("; debug layer: {first}")),
             None if host.messages.is_none() => text.push_str(
-                "; no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; \
+                "; no debug layer messages (VI_D3D12_DEBUG=1, where the D3D12 has the layer; \
                  vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and \
                  VKD3D_DEBUG=err)",
             ),
@@ -2716,7 +2716,7 @@ pub(crate) fn host() -> Option<&'static Host> {
     HOST.get_or_init(|| match create() {
         Ok(host) => {
             // Shader capabilities first: a card refused for them is not
-            // told that `LARP_ALLOW_NO_RT` bypasses the ray-tracing check.
+            // told that `VI_ALLOW_NO_RT` bypasses the ray-tracing check.
             let verdict =
                 require_shader_caps(&host.device).and_then(|()| require_ray_queries(&host.device));
             match verdict {
@@ -2920,7 +2920,7 @@ fn shader_caps_refusal(missing_barycentrics: bool, missing_mesh_shaders: bool, w
 /// Refuses a host device missing `SV_Barycentrics` or mesh shaders (SM 6.6):
 /// `Err` is the refusal's text, and `host()` stops the run
 /// ([`refuse_unsupported_gpu`]). Runs before `require_ray_queries`, so cards
-/// without these capabilities are not told `LARP_ALLOW_NO_RT=1` can bypass
+/// without these capabilities are not told `VI_ALLOW_NO_RT=1` can bypass
 /// them.
 fn require_shader_caps(device: &ID3D12Device) -> Result<(), String> {
     let barycentrics = barycentrics_supported(device);
@@ -3089,7 +3089,7 @@ fn shader_caps_refusal_names_missing_caps_and_cards() {
             ] {
                 assert!(msg.contains(part), "{part:?} in {msg}");
             }
-            assert!(!msg.contains("LARP_ALLOW_NO_RT"), "{msg}");
+            assert!(!msg.contains("VI_ALLOW_NO_RT"), "{msg}");
             assert!(!msg.contains("nodxr"), "{msg}");
             assert!(!msg.to_ascii_lowercase().contains("dxr"), "{msg}");
             if wine {
@@ -3112,7 +3112,7 @@ enum RayQueries {
     Partial,
     /// The tier could not be read: the run goes on, host ray tracing off.
     Unknown,
-    /// No ray tracing, run anyway (`LARP_ALLOW_NO_RT`).
+    /// No ray tracing, run anyway (`VI_ALLOW_NO_RT`).
     AllowedWithout,
     /// No ray tracing: the run stops before the title stalls or crashes in
     /// its first 3D scene.
@@ -3121,7 +3121,7 @@ enum RayQueries {
 
 /// The verdict for a device whose ray-tracing tier (`D3D12_RAYTRACING_TIER`,
 /// e.g. 11 for 1.1) is `tier` (`None`: the query failed), given
-/// `LARP_ALLOW_NO_RT`.
+/// `VI_ALLOW_NO_RT`.
 fn ray_queries(tier: Option<i32>, allow_without: bool) -> RayQueries {
     match tier {
         None => RayQueries::Unknown,
@@ -3163,7 +3163,7 @@ fn ray_queries_refusal(tier: i32, wine: bool) -> String {
         "host device: unsupported GPU: it reports no DirectX ray tracing (DXR tier {}), and vi_sp needs DXR \
          (tier 1.1 for full lighting); without it the title stalls or crashes once it reaches its first 3D scene. \
          This is a missing GPU capability, not a lost device. GPUs below DXR 1.1 (GTX 10- and 16-series, \
-         RX 5000 / RDNA 1, many integrated GPUs) are not supported: {SUPPORTED_GPUS}. LARP_ALLOW_NO_RT=1 starts \
+         RX 5000 / RDNA 1, many integrated GPUs) are not supported: {SUPPORTED_GPUS}. VI_ALLOW_NO_RT=1 starts \
          the title anyway, with host ray tracing off.{}",
         tier_text(tier),
         if wine { WINE_TIER } else { "" }
@@ -3179,7 +3179,7 @@ fn ray_queries_partial(wine: bool) -> String {
     )
 }
 
-/// Refuses a host device with no ray tracing, unless `LARP_ALLOW_NO_RT`
+/// Refuses a host device with no ray tracing, unless `VI_ALLOW_NO_RT`
 /// allows it: the title's ray-traced work would otherwise be dropped and the
 /// title led into a stall or crash. `Err` is the refusal's text, and `host()`
 /// stops the run ([`refuse_unsupported_gpu`]). Warns at tier 1.0 or when the
@@ -3188,7 +3188,7 @@ fn ray_queries_partial(wine: bool) -> String {
 fn require_ray_queries(device: &ID3D12Device) -> Result<(), String> {
     let tier = raytracing_tier(device);
     let wine = on_wine();
-    match ray_queries(tier, vi_sp_core::switch::on("LARP_ALLOW_NO_RT")) {
+    match ray_queries(tier, vi_sp_core::switch::on("VI_ALLOW_NO_RT")) {
         RayQueries::Supported => {}
         RayQueries::Partial => tracing::warn!("{}", ray_queries_partial(wine)),
         RayQueries::Unknown => {
@@ -3196,7 +3196,7 @@ fn require_ray_queries(device: &ID3D12Device) -> Result<(), String> {
         }
         RayQueries::AllowedWithout => tracing::warn!(
             tier = %tier_text(tier.unwrap_or(0)),
-            "host device: no DXR, run anyway (LARP_ALLOW_NO_RT): host ray tracing is off and its work is \
+            "host device: no DXR, run anyway (VI_ALLOW_NO_RT): host ray tracing is off and its work is \
              dropped; expect stalls or a crash in 3D scenes"
         ),
         RayQueries::Refused => return Err(ray_queries_refusal(tier.unwrap_or(0), wine)),
@@ -3226,7 +3226,7 @@ fn only_a_device_without_ray_tracing_is_refused() {
 #[test]
 fn the_refusal_names_the_tier_the_cards_and_the_way_round() {
     let native = ray_queries_refusal(D3D12_RAYTRACING_TIER_NOT_SUPPORTED.0, false);
-    for part in ["DXR tier 0.0", "tier 1.1", "RX 5000", "LARP_ALLOW_NO_RT=1", "not a lost device", SUPPORTED_GPUS] {
+    for part in ["DXR tier 0.0", "tier 1.1", "RX 5000", "VI_ALLOW_NO_RT=1", "not a lost device", SUPPORTED_GPUS] {
         assert!(native.contains(part), "{part:?} in {native}");
     }
     assert!(!native.contains("vkd3d"), "{native}");
@@ -3403,15 +3403,15 @@ fn create() -> windows::core::Result<Host> {
                 Ok(()) => match &layer {
                     Some(l) => {
                         l.EnableDebugLayer();
-                        tracing::info!("D3D12 debug layer: on (LARP_D3D12_DEBUG)");
+                        tracing::info!("D3D12 debug layer: on (VI_D3D12_DEBUG)");
                     }
                     None => tracing::warn!(
-                        "D3D12 debug layer: not available, no interface (LARP_D3D12_DEBUG)"
+                        "D3D12 debug layer: not available, no interface (VI_D3D12_DEBUG)"
                     ),
                 },
-                Err(e) => tracing::warn!(error = %e, "D3D12 debug layer: not available (LARP_D3D12_DEBUG)"),
+                Err(e) => tracing::warn!(error = %e, "D3D12 debug layer: not available (VI_D3D12_DEBUG)"),
             }
-            // GPU-based validation (`LARP_D3D12_GBV`): out-of-range
+            // GPU-based validation (`VI_D3D12_GBV`): out-of-range
             // descriptor heap indices and the like become messages naming
             // the command instead of page faults. Without state tracking
             // (directly indexed textures are not transitioned).
@@ -3420,10 +3420,10 @@ fn create() -> windows::core::Result<Host> {
             {
                 if let Ok(d1) = l.cast::<ID3D12Debug1>() {
                     d1.SetEnableGPUBasedValidation(true);
-                    tracing::info!("D3D12 debug layer: GPU-based validation on (LARP_D3D12_GBV)");
+                    tracing::info!("D3D12 debug layer: GPU-based validation on (VI_D3D12_GBV)");
                 } else {
                     tracing::warn!(
-                        "D3D12 debug layer: GPU-based validation not available (LARP_D3D12_GBV)"
+                        "D3D12 debug layer: GPU-based validation not available (VI_D3D12_GBV)"
                     );
                 }
                 if let Ok(d2) = l.cast::<ID3D12Debug2>() {
@@ -3442,12 +3442,12 @@ fn create() -> windows::core::Result<Host> {
             {
                 dred.SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
                 dred.SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
-                tracing::info!("device-removed data on (LARP_D3D12_DRED): breadcrumbs and page faults");
+                tracing::info!("device-removed data on (VI_D3D12_DRED): breadcrumbs and page faults");
             } else {
-                tracing::warn!("device-removed data asked (LARP_D3D12_DRED) but this D3D12 gave no settings for it");
+                tracing::warn!("device-removed data asked (VI_D3D12_DRED) but this D3D12 gave no settings for it");
             }
         }
-        // Streamline, only on explicit opt-in (`LARP_FG_BACKEND=streamline`):
+        // Streamline, only on explicit opt-in (`VI_FG_BACKEND=streamline`):
         // loaded before the device. Unset, nothing of it is loaded or run.
         if crate::slfg::backend_streamline() {
             crate::slfg::init();
@@ -3483,8 +3483,8 @@ fn create() -> windows::core::Result<Host> {
             .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut o1).cast(), size_of_val(&o1) as u32)
             .is_ok()
         {
-            let override_wave = std::env::var("LARP_HOST_MAX_WAVE")
-                .or_else(|_| std::env::var("LARP_HOST_WAVE"))
+            let override_wave = std::env::var("VI_HOST_MAX_WAVE")
+                .or_else(|_| std::env::var("VI_HOST_WAVE"))
                 .ok()
                 .and_then(|v| v.trim().parse::<u32>().ok())
                 .filter(|&w| w >= o1.WaveLaneCountMin && w <= o1.WaveLaneCountMax && w.is_power_of_two());
@@ -3544,19 +3544,19 @@ fn create() -> windows::core::Result<Host> {
         if let Some(programs) = vi_sp_shader::emit::no_live_quads_key() {
             tracing::info!(
                 programs,
-                "shader translation: killed pixels leave at the kill, not with their quad (LARP_NO_LIVE_QUADS; 0 turns it off)"
+                "shader translation: killed pixels leave at the kill, not with their quad (VI_NO_LIVE_QUADS; 0 turns it off)"
             );
         }
         let unread = vi_sp_shader::emit::no_live_quads_unread();
         if !unread.is_empty() {
             tracing::warn!(
                 ?unread,
-                "LARP_NO_LIVE_QUADS: entries that are no 16-digit shader hash (nor all); the value is read as unset unless all is in it"
+                "VI_NO_LIVE_QUADS: entries that are no 16-digit shader hash (nor all); the value is read as unset unless all is in it"
             );
         }
         // NVIDIA's graphics stages read user data at rows the driver cannot know
         // (`vi_sp_shader::emit::USER_ZERO`), whichever way the device was chosen;
-        // `LARP_HOST_FLOAT` only acts there too.
+        // `VI_HOST_FLOAT` only acts there too.
         let vendor = adapter
             .as_ref()
             .and_then(|a| a.GetDesc1().ok())
@@ -3572,13 +3572,13 @@ fn create() -> windows::core::Result<Host> {
         if vi_sp_shader::emit::ps_keep_waterfall_enabled() {
             tracing::info!(
                 default = ps_keep_waterfall_default,
-                "shader translation: keeping console pixel-shader waterfall loops (LARP_PS_KEEP_WATERFALL)"
+                "shader translation: keeping console pixel-shader waterfall loops (VI_PS_KEEP_WATERFALL)"
             );
         }
         if nvidia && vi_sp_shader::emit::host_float_bits() != 0 {
             tracing::info!(
                 bits = vi_sp_shader::emit::host_float_bits(),
-                "NVIDIA float forms enabled (LARP_HOST_FLOAT: FMax/FMin, med3 clamp, legacy_mul)"
+                "NVIDIA float forms enabled (VI_HOST_FLOAT: FMax/FMin, med3 clamp, legacy_mul)"
             );
         }
         if native {
@@ -3602,7 +3602,7 @@ fn create() -> windows::core::Result<Host> {
                     (false, false, "unknown")
                 }
             };
-            match vi_sp_core::switch::asked("LARP_UMA") {
+            match vi_sp_core::switch::asked("VI_UMA") {
                 Some(asked) => {
                     is_uma = asked;
                     source = "env";
@@ -3993,7 +3993,7 @@ pub(crate) struct HostList {
     notes: Mutex<Vec<Note>>,
     /// Open PIX `BeginEvent` depth currently recorded into `list` (for balanced `close`).
     pix_depth: std::sync::atomic::AtomicU32,
-    /// With `LARP_GPU_TIMING`: a GPU timestamp before each noted command
+    /// With `VI_GPU_TIMING`: a GPU timestamp before each noted command
     /// and at the end, and where they are read back.
     #[cfg(feature = "diagnostics")]
     stamps: OnceLock<Option<(ID3D12QueryHeap, ID3D12Resource)>>,
@@ -4565,7 +4565,7 @@ mod twin_copy_indices_tests {
     }
 }
 
-/// Whether device-removed data is on (`LARP_D3D12_DRED`, in every
+/// Whether device-removed data is on (`VI_D3D12_DRED`, in every
 /// build): the runtime keeps each list's commands by kind and how far the
 /// card came in it, and names what a faulting address lies in. A diagnostics
 /// build notes every command for it ([`HostList::note_op`]); a build
@@ -4574,7 +4574,7 @@ mod twin_copy_indices_tests {
 /// the card stood in.
 pub(crate) fn dred_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| vi_sp_core::switch::on("LARP_D3D12_DRED"))
+    *ON.get_or_init(|| vi_sp_core::switch::on("VI_D3D12_DRED"))
 }
 
 /// Indirect mesh dispatches since the last frame line: the largest group
@@ -4592,14 +4592,14 @@ static BUDGET_SPENT: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::ato
 /// all.
 static CLAMP_NOTES: [std::sync::atomic::AtomicU64; 2] = [const { std::sync::atomic::AtomicU64::new(0) }; 2];
 
-/// `LARP_GPU_TIMING`: whether the timing run is on. In every build a
+/// `VI_GPU_TIMING`: whether the timing run is on. In every build a
 /// queue's submissions then wait for the card one by one ([`late`] is off).
 /// In a diagnostics build each list of a submission also runs and is timed
 /// on its own, slow ones logged with their commands (the commands are noted
-/// with `LARP_D3D12_DRED` on). Read once per run.
+/// with `VI_D3D12_DRED` on). Read once per run.
 fn timing_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| vi_sp_core::switch::on("LARP_GPU_TIMING"))
+    *ON.get_or_init(|| vi_sp_core::switch::on("VI_GPU_TIMING"))
 }
 
 /// [`timing_on`] for the other modules.
@@ -4644,7 +4644,7 @@ pub(crate) fn heap_kind(resource: &ID3D12Resource) -> String {
 /// Whether host objects are named: with device-removed data on, whose
 /// report names the allocations a page fault hit; with NVIDIA's Aftermath
 /// on (`crate::aftermath`, a build with the `aftermath` feature), whose dump names the resource a faulting
-/// address lay in, alive or destroyed; or with `LARP_NAME_OBJECTS` on
+/// address lay in, alive or destroyed; or with `VI_NAME_OBJECTS` on
 /// (in every build), for a report taken outside the program: the same dump
 /// through Nsight's crash-dump monitor (under vkd3d-proton the names reach
 /// the driver only with `debug_utils` in `VKD3D_CONFIG`).
@@ -4659,10 +4659,10 @@ fn aftermath_wanted() -> bool {
 pub(crate) fn names_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        // Read `LARP_NAME_OBJECTS` first: behind `||` it was never read
+        // Read `VI_NAME_OBJECTS` first: behind `||` it was never read
         // (and never warned on an unknown word) when `dred_on` or Aftermath
         // already named objects.
-        let named = vi_sp_core::switch::on("LARP_NAME_OBJECTS");
+        let named = vi_sp_core::switch::on("VI_NAME_OBJECTS");
         dred_on() || aftermath_wanted() || named
     })
 }
@@ -5628,7 +5628,7 @@ impl Drop for Deferred {
 }
 
 /// Whether a queue's submissions go to the card without a wait for each:
-/// always but in the timing run (`LARP_GPU_TIMING`, [`timing_on`]), which
+/// always but in the timing run (`VI_GPU_TIMING`, [`timing_on`]), which
 /// waits for every list on its own, in a build without diagnostics too.
 ///
 /// Every submission was prepared, sent, waited for and copied back before
@@ -7680,7 +7680,10 @@ pub(crate) fn settle_now(why: usize) {
     if !late() {
         return;
     }
-    let Some(host) = host() else {
+    // Until the device is published no caller can have submitted flights.
+    // A CPU fence wait must not start (or block on) device initialization
+    // (adapted from skuza-oss/vodka 88d765f).
+    let Some(host) = HOST.get().and_then(Option::as_ref) else {
         return;
     };
     let locking = crate::submitzones::within(crate::submitzones::Kind::Lock);
@@ -8361,19 +8364,19 @@ fn hand_back(back: &[Declared]) {
 const INLINE_COPY_MAX_BYTES: u64 = 512 << 10;
 
 /// Whether small non-readback buffer copies in `GRAPHICS` submissions inline
-/// directly on the graphics queue (`LARP_INLINE_SMALL_COPIES=1`, UMA hosts
+/// directly on the graphics queue (`VI_INLINE_SMALL_COPIES=1`, UMA hosts
 /// only; off by default). Off until an inlined copy is ordered against later
 /// copies on the copy queue and against the compute queue: a copy-queue copy
 /// to the same range, or a compute submission, can otherwise run before it.
 fn inline_small_copies(host: &Host) -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
-    *ASKED.get_or_init(|| vi_sp_core::switch::on("LARP_INLINE_SMALL_COPIES")) && host.is_uma()
+    *ASKED.get_or_init(|| vi_sp_core::switch::on("VI_INLINE_SMALL_COPIES")) && host.is_uma()
 }
 
-/// `LARP_SWEEP_SETTLE=1`: restores the legacy 5 s full-GPU settle before `sweep()`.
+/// `VI_SWEEP_SETTLE=1`: restores the legacy 5 s full-GPU settle before `sweep()`.
 fn sweep_settle() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| vi_sp_core::switch::on("LARP_SWEEP_SETTLE"))
+    *ON.get_or_init(|| vi_sp_core::switch::on("VI_SWEEP_SETTLE"))
 }
 
 fn record_copy_stats(local: [u64; 2 * COPY_CLASSES], list_count: u64) {
@@ -8717,7 +8720,7 @@ impl Host {
     /// it back behind its writers, and no rule of the title's read so far
     /// orders a CPU write into it against that.
     ///
-    /// Unified path (`LARP_OPT_COPY_BATCH`): drains disjoint `pieces_send`,
+    /// Unified path (`VI_OPT_COPY_BATCH`): drains disjoint `pieces_send`,
     /// `small_send` (non-readback), and `heapfeed` copies into a single
     /// `copy_send_refs` submission with zero per-copy COM clones and batched retirement.
     fn small_and_heap_send(&self, number: u64, queue: usize) {
@@ -9186,6 +9189,7 @@ impl Host {
                             emit_run(&list, r_idx, &mut local);
                         }
                         list.Close()?;
+                        crate::residency::gate(&self.copy_queue);
                         self.copy_queue.ExecuteCommandLists(&[Some(list.cast()?)]);
                         Ok(())
                     })
@@ -9212,6 +9216,7 @@ impl Host {
                 crate::submitzones::host(|| -> windows::core::Result<()> {
                     emit_run(&list, r_idx, &mut local);
                     list.Close()?;
+                    crate::residency::gate(&self.copy_queue);
                     self.copy_queue.ExecuteCommandLists(&[Some(list.cast()?)]);
                     Ok(())
                 })
@@ -11541,7 +11546,11 @@ impl Host {
     /// graphics queue submissions or signals inside the display driver.
     #[inline]
     fn with_queue<R>(&self, queue: usize, f: impl FnOnce(&ID3D12CommandQueue) -> R) -> R {
-        with_graphics_lock_for(&self.graphics_queue_lock, queue, || f(&self.queues[queue]))
+        with_graphics_lock_for(&self.graphics_queue_lock, queue, || {
+            // Behind the residency of textures made since (`crate::residency`).
+            crate::residency::gate(&self.queues[queue]);
+            f(&self.queues[queue])
+        })
     }
 
     /// Presents `swap_chain` while holding `graphics_queue_lock` so the
@@ -11628,7 +11637,7 @@ impl Host {
 
     /// Runs [`sweep`] outside `self.submitted.lock()` before a submission starts:
     /// immediately when no flights are in the air, and while flights stay in the
-    /// air once a second (after [`SWEEP_SETTLE_MS`] with `LARP_SWEEP_SETTLE=1`;
+    /// air once a second (after [`SWEEP_SETTLE_MS`] with `VI_SWEEP_SETTLE=1`;
     /// [`sweep_due`]).
     fn sweep(&self, late: bool) {
         tick();
@@ -12192,7 +12201,7 @@ impl Host {
             working(was_working);
             return Some((submitted, sent));
         }
-        // Diagnostics: each list on its own, timed (`LARP_GPU_TIMING`).
+        // Diagnostics: each list on its own, timed (`VI_GPU_TIMING`).
         #[cfg(feature = "diagnostics")]
         let groups: Vec<&[Option<ID3D12CommandList>]> = if timed {
             firsts
@@ -12408,7 +12417,7 @@ impl Host {
         None
     }
 
-    /// With `LARP_D3D12_DRED`: the faulting address and the allocations
+    /// With `VI_D3D12_DRED`: the faulting address and the allocations
     /// it lies in (by the names we give them) or the title memory copy just
     /// below it; for each list that did not finish, the command it stopped
     /// at and what the draws and dispatches in flight there run (the whole
@@ -12470,7 +12479,7 @@ impl Host {
                 // (0x887A0004), which reads like the removal's reason: it is not.
                 Err(_) if !dred_on() => {
                     text.push_str(
-                        "; no breadcrumbs: device-removed data is off (LARP_D3D12_DRED=1 records the command \
+                        "; no breadcrumbs: device-removed data is off (VI_D3D12_DRED=1 records the command \
                          each list stopped at and the faulting address)",
                     );
                     return text;
@@ -13313,7 +13322,7 @@ impl HostList {
     }
 
     /// Records a title PIX `SetMarker` with UTF-16LE NUL-terminated `name`.
-    /// Under `LARP_D3D12_DRED`, keeps `notes` (and timestamp stamps) aligned
+    /// Under `VI_D3D12_DRED`, keeps `notes` (and timestamp stamps) aligned
     /// with D3D12's `D3D12_AUTO_BREADCRUMB_OP_SETMARKER` breadcrumb history.
     pub(crate) fn pix_set_marker(&self, name: &str) {
         let notes = dred_on().then(|| self.notes.lock().unwrap_or_else(|e| e.into_inner()));
@@ -14524,7 +14533,7 @@ struct Gathered {
     to: usize,
     /// The ranges to bring up to date exactly (`Step::Exact`).
     exact: Vec<(usize, usize)>,
-    /// With `LARP_ASK_WHY=1`: the plain refreshes (address, bytes, who
+    /// With `VI_ASK_WHY=1`: the plain refreshes (address, bytes, who
     /// asked) and the exact ones (`crate::askwhy`), in order.
     #[cfg(feature = "diagnostics")]
     members: Vec<(usize, usize, Ask)>,
@@ -14905,7 +14914,7 @@ fn flights_of(line: &Line) -> Vec<&Flight> {
 /// pipelines (the title's programs it binds, and of the layer's own passes
 /// the host ray-tracing builds and position copies) and, for the
 /// first `noted` flights in a diagnostics build, the commands it noted
-/// (`LARP_D3D12_DRED`). `what` heads every line; `error` says them as
+/// (`VI_D3D12_DRED`). `what` heads every line; `error` says them as
 /// errors, else as warnings.
 fn say_flights(flights: &[&Flight], what: &str, noted: usize, error: bool) {
     macro_rules! say {
@@ -15479,24 +15488,24 @@ pub(crate) fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
 const BUFFERS: u32 = 2;
 
 /// The swap chain's back buffers: Streamline's count when it owns the swap
-/// chain, else [`swap_buffers`] of `LARP_SWAP_BUFFERS` and of frame
+/// chain, else [`swap_buffers`] of `VI_SWAP_BUFFERS` and of frame
 /// generation as the settings ask for it (`settings.ini`, the menu or
-/// `LARP_FRAME_GENERATION`) or run it.
+/// `VI_FRAME_GENERATION`) or run it.
 fn buffers() -> u32 {
     if crate::slfg::ready() {
         return crate::slfg::buffers();
     }
     static ASKED: OnceLock<Option<u32>> = OnceLock::new();
     let asked = *ASKED.get_or_init(|| {
-        let asked = asked_buffers(std::env::var("LARP_SWAP_BUFFERS").ok().as_deref());
+        let asked = asked_buffers(std::env::var("VI_SWAP_BUFFERS").ok().as_deref());
         let (least, most) = (SWAP_BUFFERS.start(), SWAP_BUFFERS.end());
         match &asked {
             AskedBuffers::OutOfRange(n) => tracing::warn!(
-                "LARP_SWAP_BUFFERS: {n} is outside {least} to {most}, {} back buffers are used",
+                "VI_SWAP_BUFFERS: {n} is outside {least} to {most}, {} back buffers are used",
                 asked.count().unwrap_or(BUFFERS)
             ),
             AskedBuffers::NotANumber(text) => tracing::warn!(
-                "LARP_SWAP_BUFFERS: {text:?} is not a number of back buffers from {least} to {most}, \
+                "VI_SWAP_BUFFERS: {text:?} is not a number of back buffers from {least} to {most}, \
                  ignored"
             ),
             AskedBuffers::Unset | AskedBuffers::Count(_) => {}
@@ -15524,7 +15533,7 @@ fn generation_wanted(running: u32, asked: u32) -> bool {
     running > 0 || asked > 0
 }
 
-/// The back buffers for a swap chain vi_sp owns: the count `LARP_SWAP_BUFFERS`
+/// The back buffers for a swap chain vi_sp owns: the count `VI_SWAP_BUFFERS`
 /// asked for, else 3 on a Wine UMA host with frame generation
 /// ([`frame_generation_wanted`]), which avoids waits to acquire a back buffer
 /// there, else 2.
@@ -15532,10 +15541,10 @@ fn swap_buffers(asked: Option<u32>, wine_uma: bool, generating: bool) -> u32 {
     asked.unwrap_or(if wine_uma && generating { 3 } else { BUFFERS })
 }
 
-/// The back buffers `LARP_SWAP_BUFFERS` can ask for.
+/// The back buffers `VI_SWAP_BUFFERS` can ask for.
 const SWAP_BUFFERS: std::ops::RangeInclusive<u32> = 2..=4;
 
-/// What `LARP_SWAP_BUFFERS` says ([`asked_buffers`]).
+/// What `VI_SWAP_BUFFERS` says ([`asked_buffers`]).
 #[derive(Debug, PartialEq)]
 enum AskedBuffers {
     /// Unset or empty.
@@ -15561,7 +15570,7 @@ impl AskedBuffers {
     }
 }
 
-/// What the `LARP_SWAP_BUFFERS` value `text` says.
+/// What the `VI_SWAP_BUFFERS` value `text` says.
 fn asked_buffers(text: Option<&str>) -> AskedBuffers {
     let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
         return AskedBuffers::Unset;
@@ -15624,12 +15633,12 @@ fn fitting_size(offered: &[(u32, u32)], client: (u32, u32)) -> Option<(u32, u32)
 /// a size the resolution setting takes (`offered`, its choices): the
 /// largest the window shows whole, or that none does. A window's client
 /// area is seldom one of them (a framed window is the screen less its
-/// title bar), and `LARP_RESOLUTION` refuses other sizes.
+/// title bar), and `VI_RESOLUTION` refuses other sizes.
 fn oversized_generation_warning(output: (u32, u32), client: (u32, u32), offered: &[(u32, u32)]) -> Option<String> {
     let (kw, kh, surplus) = downscaled(output, client)?;
     let advice = match fitting_size(offered, client) {
-        Some((w, h)) => format!("Set the output to a size the window shows whole: LARP_RESOLUTION={w}x{h} or the F10 Resolution row"),
-        None if offered.is_empty() => "Set the output to a size no larger than the window: LARP_RESOLUTION or the F10 Resolution row".to_owned(),
+        Some((w, h)) => format!("Set the output to a size the window shows whole: VI_RESOLUTION={w}x{h} or the F10 Resolution row"),
+        None if offered.is_empty() => "Set the output to a size no larger than the window: VI_RESOLUTION or the F10 Resolution row".to_owned(),
         None => "No output size the title offers fits in this window: make the window larger, or use borderless or fullscreen".to_owned(),
     };
     Some(format!(
@@ -16089,6 +16098,7 @@ impl Meter {
         );
         crate::overlay::perf::second(busy, copy_mb);
         crate::hostmem::second();
+        crate::heaps::second();
         crate::sessionwatch::second(elapsed.as_secs_f64(), fps, gpu, draws);
         crate::heapfeed::line(frames);
         copy_line(frames);
@@ -16342,10 +16352,10 @@ impl Meter {
 }
 
 /// The release this executable was built as, for the window's caption and the log: what
-/// `LARP_BUILD` said when it was compiled (a release build sets it, as `v1.2.4-amd`), or
+/// `VI_BUILD` said when it was compiled (a release build sets it, as `v1.2.4-amd`), or
 /// "dev" for any other build.
 pub fn build_name() -> &'static str {
-    match option_env!("LARP_BUILD") {
+    match option_env!("VI_BUILD") {
         Some(name) if !name.trim().is_empty() => name.trim(),
         _ => "dev",
     }
@@ -16590,7 +16600,7 @@ mod meter_tests {
     }
 
     /// Set, to the test's name, in the process [`alone`] starts.
-    const ALONE: &str = "LARP_METER_TEST_ALONE";
+    const ALONE: &str = "VI_METER_TEST_ALONE";
 
     /// Runs `body` as the only test of a process of its own: the test
     /// binary started again for the test `name` of this module, so that no
@@ -16799,7 +16809,7 @@ mod meter_tests {
 
     /// Set in the process [`a_debug_second_leaves_the_host_uncreated`]
     /// starts again for itself.
-    const UNCREATED_CHILD: &str = "LARP_METER_TEST_UNCREATED_CHILD";
+    const UNCREATED_CHILD: &str = "VI_METER_TEST_UNCREATED_CHILD";
 
     /// A logged second at debug level, with the card's times asked for,
     /// creates no host device: its lines read the card's figures only from
@@ -16821,7 +16831,7 @@ mod meter_tests {
             // The second was logged at debug level, with the card's times.
             let lines = texts(&lines.lock().unwrap());
             line(&lines, "indirect mesh dispatches: ");
-            line(&lines, "the card's time by what ran (LARP_CARD_TIMES), ");
+            line(&lines, "the card's time by what ran (VI_CARD_TIMES), ");
             assert!(budget.starts_with("; the card's budget: "), "{budget}");
             assert!(
                 HOST.get().is_none(),
@@ -16836,7 +16846,7 @@ mod meter_tests {
                 "--test-threads=1",
             ])
             .env(UNCREATED_CHILD, "1")
-            .env("LARP_CARD_TIMES", "1")
+            .env("VI_CARD_TIMES", "1")
             .output()
             .expect("the test binary started again");
         let said = format!(
@@ -18229,7 +18239,7 @@ mod execute_own_retirement_tests {
         assert!(should_sweep_before_submit(true, 100 + SWEEP_SETTLE_MS + 1, 100));
     }
 
-    /// Behind flights the sweep runs once a second; with `LARP_SWEEP_SETTLE=1`
+    /// Behind flights the sweep runs once a second; with `VI_SWEEP_SETTLE=1`
     /// after the 5 s settle; with no flights at once.
     #[test]
     fn behind_flights_the_sweep_runs_once_a_second() {
@@ -18672,7 +18682,7 @@ impl Host {
                     std::mem::size_of::<windows::core::BOOL>() as u32,
                 )
             });
-            let no_tearing = std::env::var("LARP_NO_TEARING")
+            let no_tearing = std::env::var("VI_NO_TEARING")
                 .ok()
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"));
             // Also disable ALLOW_TEARING automatically if swap chain exceeds monitor resolution
@@ -18768,10 +18778,10 @@ impl Host {
                 tracing::warn!(error = %e, "window: DXGI still handles Alt+Enter (its full-screen state shows nothing)");
             }
             SHOWN_IN.store(hwnd.0 as usize, Ordering::Release);
-            // Apply startup display mode (`LARP_DISPLAY_MODE=borderless|fullscreen|windowed`)
+            // Apply startup display mode (`VI_DISPLAY_MODE=borderless|fullscreen|windowed`)
             // asynchronously via PostMessageW to the window thread so we never deadlock the
             // Win32 message loop from the render thread (Issue #31 & Wine PR #23).
-            let display_mode = std::env::var("LARP_DISPLAY_MODE")
+            let display_mode = std::env::var("VI_DISPLAY_MODE")
                 .or_else(|_| std::env::var("DARNER_DISPLAY_MODE"))
                 .unwrap_or_default()
                 .trim()
@@ -19352,7 +19362,7 @@ impl Host {
 
     /// [`Host::card_mapped_buffer`], with `uav` one shaders may also write
     /// (unordered access). Uses `D3D12_HEAP_TYPE_GPU_UPLOAD` when advertised,
-    /// or opt-in NVAPI CPU-visible VRAM (`nvapi_cvv = on` / `LARP_CVV=1`) on
+    /// or opt-in NVAPI CPU-visible VRAM (`nvapi_cvv = on` / `VI_CVV=1`) on
     /// discrete NVIDIA cards whose BAR1 exceeds 256 MiB (e.g. RTX 20 Turing
     /// with expanded BAR1 or Windows 10 / pre-24H2 RTX 30/40/50 with ReBAR).
     pub(crate) fn card_mapped_buffer_as(
@@ -19720,7 +19730,7 @@ impl Host {
 
 /// For adapters without device-removed data (the software one): the last
 /// commands each list of the failed submission noted (with
-/// `LARP_D3D12_DRED`).
+/// `VI_D3D12_DRED`).
 fn last_notes(runs: &[&HostList]) -> String {
     let mut text = String::new();
     for (i, r) in runs.iter().enumerate() {
@@ -20104,10 +20114,10 @@ static WINDOWED: Mutex<Option<Windowed>> = Mutex::new(None);
 /// monitor ([`Borderless::stays_short`]).
 #[derive(Clone, Copy)]
 struct Borderless {
-    /// `LARP_BORDERLESS_EXACT`: always cover the whole monitor.
+    /// `VI_BORDERLESS_EXACT`: always cover the whole monitor.
     exact: bool,
-    /// A swap chain bigger than the monitor, or `LARP_NO_TEARING` /
-    /// `LARP_BORDERLESS_COMPOSED`.
+    /// A swap chain bigger than the monitor, or `VI_NO_TEARING` /
+    /// `VI_BORDERLESS_COMPOSED`.
     composed: bool,
     /// Running under Wine ([`on_wine`]).
     wine: bool,
@@ -20184,9 +20194,9 @@ fn switch_borderless(hwnd: HWND) {
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !edges);
         let m = monitor.rcMonitor;
         // Only trim 1px off borderless height when the swap chain exceeds the monitor's
-        // dimensions (or opted in via LARP_NO_TEARING=1 / LARP_BORDERLESS_COMPOSED=1),
+        // dimensions (or opted in via VI_NO_TEARING=1 / VI_BORDERLESS_COMPOSED=1),
         // keeping full monitor height for normal native-resolution / G-SYNC setups
-        // (avoids Windows 11 taskbar auto-hide regressions). Opt out with LARP_BORDERLESS_EXACT=1.
+        // (avoids Windows 11 taskbar auto-hide regressions). Opt out with VI_BORDERLESS_EXACT=1.
         // Never under Wine, where the trim stops the window counting as full-screen
         // ([`Borderless::stays_short`]); the three switches are then ignored.
         let env_on = |name: &str| {
@@ -20195,10 +20205,10 @@ fn switch_borderless(hwnd: HWND) {
                 .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
         };
         let composed = OVERSIZED_SWAPCHAIN.load(Ordering::Relaxed)
-            || env_on("LARP_NO_TEARING")
-            || env_on("LARP_BORDERLESS_COMPOSED");
+            || env_on("VI_NO_TEARING")
+            || env_on("VI_BORDERLESS_COMPOSED");
         let short = Borderless {
-            exact: env_on("LARP_BORDERLESS_EXACT"),
+            exact: env_on("VI_BORDERLESS_EXACT"),
             composed,
             wine: on_wine(),
         }
@@ -20906,22 +20916,22 @@ mod switch_tests {
 
     /// Set in the process [`child`] starts, to what that process expects
     /// each switch to read as: `on` or `off`.
-    const EXPECT_DRED: &str = "LARP_SWITCH_TEST_EXPECT_DRED";
-    const EXPECT_NAMES: &str = "LARP_SWITCH_TEST_EXPECT_NAMES";
+    const EXPECT_DRED: &str = "VI_SWITCH_TEST_EXPECT_DRED";
+    const EXPECT_NAMES: &str = "VI_SWITCH_TEST_EXPECT_NAMES";
 
     /// Set in the process [`child_warn`] starts, to the case it runs:
     /// `names` or `gbv`.
-    const WARN_CASE: &str = "LARP_SWITCH_TEST_WARN_CASE";
+    const WARN_CASE: &str = "VI_SWITCH_TEST_WARN_CASE";
 
-    /// Starts this test binary again for this test, with `LARP_D3D12_DRED`
-    /// set to `dred` and `LARP_NAME_OBJECTS` to `name` (each read once per
+    /// Starts this test binary again for this test, with `VI_D3D12_DRED`
+    /// set to `dred` and `VI_NAME_OBJECTS` to `name` (each read once per
     /// process, so each value is tried in a process of its own), expecting
     /// `dred_on` and `names_on` to read as `expect_dred` and
     /// `expect_names`, and returns what it printed if it passed.
     ///
     /// The two switches are forced independently: with both set to the
     /// same value, `names_on` read `on` from `dred_on` alone and never
-    /// proved `LARP_NAME_OBJECTS` was read.
+    /// proved `VI_NAME_OBJECTS` was read.
     fn child(
         dred: &str,
         name: &str,
@@ -20939,8 +20949,8 @@ mod switch_tests {
             .env(EXPECT_DRED, expect_dred)
             .env(EXPECT_NAMES, expect_names)
             .env_remove(WARN_CASE)
-            .env("LARP_D3D12_DRED", dred)
-            .env("LARP_NAME_OBJECTS", name);
+            .env("VI_D3D12_DRED", dred)
+            .env("VI_NAME_OBJECTS", name);
         let out = command.output().expect("the test binary started again");
         let said = format!(
             "{}{}",
@@ -20958,7 +20968,7 @@ mod switch_tests {
     /// `=0`, `off`, `false`, `no` and an empty value leave a switch off,
     /// as unset does, where they once turned them on for any value; `=1`
     /// and `on` turn them on. Each switch is tried with the other forced
-    /// off, so `LARP_NAME_OBJECTS=on` is proved with `LARP_D3D12_DRED`
+    /// off, so `VI_NAME_OBJECTS=on` is proved with `VI_D3D12_DRED`
     /// off -- `names_on` cannot borrow its `on` from `dred_on`.
     #[test]
     fn set_switches_read_by_their_words() {
@@ -20972,27 +20982,27 @@ mod switch_tests {
                     "off" => false,
                     other => panic!("expect is {other:?}"),
                 };
-                assert_eq!(super::dred_on(), want(dred), "LARP_D3D12_DRED");
-                assert_eq!(super::names_on(), want(names), "LARP_NAME_OBJECTS");
+                assert_eq!(super::dred_on(), want(dred), "VI_D3D12_DRED");
+                assert_eq!(super::names_on(), want(names), "VI_NAME_OBJECTS");
             }
             (Err(_), Err(_)) => {
                 for value in ["0", "off", "false", "no", ""] {
                     child(value, "0", "off", "off").unwrap_or_else(|said| {
-                        panic!("LARP_D3D12_DRED={value:?} (LARP_NAME_OBJECTS=0) not off:\n{said}")
+                        panic!("VI_D3D12_DRED={value:?} (VI_NAME_OBJECTS=0) not off:\n{said}")
                     });
                     child("0", value, "off", "off").unwrap_or_else(|said| {
-                        panic!("LARP_NAME_OBJECTS={value:?} (LARP_D3D12_DRED=0) not off:\n{said}")
+                        panic!("VI_NAME_OBJECTS={value:?} (VI_D3D12_DRED=0) not off:\n{said}")
                     });
                 }
                 for value in ["1", "on"] {
                     // Names on through DRED alone (NAME_OBJECTS off).
                     child(value, "0", "on", "on").unwrap_or_else(|said| {
-                        panic!("LARP_D3D12_DRED={value:?} (LARP_NAME_OBJECTS=0) not on:\n{said}")
+                        panic!("VI_D3D12_DRED={value:?} (VI_NAME_OBJECTS=0) not on:\n{said}")
                     });
                     // Names on through NAME_OBJECTS alone (DRED off): the
                     // case two equal values could not discriminate.
                     child("0", value, "off", "on").unwrap_or_else(|said| {
-                        panic!("LARP_NAME_OBJECTS={value:?} (LARP_D3D12_DRED=0) not on:\n{said}")
+                        panic!("VI_NAME_OBJECTS={value:?} (VI_D3D12_DRED=0) not on:\n{said}")
                     });
                 }
             }
@@ -21067,10 +21077,10 @@ mod switch_tests {
             .env_remove(EXPECT_NAMES);
         match case {
             "names" => {
-                command.env("LARP_D3D12_DRED", "1").env("LARP_NAME_OBJECTS", "banana");
+                command.env("VI_D3D12_DRED", "1").env("VI_NAME_OBJECTS", "banana");
             }
             "gbv" => {
-                command.env("LARP_D3D12_DEBUG", "0").env("LARP_D3D12_GBV", "banana");
+                command.env("VI_D3D12_DEBUG", "0").env("VI_D3D12_GBV", "banana");
             }
             other => panic!("warn case is {other:?}"),
         }
@@ -21090,8 +21100,8 @@ mod switch_tests {
 
     /// An unknown switch word reads as on, with a warning -- even when an
     /// earlier operand already decides the answer the switch feeds:
-    /// `LARP_NAME_OBJECTS` behind `dred_on` in `names_on`, and
-    /// `LARP_D3D12_GBV` behind `d3d12_debug_on` in `d3d12_gbv_on`. Behind
+    /// `VI_NAME_OBJECTS` behind `dred_on` in `names_on`, and
+    /// `VI_D3D12_GBV` behind `d3d12_debug_on` in `d3d12_gbv_on`. Behind
     /// `||`/`&&` those reads never happened, so no warning was logged.
     #[test]
     fn unknown_words_warn_even_when_another_switch_decides() {
@@ -21104,18 +21114,18 @@ mod switch_tests {
         match std::env::var(WARN_CASE).as_deref() {
             Ok("names") => {
                 let (names, lines) = warned(super::names_on);
-                assert!(names, "LARP_NAME_OBJECTS=banana reads as on (DRED=1 names in any case)");
+                assert!(names, "VI_NAME_OBJECTS=banana reads as on (DRED=1 names in any case)");
                 assert!(
-                    warned_unknown(&lines, "LARP_NAME_OBJECTS"),
-                    "LARP_NAME_OBJECTS unknown word warned: {lines:?}"
+                    warned_unknown(&lines, "VI_NAME_OBJECTS"),
+                    "VI_NAME_OBJECTS unknown word warned: {lines:?}"
                 );
             }
             Ok("gbv") => {
                 let (gbv, lines) = warned(super::d3d12_gbv_on);
-                assert!(!gbv, "LARP_D3D12_GBV gates behind LARP_D3D12_DEBUG=0");
+                assert!(!gbv, "VI_D3D12_GBV gates behind VI_D3D12_DEBUG=0");
                 assert!(
-                    warned_unknown(&lines, "LARP_D3D12_GBV"),
-                    "LARP_D3D12_GBV unknown word warned: {lines:?}"
+                    warned_unknown(&lines, "VI_D3D12_GBV"),
+                    "VI_D3D12_GBV unknown word warned: {lines:?}"
                 );
             }
             Ok(other) => panic!("{WARN_CASE} is {other:?}"),
@@ -21132,10 +21142,10 @@ mod switch_tests {
 #[cfg(test)]
 mod timing_switch_tests {
     /// Set in the process [`child`] starts, to what that process expects
-    /// `LARP_GPU_TIMING` to read as: `on` or `off`.
-    const EXPECT: &str = "LARP_SWITCH_TEST_EXPECT";
+    /// `VI_GPU_TIMING` to read as: `on` or `off`.
+    const EXPECT: &str = "VI_SWITCH_TEST_EXPECT";
 
-    /// Starts this test binary again for this test, with `LARP_GPU_TIMING`
+    /// Starts this test binary again for this test, with `VI_GPU_TIMING`
     /// set to `value` (the switch is read once per process, so each value is
     /// tried in a process of its own), and returns what it printed if it
     /// did not pass.
@@ -21147,7 +21157,7 @@ mod timing_switch_tests {
                 "--test-threads=1",
             ])
             .env(EXPECT, expect)
-            .env("LARP_GPU_TIMING", value)
+            .env("VI_GPU_TIMING", value)
             .output()
             .expect("the test binary started again");
         let said = format!(
@@ -21163,7 +21173,7 @@ mod timing_switch_tests {
         }
     }
 
-    /// `LARP_GPU_TIMING=0`, `off`, `false`, `no` and an empty value leave
+    /// `VI_GPU_TIMING=0`, `off`, `false`, `no` and an empty value leave
     /// late submission on, as unset does, where they once turned it off in
     /// every build; `1` and `on` turn it off.
     #[test]
@@ -21557,7 +21567,7 @@ mod swap_buffer_tests {
     use super::{asked_buffers, frame_generation_wanted, generation_wanted, swap_buffers};
 
     /// Frame generation turned on in the settings (`settings.ini` or the
-    /// menu), with no `LARP_FRAME_GENERATION` in the environment, counts
+    /// menu), with no `VI_FRAME_GENERATION` in the environment, counts
     /// before its first generated picture; turned off, it does not. No
     /// other test in this crate asks for frame generation or reads what was
     /// asked; this one puts back what it found.

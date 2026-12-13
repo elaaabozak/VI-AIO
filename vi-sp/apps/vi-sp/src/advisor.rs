@@ -5,11 +5,11 @@
 //!    which can cause `0x887A0005` Device Lost crashes.
 //! 2. Whether desktop RAM is running below its SMBIOS rated speed (XMP/EXPO off).
 //!
-//! Set `LARP_NO_ADVISOR=1` to silence.
+//! Set `VI_NO_ADVISOR=1` to silence.
 
 #[cfg(windows)]
 pub fn check(heap: Option<Option<u32>>, own_exe: Option<&std::path::Path>) {
-    if vi_sp_hle::on_wine() || std::env::var("LARP_NO_ADVISOR").is_ok_and(|v| v.trim() == "1") {
+    if vi_sp_hle::on_wine() || std::env::var("VI_NO_ADVISOR").is_ok_and(|v| v.trim() == "1") {
         return;
     }
 
@@ -28,7 +28,7 @@ pub fn check(heap: Option<Option<u32>>, own_exe: Option<&std::path::Path>) {
 }
 
 /// Resolves the executable path for [`nv_heap_fix`], preferring `own_exe`
-/// captured before `LARP_HOST_NAME` masks `std::env::current_exe()`.
+/// captured before `VI_HOST_NAME` masks `std::env::current_exe()`.
 #[cfg(any(windows, test))]
 pub(crate) fn heap_fix_for(own_exe: Option<&std::path::Path>) -> String {
     let fallback;

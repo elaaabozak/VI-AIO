@@ -7,24 +7,24 @@
 //! device once it has chosen an adapter (`vi-sp-gpu` `host.rs`).
 //!
 //! Nothing here names the user or the machine: no computer or account name,
-//! no serial numbers, no addresses. A `LARP_*` variable whose value is a
+//! no serial numbers, no addresses. A `VI_*` variable whose value is a
 //! path is listed by its name alone.
 
 use std::path::Path;
 
-/// The release this executable was built as (`LARP_BUILD` at compile time),
+/// The release this executable was built as (`VI_BUILD` at compile time),
 /// or "dev".
 pub fn build_name() -> &'static str {
-    match option_env!("LARP_BUILD") {
+    match option_env!("VI_BUILD") {
         Some(name) if !name.trim().is_empty() => name.trim(),
         _ => "dev",
     }
 }
 
-/// The source commit `build.rs` found (`LARP_COMMIT`, else git's), or
+/// The source commit `build.rs` found (`VI_COMMIT`, else git's), or
 /// "unknown".
 pub fn commit() -> &'static str {
-    match option_env!("LARP_COMMIT_BUILT") {
+    match option_env!("VI_COMMIT_BUILT") {
         Some(commit) if !commit.trim().is_empty() => commit.trim(),
         _ => "unknown",
     }
@@ -131,16 +131,16 @@ fn is_path(value: &str) -> bool {
     value.contains(['\\', '/']) || value.as_bytes().get(1) == Some(&b':')
 }
 
-/// `launch ...`: the run's options, and the `LARP_*` variables set, by name
+/// `launch ...`: the run's options, and the `VI_*` variables set, by name
 /// and value except where the value is a path.
 fn launch_line(options: &str, env: &[(String, String)]) -> String {
     let mut vars: Vec<String> = env
         .iter()
-        .filter(|(name, _)| name.starts_with("LARP_"))
+        .filter(|(name, _)| name.starts_with("VI_"))
         .map(|(name, value)| if is_path(value) { format!("{name}=<path>") } else { format!("{name}={value}") })
         .collect();
     vars.sort();
-    let vars = if vars.is_empty() { "no LARP_* variable set".to_owned() } else { vars.join(" ") };
+    let vars = if vars.is_empty() { "no VI_* variable set".to_owned() } else { vars.join(" ") };
     format!("launch         {options}; {vars}")
 }
 
@@ -391,10 +391,10 @@ mod tests {
             memory: Some((32 << 30, 40 << 30)),
         };
         let env = [
-            ("LARP_PROMPTS".to_owned(), "keys".to_owned()),
+            ("VI_PROMPTS".to_owned(), "keys".to_owned()),
             ("PATH".to_owned(), r"C:\Windows".to_owned()),
-            ("LARP_DATA_DIR".to_owned(), r"D:\Users\Somebody\ViSp\data".to_owned()),
-            ("LARP_CONTROLS".to_owned(), "mnk".to_owned()),
+            ("VI_DATA_DIR".to_owned(), r"D:\Users\Somebody\ViSp\data".to_owned()),
+            ("VI_CONTROLS".to_owned(), "mnk".to_owned()),
         ];
         let lines = lines("v1.3.0-amd", "0123456789ab", Some((3, sha256(b"abc"))), &system, "--console series-s --execute", &env);
         assert_eq!(
@@ -405,7 +405,7 @@ mod tests {
                 "os             Windows 10.0 build 26100",
                 "cpu            AMD Ryzen 7 7800X3D 8-Core Processor, 16 logical processors",
                 "memory         32768 MB of RAM; commit limit 40960 MB (RAM and page file)",
-                "launch         --console series-s --execute; LARP_CONTROLS=mnk LARP_DATA_DIR=<path> LARP_PROMPTS=keys",
+                "launch         --console series-s --execute; VI_CONTROLS=mnk VI_DATA_DIR=<path> VI_PROMPTS=keys",
             ]
         );
         // Every line keeps the log's column: a name, then text from column 16.
@@ -446,7 +446,7 @@ mod tests {
                 "os             version unknown",
                 "cpu            model unknown",
                 "memory         unknown",
-                "launch         no option; no LARP_* variable set",
+                "launch         no option; no VI_* variable set",
             ]
         );
     }

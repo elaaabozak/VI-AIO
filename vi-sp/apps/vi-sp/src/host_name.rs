@@ -1,4 +1,4 @@
-//! `LARP_HOST_NAME=<file name>`: the name the process' main module goes by
+//! `VI_HOST_NAME=<file name>`: the name the process' main module goes by
 //! while mods load.
 //!
 //! Some proxy DLLs and mods only start in a host program they know: in
@@ -14,7 +14,7 @@
 
 /// The configured file name, if it is a usable one.
 pub fn configured() -> Option<String> {
-    let value = std::env::var("LARP_HOST_NAME").ok()?;
+    let value = std::env::var("VI_HOST_NAME").ok()?;
     let name = value.trim();
     if name.is_empty() {
         return None;
@@ -22,9 +22,9 @@ pub fn configured() -> Option<String> {
     if !valid(name) {
         tracing::warn!(
             value = name,
-            "LARP_HOST_NAME is not a plain file name (e.g. `host.exe`): ignored"
+            "VI_HOST_NAME is not a plain file name (e.g. `host.exe`): ignored"
         );
-        eprintln!("LARP_HOST_NAME={name} is not a plain file name: ignored.");
+        eprintln!("VI_HOST_NAME={name} is not a plain file name: ignored.");
         return None;
     }
     Some(name.to_owned())
@@ -72,7 +72,7 @@ fn rename_main_module(_name: &str) -> Option<()> {
     None
 }
 
-/// Keeps the main module under `LARP_HOST_NAME` until dropped (see `apply`).
+/// Keeps the main module under `VI_HOST_NAME` until dropped (see `apply`).
 pub struct Guard {
     /// Held for its drop, which restores the main module's name.
     #[cfg(windows)]
@@ -81,13 +81,13 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// The name the main module is shown under, if `LARP_HOST_NAME` took effect.
+    /// The name the main module is shown under, if `VI_HOST_NAME` took effect.
     pub fn shown_as(&self) -> Option<&str> {
         self.name.as_deref()
     }
 }
 
-/// Shows the main module as `LARP_HOST_NAME` when that is set and usable.
+/// Shows the main module as `VI_HOST_NAME` when that is set and usable.
 ///
 /// Call this before anything that can load a mod: a library loaded early (the
 /// NVIDIA API, queried at startup, for one)
@@ -103,9 +103,9 @@ pub fn apply() -> Guard {
     };
     let renamed = rename_main_module(&name);
     if renamed.is_some() {
-        tracing::info!(name = %name, "main module shown under LARP_HOST_NAME until the mods are loaded");
+        tracing::info!(name = %name, "main module shown under VI_HOST_NAME until the mods are loaded");
     } else {
-        tracing::warn!(name = %name, "LARP_HOST_NAME: main module entry not found, name unchanged");
+        tracing::warn!(name = %name, "VI_HOST_NAME: main module entry not found, name unchanged");
     }
     Guard {
         name: renamed.is_some().then_some(name),

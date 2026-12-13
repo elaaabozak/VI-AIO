@@ -3,7 +3,7 @@
 //! its Linux/NVIDIA fork "ultimate"), where it is the path that shows
 //! generated frames under Proton.
 //!
-//! `LARP_FG_BACKEND` picks the backend of DLSS frame generation:
+//! `VI_FG_BACKEND` picks the backend of DLSS frame generation:
 //!
 //! - `streamline` (opt-in, never the default): Streamline's `sl.interposer.dll`
 //!   and its plugins (`sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll`,
@@ -19,24 +19,24 @@
 //! - `ngx` (the default, on Windows and under Wine alike): vi_sp's own path, NGX's frame generation
 //!   evaluated by the layer and paced by its own thread ([`crate::dlssfg`]).
 //!
-//! `LARP_STREAMLINE_DIR` names the folder; without it the first of
+//! `VI_STREAMLINE_DIR` names the folder; without it the first of
 //! `<exe>\streamline` and `<exe>\dlss` that
-//! holds `sl.interposer.dll`. `LARP_STREAMLINE_VERIFY=0` skips the
-//! signature check of the interposer. `LARP_STREAMLINE_LOG=<folder>`:
-//! Streamline's own verbose log there. `LARP_SL_BUFFERS` (2..8, default 4):
+//! holds `sl.interposer.dll`. `VI_STREAMLINE_VERIFY=0` skips the
+//! signature check of the interposer. `VI_STREAMLINE_LOG=<folder>`:
+//! Streamline's own verbose log there. `VI_SL_BUFFERS` (2..8, default 4):
 //! back buffers of the swap chain while Streamline owns it.
 //!
 //! How many frames are generated follows the layer's frame generation
 //! setting (its menu: 2x to 6x), within what DLSS-G says this card gives.
 //! Anything missing leaves our plain present as it was, with a warning.
 //!
-//! With MFG Unlocker asked for (`LARP_MFG_UNLOCKER`), `LARP_FG_BACKEND` not
+//! With MFG Unlocker asked for (`VI_MFG_UNLOCKER`), `VI_FG_BACKEND` not
 //! set and Streamline's files found ([`find_runtime`]), `vi_sp run` picks
 //! this backend itself ([`prefer`]): the unlocker lets DLSS frame generation
 //! through only once Streamline has started (`slInit`, `slSetD3DDevice`),
 //! and refuses every creation on the `ngx` path (`0xBAD00001`).
 //!
-//! Without `LARP_FG_BACKEND=streamline` (or that pick) nothing of this module runs:
+//! Without `VI_FG_BACKEND=streamline` (or that pick) nothing of this module runs:
 //! [`init`] is not called, nothing is loaded, and every hook in
 //! `crate::host`, `crate::dlssfg` and `crate::reflex` sees it as off.
 
@@ -71,32 +71,32 @@ macro_rules! once {
 }
 
 /// Whether DLSS frame generation goes through Streamline: only with
-/// `LARP_FG_BACKEND=streamline` (or `sl`), or when `vi_sp run` picked it for
+/// `VI_FG_BACKEND=streamline` (or `sl`), or when `vi_sp run` picked it for
 /// MFG Unlocker ([`prefer`]). Else vi_sp's own NGX path, on Windows and
 /// under Wine alike.
 pub fn backend_streamline() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = asks_streamline(std::env::var_os("LARP_FG_BACKEND").as_deref());
+        let on = asks_streamline(std::env::var_os("VI_FG_BACKEND").as_deref());
         if on {
-            tracing::info!("frame generation: Streamline backend asked for (LARP_FG_BACKEND=streamline)");
+            tracing::info!("frame generation: Streamline backend asked for (VI_FG_BACKEND=streamline)");
         }
         on || PREFERRED.load(Acquire)
     })
 }
 
-/// `LARP_FG_BACKEND` names Streamline (`streamline` or `sl`), as
+/// `VI_FG_BACKEND` names Streamline (`streamline` or `sl`), as
 /// [`vi_sp_core::switch::word`] reads it.
 fn asks_streamline(value: Option<&std::ffi::OsStr>) -> bool {
     let backends = ["ngx", "streamline", "sl"];
-    let backend = vi_sp_core::switch::word_in("LARP_FG_BACKEND", value, &backends);
+    let backend = vi_sp_core::switch::word_in("VI_FG_BACKEND", value, &backends);
     matches!(backend, Some("streamline" | "sl"))
 }
 
 /// [`prefer`] was called.
 static PREFERRED: AtomicBool = AtomicBool::new(false);
 
-/// Picks the Streamline backend without `LARP_FG_BACKEND`: `vi_sp run` does
+/// Picks the Streamline backend without `VI_FG_BACKEND`: `vi_sp run` does
 /// when MFG Unlocker is asked for, the variable is not set and
 /// [`find_runtime`] found Streamline (the unlocker lets DLSS frame
 /// generation through only after Streamline's start). Call before the host
@@ -191,14 +191,14 @@ pub(crate) fn reflex_ready() -> bool {
 pub(crate) fn buffers() -> u32 {
     static N: OnceLock<u32> = OnceLock::new();
     *N.get_or_init(|| {
-        std::env::var("LARP_SL_BUFFERS").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|n| (2..=8).contains(n)).unwrap_or(4)
+        std::env::var("VI_SL_BUFFERS").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|n| (2..=8).contains(n)).unwrap_or(4)
     })
 }
 
-/// The folder Streamline is loaded from: `LARP_STREAMLINE_DIR`, else the
+/// The folder Streamline is loaded from: `VI_STREAMLINE_DIR`, else the
 /// first of the usual places that holds the interposer.
 pub fn dir() -> Option<PathBuf> {
-    if let Some(v) = vi_sp_core::config::env_path("LARP_STREAMLINE_DIR") {
+    if let Some(v) = vi_sp_core::config::env_path("VI_STREAMLINE_DIR") {
         return Some(v);
     }
     usual_dirs().into_iter().find(|d| d.join(INTERPOSER).is_file())
@@ -211,7 +211,7 @@ fn usual_dirs() -> Vec<PathBuf> {
         candidates.push(exe_dir.join("streamline"));
         candidates.push(exe_dir.join("dlss"));
     }
-    if let Some(dlss) = vi_sp_core::config::env_path("LARP_DLSS_PATH") {
+    if let Some(dlss) = vi_sp_core::config::env_path("VI_DLSS_PATH") {
         candidates.push(dlss);
     }
     candidates
@@ -234,7 +234,7 @@ pub struct MissingFile {
 /// verified here: [`init`] does both.
 pub fn find_runtime() -> Result<PathBuf, MissingFile> {
     let Some(dir) = dir().filter(|d| d.join(INTERPOSER).is_file()) else {
-        let searched = match vi_sp_core::config::env_path("LARP_STREAMLINE_DIR") {
+        let searched = match vi_sp_core::config::env_path("VI_STREAMLINE_DIR") {
             Some(v) => vec![v],
             None => usual_dirs(),
         };
@@ -259,7 +259,7 @@ pub(crate) fn init() {
         match load_and_init() {
             Ok(()) => {}
             Err(why) => {
-                tracing::warn!("Streamline frame generation (LARP_FG_BACKEND=streamline): {why}; vi_sp's own present stays");
+                tracing::warn!("Streamline frame generation (VI_FG_BACKEND=streamline): {why}; vi_sp's own present stays");
                 let _ = WHY_NOT.set(why);
             }
         }
@@ -268,14 +268,14 @@ pub(crate) fn init() {
 
 fn load_and_init() -> Result<(), String> {
     let dir = dir().ok_or_else(|| {
-        format!("no {INTERPOSER} found (LARP_STREAMLINE_DIR, <exe>\\streamline, <exe>\\dlss)")
+        format!("no {INTERPOSER} found (VI_STREAMLINE_DIR, <exe>\\streamline, <exe>\\dlss)")
     })?;
     let path = std::path::absolute(dir.join(INTERPOSER)).map_err(|e| e.to_string())?;
     if !path.is_file() {
         return Err(format!("no {INTERPOSER} in {}", dir.display()));
     }
-    if std::env::var("LARP_STREAMLINE_VERIFY").is_ok_and(|v| v.trim() == "0") {
-        tracing::warn!("Streamline: the interposer's signature is not checked (LARP_STREAMLINE_VERIFY=0)");
+    if std::env::var("VI_STREAMLINE_VERIFY").is_ok_and(|v| v.trim() == "0") {
+        tracing::warn!("Streamline: the interposer's signature is not checked (VI_STREAMLINE_VERIFY=0)");
     } else {
         verify_signature(&path)?;
     }
@@ -286,7 +286,7 @@ fn load_and_init() -> Result<(), String> {
     let search_dirs = plugin_search_paths(&dir, dlss_dir.as_deref());
     let wide_dirs: Vec<Vec<u16>> = search_dirs.iter().map(|p| wide(p)).collect();
     let paths: Vec<*const u16> = wide_dirs.iter().map(|w| w.as_ptr()).collect();
-    let log_dir = std::env::var_os("LARP_STREAMLINE_LOG").filter(|v| !v.is_empty() && v != "0").map(PathBuf::from);
+    let log_dir = std::env::var_os("VI_STREAMLINE_LOG").filter(|v| !v.is_empty() && v != "0").map(PathBuf::from);
     let log_wide = log_dir.as_deref().map(wide);
     let features = [abi::FEATURE_DLSS_G, abi::FEATURE_REFLEX, abi::FEATURE_PCL];
     let preferences = abi::Preferences {
@@ -469,7 +469,7 @@ fn wide(path: &Path) -> Vec<u16> {
 
 /// Plugin and NGX feature search folders passed to `slInit`: Streamline's own
 /// folder always comes first (so Streamline loads its plugins from there),
-/// followed by the DLSS model folder (`LARP_DLSS_PATH` / `<exe>\dlss`) when
+/// followed by the DLSS model folder (`VI_DLSS_PATH` / `<exe>\dlss`) when
 /// distinct. Streamline's `sl.common` forwards all `paths_to_plugins` entries
 /// to `NVSDK_NGX_FeatureCommonInfo::PathListInfo` on `slSetD3DDevice`, so
 /// omitting the DLSS folder causes vi_sp's subsequent NGX DLSS Super Resolution
@@ -530,7 +530,7 @@ fn verify_signature(path: &Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "{} is not validly signed ({:#x}; LARP_STREAMLINE_VERIFY=0 skips the check)",
+            "{} is not validly signed ({:#x}; VI_STREAMLINE_VERIFY=0 skips the check)",
             path.display(),
             code as u32
         ))
@@ -1241,7 +1241,7 @@ mod tests {
         // 2560x1440 shown on 1920x1200: 1296 high, 72 rows of bar above and below.
         let v = D3D12_VIEWPORT { TopLeftX: 0.0, TopLeftY: 72.0, Width: 2560.0, Height: 1296.0, MinDepth: 0.0, MaxDepth: 1.0 };
         assert_eq!(picture_extent(&v), abi::Extent { top: 72, left: 0, width: 2560, height: 1296 });
-        // No bars (a matching aspect, or LARP_STRETCH=1): the whole buffer, not an empty extent.
+        // No bars (a matching aspect, or VI_STRETCH=1): the whole buffer, not an empty extent.
         assert_eq!(picture_in(None, [2560, 1440]), abi::Extent::sized([2560, 1440]));
         assert_eq!(picture_in(Some(v), [2560, 1440]), picture_extent(&v));
         // A viewport over all of it: the whole buffer too.

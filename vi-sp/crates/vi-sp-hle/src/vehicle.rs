@@ -4,7 +4,7 @@
 //! the title then behaves as before.
 //!
 //! - Keyboard driving (`controls.ini` `keyboard_driving = 1`, or
-//!   `LARP_KEYBOARD_DRIVING=1`): in the driver's seat of a car, boat or bike
+//!   `VI_KEYBOARD_DRIVING=1`): in the driver's seat of a car, boat or bike
 //!   (not an aircraft), the move up / down keys (W / S) are the right / left
 //!   triggers (gas / brake), Shift / Ctrl lean (left stick up / down), and
 //!   the mouse's left / right buttons are the right / left shoulders.
@@ -15,7 +15,7 @@
 //!   pad inputs (WASD / numpad pitch and roll, Q / E / numpad yaw, ...);
 //!   [`seat`]'s `AircraftPilot` turns them on.
 //! - No vehicle camera auto-center (`controls.ini` `vehicle_auto_center = 0`,
-//!   or `LARP_VEHICLE_AUTO_CENTER=0`): the call to the follow camera's
+//!   or `VI_VEHICLE_AUTO_CENTER=0`): the call to the follow camera's
 //!   auto-center update is hooked; while the player is in a vehicle the
 //!   camera is held where the player left it, its springs at rest.
 //!
@@ -431,7 +431,7 @@ pub fn seat() -> Seat {
     let code = seat as u8;
     if LAST.swap(code, Ordering::Relaxed) != code {
         // Info, not debug: a release build caps play.log at info however
-        // LARP_LOG is set, and the input reports that need this line (seat
+        // VI_LOG is set, and the input reports that need this line (seat
         // changes between driver and passenger, #5931/#1262) can only read
         // it from a stock zip-logs. It fires only on change, so volume is a
         // handful of lines per session.

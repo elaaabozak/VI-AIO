@@ -1,8 +1,8 @@
 @echo off
 setlocal
 title ViSp - Step 2: Fix NVIDIA Shader Heap (Run as Administrator)
-set "LARP_ROOT=%~dp0"
-if "%LARP_ROOT:~-1%"=="\" set "LARP_ROOT=%LARP_ROOT:~0,-1%"
+set "VI_ROOT=%~dp0"
+if "%VI_ROOT:~-1%"=="\" set "VI_ROOT=%VI_ROOT:~0,-1%"
 
 net session >nul 2>&1
 if errorlevel 1 (
@@ -31,11 +31,11 @@ if errorlevel 2 (
 )
 
 echo.
-echo Applying NVIDIA profile (%HEAP_MB% MiB) to "%LARP_ROOT%\bin\VI-SP.exe"...
-"%LARP_ROOT%\bin\VI-SP.exe" nv-profile --mb %HEAP_MB%
+echo Applying NVIDIA profile (%HEAP_MB% MiB) to "%VI_ROOT%\bin\VI-SP.exe"...
+"%VI_ROOT%\bin\VI-SP.exe" nv-profile --mb %HEAP_MB%
 echo.
 echo Verifying current status:
-"%LARP_ROOT%\bin\VI-SP.exe" nv-profile
+"%VI_ROOT%\bin\VI-SP.exe" nv-profile
 echo.
 echo Done! Now launch one of the Play .bat files normally (NOT as administrator).
 echo.

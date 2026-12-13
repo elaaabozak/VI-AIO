@@ -7,7 +7,7 @@
 //! (`crate::hostmem`), and the host pipelines made and being made. F9 (`vi_sp_hle`'s gameinput)
 //! goes through its sizes: small (one line painted by [`super::painted`]: the rate, the frame time
 //! and the 1 % low), medium (this panel, as text) and off. Shown from the start with
-//! `LARP_PERF_OVERLAY` (`mini`, or `1` or `medium`). The settings menu, in the middle, shows
+//! `VI_PERF_OVERLAY` (`mini`, or `1` or `medium`). The settings menu, in the middle, shows
 //! beside it.
 //!
 //! Hidden, a present reads one atomic here (and, at most every 50 ms, F9: [`poll_key`]). Shown, each of the title's frames at the host's present
@@ -46,7 +46,7 @@ fn toggles() -> u32 {
     if t != UNREAD {
         return t;
     }
-    let start = match std::env::var("LARP_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+    let start = match std::env::var("VI_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
         "" | "0" | "off" => Size::Off,
         "mini" | "small" => Size::Small,
         _ => Size::Medium,
@@ -62,11 +62,11 @@ pub fn size() -> Size {
 
 /// Whether F9 is held, as last seen.
 /// VI-SP: F9 works only when the launcher asked for the panel (debug mode, or the FPS counter):
-/// `LARP_PERF_OVERLAY` set. Otherwise the key does nothing.
+/// `VI_PERF_OVERLAY` set. Otherwise the key does nothing.
 fn visp_no_panel() -> bool {
     static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *OFF.get_or_init(|| {
-        matches!(std::env::var("LARP_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str(), "" | "0" | "off")
+        matches!(std::env::var("VI_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str(), "" | "0" | "off")
     })
 }
 

@@ -11,8 +11,8 @@
 //! default for an empty value, and for any other value or one that is not
 //! text (those two with a warning). A word variable ([`word`]) takes one of
 //! the words its reader lists. All ignore case, and surrounding whitespace,
-//! which cmd keeps: `set LARP_X=0 && ...` stores `"0 "`. A switch also
-//! ignores one pair of surrounding double quotes (`set LARP_X="0"` stores
+//! which cmd keeps: `set VI_X=0 && ...` stores `"0 "`. A switch also
+//! ignores one pair of surrounding double quotes (`set VI_X="0"` stores
 //! `"0"`), as the config paths in [`crate::config`] do.
 
 use std::ffi::OsStr;
@@ -131,7 +131,7 @@ enum Said<'a> {
 }
 
 /// One pair of surrounding double quotes gone, and the spaces inside them:
-/// `set LARP_X="0"` stores `"0"` (as the config paths do, in
+/// `set VI_X="0"` stores `"0"` (as the config paths do, in
 /// [`crate::config`]). An unpaired quote is left alone.
 fn unquoted_once(value: &str) -> &str {
     let value = value.trim();
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn one_pair_of_surrounding_double_quotes_is_ignored() {
-        // `set LARP_X="0"` stores `"0"`; the quotes are not part of the word.
+        // `set VI_X="0"` stores `"0"`; the quotes are not part of the word.
         for value in ["\"0\"", "\"off\"", " \"0\" ", "\" 0 \"", "\"\"", "\"NO\""] {
             assert_eq!(
                 said_str(value),
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(said_str("\"\"0\"\""), Said::Unknown(OsStr::new("\"\"0\"\"")));
         assert_eq!(said_str("\"garbage\""), Said::Unknown(OsStr::new("\"garbage\"")));
         assert!(
-            !value_on("LARP_TEST", Some(OsStr::new("\"0\""))),
+            !value_on("VI_TEST", Some(OsStr::new("\"0\""))),
             "\"0\" (quoted) reads as off, not as an unknown word read as on"
         );
     }
@@ -337,7 +337,7 @@ mod tests {
                 "{bytes:?} is not text, so it is no switch word"
             );
             assert!(
-                !value_on("LARP_TEST", Some(value)),
+                !value_on("VI_TEST", Some(value)),
                 "{bytes:?} reads as off, not as an unknown word read as on"
             );
         }
@@ -357,7 +357,7 @@ mod tests {
                 "{wide:?} is not text, so it is no switch word"
             );
             assert!(
-                !value_on("LARP_TEST", Some(&value)),
+                !value_on("VI_TEST", Some(&value)),
                 "{wide:?} reads as off, not as an unknown word read as on"
             );
         }
@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn on_reads_unset_and_off_words_as_off_and_anything_else_as_on() {
-        let on = |value: Option<&str>| value_on("LARP_TEST", value.map(OsStr::new));
+        let on = |value: Option<&str>| value_on("VI_TEST", value.map(OsStr::new));
         assert!(!on(None), "unset");
         assert!(!on(Some("0")), "\"0\", the documented off");
         assert!(!on(Some("")), "empty");
@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn exact_on_only_accepts_its_word_and_trims_cmd_padding() {
-        let on = |value: Option<&str>| exact_on_in("LARP_TEST", value.map(OsStr::new), "1");
+        let on = |value: Option<&str>| exact_on_in("VI_TEST", value.map(OsStr::new), "1");
         assert!(on(Some("1")));
         assert!(on(Some(" 1 ")));
         for value in [
@@ -396,12 +396,12 @@ mod tests {
     const WORDS: &[&str] = &["fast", "title", "free"];
 
     fn word_str(value: &str) -> Option<&'static str> {
-        word_in("LARP_TEST", Some(OsStr::new(value)), WORDS)
+        word_in("VI_TEST", Some(OsStr::new(value)), WORDS)
     }
 
     #[test]
     fn word_unset_and_empty_are_none() {
-        assert_eq!(word_in("LARP_TEST", None, WORDS), None, "unset");
+        assert_eq!(word_in("VI_TEST", None, WORDS), None, "unset");
         for value in ["", " ", "\r\n"] {
             assert_eq!(word_str(value), None, "{value:?} reads as unset");
         }
@@ -437,7 +437,7 @@ mod tests {
     fn word_reads_a_value_that_is_not_utf8_as_unset() {
         use std::os::unix::ffi::OsStrExt;
         let value = OsStr::from_bytes(b"fre\xffe");
-        assert_eq!(word_in("LARP_TEST", Some(value), WORDS), None);
+        assert_eq!(word_in("VI_TEST", Some(value), WORDS), None);
     }
 
     #[cfg(windows)]
@@ -446,11 +446,11 @@ mod tests {
         use std::os::windows::ffi::OsStringExt;
         // `free` with a lone surrogate in it.
         let value = std::ffi::OsString::from_wide(&[0x66, 0x72, 0xD800, 0x65, 0x65]);
-        assert_eq!(word_in("LARP_TEST", Some(&value), WORDS), None);
+        assert_eq!(word_in("VI_TEST", Some(&value), WORDS), None);
     }
 
     #[test]
     fn word_with_no_words_reads_everything_as_unset() {
-        assert_eq!(word_in("LARP_TEST", Some(OsStr::new("fast")), &[]), None);
+        assert_eq!(word_in("VI_TEST", Some(OsStr::new("fast")), &[]), None);
     }
 }

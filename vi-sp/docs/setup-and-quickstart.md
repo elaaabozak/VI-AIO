@@ -26,13 +26,13 @@ ViSp\
 ├── controls.ini          (optional — see docs/controls.example.ini)
 ├── game-dir.txt          (created by configure.cmd)
 ├── mods\                 (optional — drop .dll / .asi trainers here)
-├── mfg\                  (optional — drop external winmm.dll / MFGUnlocker.dll here; also needs bin\streamline\ and LARP_MFG_UNLOCKER=1)
+├── mfg\                  (optional — drop external winmm.dll / MFGUnlocker.dll here; also needs bin\streamline\ and VI_MFG_UNLOCKER=1)
 └── bin\
     ├── VI-SP.exe          <-- replace this with the LarpCity release binary
     ├── launch.ps1
     ├── SDL3.dll          (optional — not in the package; for Switch Pro, 8BitDo and generic pads, see docs/controls-and-input.md §3)
     ├── dlss\               (DLSS; can also hold the Streamline DLLs)
-    ├── streamline\         (optional — NVIDIA Streamline: sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll; needed by MFG Unlocker, also used when LARP_FG_BACKEND=streamline)
+    ├── streamline\         (optional — NVIDIA Streamline: sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll, sl.pcl.dll; needed by MFG Unlocker, also used when VI_FG_BACKEND=streamline)
     ├── fsr\
     ├── mfg\                (optional — MFG Unlocker winmm.dll, alternative to ViSp\mfg\)
     └── shader-replace\
@@ -78,7 +78,7 @@ Since **v1.1.8 (#852)**, `VI-SP.exe` automatically prefers high-performance hard
 
 > [!NOTE]
 > **Do I always launch via `series-s.cmd` or `series-x.cmd`?**
-> Yes! Do **not** double-click `VI-SP.exe` directly — `series-s.cmd` and `series-x.cmd` set `LARP_CACHE_DIR`, `LARP_DATA_DIR`, `LARP_DLSS_PATH`, and `LARP_FSR_PATH`. You can right-click `series-s.cmd` or `series-x.cmd` and click **Send to > Desktop (create shortcut)** for one-click launching.
+> Yes! Do **not** double-click `VI-SP.exe` directly — `series-s.cmd` and `series-x.cmd` set `VI_CACHE_DIR`, `VI_DATA_DIR`, `VI_DLSS_PATH`, and `VI_FSR_PATH`. You can right-click `series-s.cmd` or `series-x.cmd` and click **Send to > Desktop (create shortcut)** for one-click launching.
 >
 > **Prefer separate one-click launchers for KB+M, Xbox, and PlayStation gamepads?** See [docs/launchers/README.md](launchers/README.md) for pure-ASCII `.bat` templates with matching on-screen prompts (`keys` / `xbox` / `playstation` + DualSense adaptive triggers).
 
@@ -104,7 +104,7 @@ The report includes the build, runtime, console profile, hardware model and memo
 ## 3. Updating GPU Drivers, Moving the Cache, or Updating `VI-SP.exe`
 
 - **Driver updates (v1.1.7+):** Native Windows pipeline caches are automatically scoped by adapter, driver version, and PIX mode (`cache\pipelines\blobs-windows-v1-<adapter>-<driver>-plain`, PR #376), so driver updates safely create a fresh folder without colliding with old blobs. You can delete older driver folders (or the legacy `cache\pipelines\blobs\` folder) to reclaim ~6 GB of disk space.
-- **Move pipeline cache to another drive (#512):** Set `LARP_PIPELINE_CACHE_DIR=D:\vi-sp-pipelines` or add `pipeline_cache_dir = D:\vi-sp-pipelines` in `data\7952987A\settings.ini`.
+- **Move pipeline cache to another drive (#512):** Set `VI_PIPELINE_CACHE_DIR=D:\vi-sp-pipelines` or add `pipeline_cache_dir = D:\vi-sp-pipelines` in `data\7952987A\settings.ini`.
 - **Faster first compilation on Windows:** Optionally run `2b-Optional-Defender-Exclusion-RunAsAdmin.bat` (included in Windows zips) to exclude `cache\pipelines` from real-time antivirus scans.
 - **Deleting `ViSp\cache` never touches your saves** — saves always live in `ViSp\data\`.
 
@@ -120,8 +120,8 @@ Saves are **100% compatible** across Darner, VIctory, FoxHound, and ViSp because
    - **VIctory / FoxHound:** `%LOCALAPPDATA%\victory\data\7952987A\`
 3. Copy **both** the **`saves`** folder and the **`storage`** folder.
 4. Paste both folders into the active data directory's `7952987A` folder:
-   - **Bundled-launcher example** (`series-s.cmd` / `series-x.cmd`): `ViSp\data\7952987A\saves\` and `ViSp\data\7952987A\storage\`, because those launchers set `LARP_DATA_DIR` to the package's `data` folder.
-   - **Custom launcher / custom data directory**: `<data_dir>\7952987A\saves\` and `<data_dir>\7952987A\storage\`, where `<data_dir>` is the effective `LARP_DATA_DIR` value. Run `VI-SP.exe config` in the same environment to see it.
+   - **Bundled-launcher example** (`series-s.cmd` / `series-x.cmd`): `ViSp\data\7952987A\saves\` and `ViSp\data\7952987A\storage\`, because those launchers set `VI_DATA_DIR` to the package's `data` folder.
+   - **Custom launcher / custom data directory**: `<data_dir>\7952987A\saves\` and `<data_dir>\7952987A\storage\`, where `<data_dir>` is the effective `VI_DATA_DIR` value. Run `VI-SP.exe config` in the same environment to see it.
 
 
 
@@ -157,7 +157,7 @@ ViSp does not require an external launcher, but if you want to build and launch 
    }
    ```
 4. To skip the intro video as the package's `series-x.cmd` / `series-s.cmd` do, end `launchArgs` with ` -- -skipToIIS`: `"launchArgs": "run \"{gameExe}\" --execute -- -skipToIIS"` (everything after `--` goes to the game). Leave it out to keep the intro.
-5. Note that when launching outside `ViSp\bin\`, you must also point `LARP_SHADER_REPLACE`, `LARP_DLSS_PATH`, and `LARP_FSR_PATH` to the folders from the ViSp runtime package.
+5. Note that when launching outside `ViSp\bin\`, you must also point `VI_SHADER_REPLACE`, `VI_DLSS_PATH`, and `VI_FSR_PATH` to the folders from the ViSp runtime package.
 
 ---
 
@@ -168,14 +168,14 @@ Use this when you want DLSS Frame Generation / Multi-Frame Generation through [M
 Set this in `ViSp\bin\launch.ps1` (or in the shell before `VI-SP.exe run`), or turn on **Start → MFG Unlocker** in the `F10` menu:
 
 ```powershell
-$env:LARP_MFG_UNLOCKER = '1'
+$env:VI_MFG_UNLOCKER = '1'
 ```
 
-You do not also have to set `LARP_FG_BACKEND=streamline`. If that variable is unset, and the Streamline DLLs plus an external unlocker DLL are found, vi-sp picks the Streamline backend itself and logs `frame generation: Streamline backend picked for MFG Unlocker`. If a file is missing, the log names it and the folders searched, and the backend stays as it is (the default NGX path, which the unlocker does not hook). When Streamline is missing, the external unlocker DLL is also not loaded, so NGX does not fail with `0xBAD00001`. Setting `LARP_FG_BACKEND` yourself, including to `ngx`, always wins over that pick.
+You do not also have to set `VI_FG_BACKEND=streamline`. If that variable is unset, and the Streamline DLLs plus an external unlocker DLL are found, vi-sp picks the Streamline backend itself and logs `frame generation: Streamline backend picked for MFG Unlocker`. If a file is missing, the log names it and the folders searched, and the backend stays as it is (the default NGX path, which the unlocker does not hook). When Streamline is missing, the external unlocker DLL is also not loaded, so NGX does not fail with `0xBAD00001`. Setting `VI_FG_BACKEND` yourself, including to `ngx`, always wins over that pick.
 
-On RTX 40 Ada and RTX 50 Blackwell, `LARP_MFG_UNLOCKER=1` enables vi-sp's built-in unlocker (`2x`–`6x`) when no external DLL is present; no `winmm.dll` is required then.
+On RTX 40 Ada and RTX 50 Blackwell, `VI_MFG_UNLOCKER=1` enables vi-sp's built-in unlocker (`2x`–`6x`) when no external DLL is present; no `winmm.dll` is required then.
 
-1. **Unlocker DLL (external).** With `LARP_MFG_UNLOCKER=1`, vi-sp loads the first of these that exists, before the D3D12 device or Streamline starts. In each folder it looks for `winmm.dll`, then `MFGUnlocker.dll`:
+1. **Unlocker DLL (external).** With `VI_MFG_UNLOCKER=1`, vi-sp loads the first of these that exists, before the D3D12 device or Streamline starts. In each folder it looks for `winmm.dll`, then `MFGUnlocker.dll`:
    - `<exe dir>\mfg\` (for example `ViSp\bin\mfg\`)
    - `<exe dir>\..\mfg\` (for example `ViSp\mfg\`)
    - `%LOCALAPPDATA%\vi-sp\mfg\`
@@ -184,12 +184,12 @@ On RTX 40 Ada and RTX 50 Blackwell, `LARP_MFG_UNLOCKER=1` enables vi-sp's built-
    - `%LOCALAPPDATA%\darner\mfg-unlocker\`
    - then `<exe dir>\winmm.dll` (beside `VI-SP.exe`)
 
-   Or set `LARP_MFG_UNLOCKER_DLL` to the full path of that DLL (this alone is enough; `LARP_MFG_UNLOCKER=1` is then not required). A `winmm.dll` beside `VI-SP.exe` is also the delay-loaded proxy; if that file is already loaded, it is reused as the unlocker.
+   Or set `VI_MFG_UNLOCKER_DLL` to the full path of that DLL (this alone is enough; `VI_MFG_UNLOCKER=1` is then not required). A `winmm.dll` beside `VI-SP.exe` is also the delay-loaded proxy; if that file is already loaded, it is reused as the unlocker.
 
 2. **Streamline DLLs (NVIDIA-signed).** Put all of these in one folder:
    `sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll`, and `nvngx_dlssg.dll`.
 
-   The folder is `LARP_STREAMLINE_DIR` if that is set; otherwise the first of `<exe dir>\streamline`, `<exe dir>\dlss`, and `LARP_DLSS_PATH` that holds `sl.interposer.dll`. vi-sp checks the Authenticode signature of `sl.interposer.dll` before loading it (`LARP_STREAMLINE_VERIFY=0` skips the check). Anything missing: a warning, and vi-sp's plain present stays (the unlocker then typically stays on "Waiting for an active DLSS-G wrapper").
+   The folder is `VI_STREAMLINE_DIR` if that is set; otherwise the first of `<exe dir>\streamline`, `<exe dir>\dlss`, and `VI_DLSS_PATH` that holds `sl.interposer.dll`. vi-sp checks the Authenticode signature of `sl.interposer.dll` before loading it (`VI_STREAMLINE_VERIFY=0` skips the check). Anything missing: a warning, and vi-sp's plain present stays (the unlocker then typically stays on "Waiting for an active DLSS-G wrapper").
 
    The DLSS Super Resolution model (`nvngx_dlss.dll`) can stay in the usual `bin\dlss` folder even if Streamline is in `bin\streamline`: Streamline is also given that model folder as a plugin search path (#1080, #1250).
 
@@ -197,4 +197,4 @@ On RTX 40 Ada and RTX 50 Blackwell, `LARP_MFG_UNLOCKER=1` enables vi-sp's built-
 
 On some setups an external unlocker stays at 2x even when a higher multiplier is asked for — for example an RTX 30-series card when the title is not on NVIDIA's list. That cap comes from the unlocker / DLSS-G, not from a vi-sp switch. On RTX 20/30, an external unlocker's NGX detours can also make vi-sp's DLSS Super Resolution fail with `0xBAD00004` while Streamline frame generation still works (#818, #1080); a warning is logged.
 
-`LARP_FG_BACKEND` also accepts `sl` as a synonym of `streamline`.
+`VI_FG_BACKEND` also accepts `sl` as a synonym of `streamline`.

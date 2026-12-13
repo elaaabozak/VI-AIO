@@ -4053,7 +4053,7 @@ impl State {
         }
     }
 
-    /// `LARP_FAST_HEAP_TABLES=0` disables the early `(list.id(), heaps)` cache
+    /// `VI_FAST_HEAP_TABLES=0` disables the early `(list.id(), heaps)` cache
     /// check in `heap_buffers` and `view_shifts` (default: on).
     #[inline]
     fn fast_heap_tables() -> bool {
@@ -4676,7 +4676,7 @@ impl State {
         CELLS_READ.with(|c| c.set((std::ptr::from_ref(list) as usize, target, after)));
     }
 
-    /// With `LARP_DUMP_DRAW_BYTES`, in a frame whose targets are dumped,
+    /// With `VI_DUMP_DRAW_BYTES`, in a frame whose targets are dumped,
     /// after the draw's line in the frame's operations and before the draw:
     /// for each stage whose hash the switch names, the views its program
     /// reads, with where the host holds each one's bytes, to
@@ -5100,7 +5100,7 @@ impl State {
         text
     }
 
-    /// `LARP_WATCH_PICKS` (`crate::pickwatch`): for a stage of `p` that
+    /// `VI_WATCH_PICKS` (`crate::pickwatch`): for a stage of `p` that
     /// is the watched program, the slots it picks by the indices in its
     /// table, each with what the host heap holds there now, and the four
     /// floats of its constants.
@@ -9112,9 +9112,9 @@ fn indirect_root_heading_does_not_invent_a_grid() {
 
 #[cfg(all(test, feature = "diagnostics"))]
 #[test]
-#[ignore = "set LARP_CAPTURE to a fresh directory and LARP_CAPTURE_FRAMES=1; run in isolation"]
+#[ignore = "set VI_CAPTURE to a fresh directory and VI_CAPTURE_FRAMES=1; run in isolation"]
 fn indirect_compute_drop_records_the_list_and_its_roots() {
-    let folder = crate::capture::folder().expect("set LARP_CAPTURE");
+    let folder = crate::capture::folder().expect("set VI_CAPTURE");
     let path = folder.join("frame-1-ops.txt");
     assert!(!path.exists(), "use a fresh capture directory");
     let list = crate::host::host()

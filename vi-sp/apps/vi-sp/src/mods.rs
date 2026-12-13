@@ -1,18 +1,18 @@
 //! Native mod DLL/ASI loader and MFG Unlocker loader for `vi_sp`.
 //!
-//! - `LARP_MFG_UNLOCKER=1` (or `true`/`on`) or `LARP_MFG_UNLOCKER_DLL=<path>`: enables the
+//! - `VI_MFG_UNLOCKER=1` (or `true`/`on`) or `VI_MFG_UNLOCKER_DLL=<path>`: enables the
 //!   built-in native MFG unlocker (`2x`–`6x` on RTX 40 Ada / RTX 50 Blackwell) and also loads
 //!   an external MFG Unlocker DLL (`winmm.dll` or `MFGUnlocker.dll`) before the D3D12 device or
 //!   Streamline initializes when present (picking Streamline automatically if external proxy +
 //!   Streamline files exist on RTX 30/20-series GPUs via `fg_choice`).
 //! - Built-in `mods\` loader: loads every `.dll` / `.asi` in `<vi-sp-root>\mods`, `<exe-dir>\mods`,
-//!   and `%LOCALAPPDATA%\vi_sp\mods` (deduplicated by filename). Set `LARP_NO_MODS=1` to disable.
+//!   and `%LOCALAPPDATA%\vi_sp\mods` (deduplicated by filename). Set `VI_NO_MODS=1` to disable.
 //!   The `.asi` files beside `ViceHook.dll` are left to ViceHook, which loads them itself,
 //!   once it has loaded; if it fails to load, vi_sp loads them as without it.
 //! - A `winmm.dll` proxy beside `VI-SP.exe`: `winmm.dll` is delay-loaded (`build.rs`), so it is
 //!   loaded here, first, by its full path, instead of while Windows starts the process (the
 //!   log and the run summary say which `winmm.dll` was loaded and from where).
-//! - `LARP_HOST_NAME=<file name>` (`host_name`): the main module goes by that name while all of
+//! - `VI_HOST_NAME=<file name>` (`host_name`): the main module goes by that name while all of
 //!   the above load, for mods that only start in a host program they know.
 
 use std::collections::HashSet;
@@ -49,12 +49,12 @@ pub fn mfg_loaded() -> bool {
     vi_sp_hle::mfg::external_loaded()
 }
 
-/// Whether MFG Unlocker is asked for: `LARP_MFG_UNLOCKER=1`/`true`/`on` (the
+/// Whether MFG Unlocker is asked for: `VI_MFG_UNLOCKER=1`/`true`/`on` (the
 /// environment's, or the settings menu's start option),
-/// `LARP_MFG_UNLOCKER_DLL`, or the unlocker itself in vi_sp's folder
+/// `VI_MFG_UNLOCKER_DLL`, or the unlocker itself in vi_sp's folder
 /// ([`mfg_installed`]).
 fn mfg_asked() -> bool {
-    vi_sp_core::config::env_path("LARP_MFG_UNLOCKER_DLL").is_some()
+    vi_sp_core::config::env_path("VI_MFG_UNLOCKER_DLL").is_some()
         || vi_sp_hle::mfg::enabled()
         || mfg_installed().is_some()
 }
@@ -62,17 +62,17 @@ fn mfg_asked() -> bool {
 /// MFG Unlocker in vi_sp's own folder (`bin\mfg`, `mfg`, or as `winmm.dll`
 /// beside `VI-SP.exe`), known by its version resource
 /// (`fgtools::identify`), when nobody asked for it or against it. It is
-/// then used as if `LARP_MFG_UNLOCKER=1` were set: a `winmm.dll` beside
+/// then used as if `VI_MFG_UNLOCKER=1` were set: a `winmm.dll` beside
 /// `VI-SP.exe` is loaded in any case ([`load_winmm`]), and an unlocker
 /// loaded without the Streamline backend refuses DLSS frame generation
-/// (`0xBAD00001`) and holds the menu at 2x. `LARP_MFG_UNLOCKER=0` (or
+/// (`0xBAD00001`) and holds the menu at 2x. `VI_MFG_UNLOCKER=0` (or
 /// `false`, `off`, `no`) keeps this out.
 fn mfg_installed() -> Option<PathBuf> {
     let found = crate::fgtools::found().unlocker.clone();
     installed_unlocker(
         found,
         vi_sp_hle::mfg::explicitly_off(),
-        vi_sp_hle::mfg::enabled() || vi_sp_core::config::env_path("LARP_MFG_UNLOCKER_DLL").is_some(),
+        vi_sp_hle::mfg::enabled() || vi_sp_core::config::env_path("VI_MFG_UNLOCKER_DLL").is_some(),
     )
 }
 
@@ -84,10 +84,10 @@ fn installed_unlocker(found: Option<PathBuf>, off: bool, asked: bool) -> Option<
 }
 
 /// Where an external MFG Unlocker DLL (`winmm.dll` or `MFGUnlocker.dll`) is
-/// looked for, in order: `LARP_MFG_UNLOCKER_DLL` alone when set, else the
+/// looked for, in order: `VI_MFG_UNLOCKER_DLL` alone when set, else the
 /// `mfg` folders, falling back to a `winmm.dll` proxy beside `VI-SP.exe`.
 fn mfg_candidates() -> Vec<PathBuf> {
-    if let Some(explicit) = vi_sp_core::config::env_path("LARP_MFG_UNLOCKER_DLL") {
+    if let Some(explicit) = vi_sp_core::config::env_path("VI_MFG_UNLOCKER_DLL") {
         return vec![explicit];
     }
     let mut dirs = Vec::new();
@@ -142,7 +142,7 @@ struct FgChoice {
 /// frame generation through only once Streamline has started; on vi_sp's own
 /// NGX path it refuses every creation (`0xBAD00001`). So with the unlocker
 /// asked for (`unlocker`), no backend named by the user (`backend_named`:
-/// `LARP_FG_BACKEND` is set), Streamline's files found (`streamline`) and
+/// `VI_FG_BACKEND` is set), Streamline's files found (`streamline`) and
 /// the unlocker's `winmm.dll` found (`proxy`), Streamline is picked. A
 /// backend the user named stands; without the unlocker nothing is done.
 /// Whatever is missing is warned of once and the backend left as it was.
@@ -179,7 +179,7 @@ fn fg_warning(missing: Missing, streamline: Option<&vi_sp_hle::slfg::MissingFile
             "MFG Unlocker: its winmm.dll was not found (looked for: {}), so it is not loaded",
             folders(proxy)
         ));
-        lines.push("put it in the mfg folder beside VI-SP.exe, or set LARP_MFG_UNLOCKER_DLL to the file".to_owned());
+        lines.push("put it in the mfg folder beside VI-SP.exe, or set VI_MFG_UNLOCKER_DLL to the file".to_owned());
     }
     if matches!(missing, Missing::Streamline | Missing::Both) {
         let nowhere: &[PathBuf] = &[];
@@ -191,7 +191,7 @@ fn fg_warning(missing: Missing, streamline: Option<&vi_sp_hle::slfg::MissingFile
         ));
         lines.push(
             "put sl.interposer.dll, sl.common.dll, sl.dlss_g.dll, sl.reflex.dll and sl.pcl.dll in the streamline \
-             folder beside VI-SP.exe, or set LARP_STREAMLINE_DIR to their folder"
+             folder beside VI-SP.exe, or set VI_STREAMLINE_DIR to their folder"
                 .to_owned(),
         );
     }
@@ -209,12 +209,12 @@ pub fn load_mfg() {
     if !mfg_asked() {
         return;
     }
-    let explicit_dll = vi_sp_core::config::env_path("LARP_MFG_UNLOCKER_DLL").is_some();
+    let explicit_dll = vi_sp_core::config::env_path("VI_MFG_UNLOCKER_DLL").is_some();
     let installed = mfg_installed();
     if let Some(dll) = &installed {
         tracing::info!(
             path = %dll.display(),
-            "MFG Unlocker found in vi_sp's folder: used as with LARP_MFG_UNLOCKER=1 (LARP_MFG_UNLOCKER=0 keeps it out)"
+            "MFG Unlocker found in vi_sp's folder: used as with VI_MFG_UNLOCKER=1 (VI_MFG_UNLOCKER=0 keeps it out)"
         );
     }
     // Found without being asked for: that file alone, not another install's.
@@ -225,11 +225,11 @@ pub fn load_mfg() {
     if should_use_builtin_unlocker(dll.is_some() || beside_proxy.is_some(), explicit_dll, arch) {
         tracing::info!(
             ?arch,
-            "LARP_MFG_UNLOCKER=1: built-in native MFG unlocker active (no external mfg\\winmm.dll needed on RTX 40/50)"
+            "VI_MFG_UNLOCKER=1: built-in native MFG unlocker active (no external mfg\\winmm.dll needed on RTX 40/50)"
         );
         return;
     }
-    let backend_named = std::env::var_os("LARP_FG_BACKEND").is_some_and(|v| !v.to_string_lossy().trim().is_empty());
+    let backend_named = std::env::var_os("VI_FG_BACKEND").is_some_and(|v| !v.to_string_lossy().trim().is_empty());
     let streamline = vi_sp_hle::slfg::find_runtime();
     let has_proxy = dll.is_some() || beside_proxy.is_some();
     let choice = fg_choice(true, backend_named, streamline.is_ok(), has_proxy);
@@ -252,7 +252,7 @@ pub fn load_mfg() {
             vi_sp_hle::slfg::prefer();
             tracing::info!(
                 streamline = %dir.display(),
-                "frame generation: Streamline backend picked for MFG Unlocker (LARP_FG_BACKEND is not set)"
+                "frame generation: Streamline backend picked for MFG Unlocker (VI_FG_BACKEND is not set)"
             );
         }
         tracing::info!(
@@ -280,7 +280,7 @@ pub fn load_mfg() {
                 vi_sp_hle::slfg::prefer();
                 tracing::info!(
                     streamline = %dir.display(),
-                    "frame generation: Streamline backend picked for MFG Unlocker (LARP_FG_BACKEND is not set)"
+                    "frame generation: Streamline backend picked for MFG Unlocker (VI_FG_BACKEND is not set)"
                 );
             }
             tracing::info!(path = %dll.display(), "MFG Unlocker loaded (Backspace opens its menu)");
@@ -309,7 +309,7 @@ fn note_fg_tools() {
     if let Some((dll, ini)) = &found.optiscaler {
         tracing::info!(path = %dll.display(), ini = ini.is_some(), "OptiScaler found beside VI-SP.exe (not part of vi_sp; docs/frame-generation.md)");
     }
-    let backend = std::env::var("LARP_FG_BACKEND").ok().filter(|v| !v.trim().is_empty());
+    let backend = std::env::var("VI_FG_BACKEND").ok().filter(|v| !v.trim().is_empty());
     let streamline = vi_sp_hle::slfg::find_runtime();
     let plan = crate::fgtools::plan(
         found.optiscaler.as_ref().map(|(_, ini)| ini.as_ref()),
@@ -344,7 +344,7 @@ fn warn_ampere_external_unlocker_dlss() {
     tracing::warn!(
         "MFG Unlocker (external): on RTX 20/30 the unlocker's NGX detours often make vi_sp's DLSS \
          upscaler fail with 0xBAD00004; Streamline frame generation still works. For DLSS \
-         SuperSampling without that error, unset LARP_MFG_UNLOCKER or remove the unlocker DLL \
+         SuperSampling without that error, unset VI_MFG_UNLOCKER or remove the unlocker DLL \
          (see #818 / #1080)."
     );
 }
@@ -437,7 +437,7 @@ fn load_folders(
 /// Loads `.dll` and `.asi` mods from `<vi-sp-root>\mods`, `<exe-dir>\mods`, and
 /// `%LOCALAPPDATA%\vi_sp\mods` ([`load_folders`]).
 pub fn load_mods() {
-    if std::env::var("LARP_NO_MODS").is_ok_and(|v| v.trim() == "1") {
+    if std::env::var("VI_NO_MODS").is_ok_and(|v| v.trim() == "1") {
         return;
     }
     let mut dirs = Vec::new();
@@ -520,9 +520,9 @@ fn is_multiplayer() -> bool {
 
 /// Solo: script mods (`Content\mods\<ModName>\*.asi`) run on ScriptHookVI (`Content\bin\mp\ScriptHookVI.dll`),
 /// told to take its mods from `Content\mods` (`VI_SHVI_MODS`) instead of VI-MP's. Loaded only when a
-/// mod's folder (its name not starting with `_` or `.`) holds an `.asi`. `LARP_NO_MODS=1` turns it off.
+/// mod's folder (its name not starting with `_` or `.`) holds an `.asi`. `VI_NO_MODS=1` turns it off.
 fn load_solo_scripts() {
-    if std::env::var("LARP_NO_MODS").is_ok_and(|v| v.trim() == "1") {
+    if std::env::var("VI_NO_MODS").is_ok_and(|v| v.trim() == "1") {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
@@ -672,7 +672,7 @@ fn load_winmm(host_name: Option<&str>) {
     println!("mods           winmm.dll: {path} ({kind}, {when}); program {host} while it loaded");
     if !is_system && !mfg_asked() {
         tracing::info!(
-            "if this winmm.dll is MFG Unlocker, enable F10 -> Frames -> MFG Unlocker, under Compatibility mods (or LARP_MFG_UNLOCKER=1) and place Streamline DLLs in bin\\streamline\\"
+            "if this winmm.dll is MFG Unlocker, enable F10 -> Frames -> MFG Unlocker, under Compatibility mods (or VI_MFG_UNLOCKER=1) and place Streamline DLLs in bin\\streamline\\"
         );
     }
     if is_system && beside.is_some() {
@@ -949,7 +949,7 @@ mod fg_choice_tests {
         let text = fg_warning(Missing::Streamline, Some(&streamline), &[]);
         assert!(text.contains("Streamline's sl.interposer.dll was not found"), "{text}");
         assert!(text.contains(r"C:\vi_sp\bin\streamline, C:\vi_sp\bin\dlss"), "{text}");
-        assert!(text.contains("LARP_STREAMLINE_DIR"), "{text}");
+        assert!(text.contains("VI_STREAMLINE_DIR"), "{text}");
         assert!(!text.contains("winmm.dll"), "{text}");
         assert_eq!(text.lines().count(), 2, "{text}");
     }
@@ -966,7 +966,7 @@ mod fg_choice_tests {
         let proxy = [PathBuf::from(r"C:\vi_sp\bin\mfg\winmm.dll"), PathBuf::from(r"C:\vi_sp\mfg\winmm.dll")];
         let text = fg_warning(Missing::Proxy, None, &proxy);
         assert!(text.contains(r"looked for: C:\vi_sp\bin\mfg\winmm.dll, C:\vi_sp\mfg\winmm.dll"), "{text}");
-        assert!(text.contains("LARP_MFG_UNLOCKER_DLL"), "{text}");
+        assert!(text.contains("VI_MFG_UNLOCKER_DLL"), "{text}");
         assert!(!text.contains("Streamline"), "{text}");
         assert_eq!(text.lines().count(), 2, "{text}");
     }
@@ -989,7 +989,7 @@ mod fg_choice_tests {
     fn an_unlocker_in_vi_sps_folder_is_used_unless_said_off_or_asked_for_otherwise() {
         let dll = || Some(PathBuf::from("winmm.dll"));
         assert_eq!(installed_unlocker(dll(), false, false), dll());
-        assert_eq!(installed_unlocker(dll(), true, false), None, "LARP_MFG_UNLOCKER=0");
+        assert_eq!(installed_unlocker(dll(), true, false), None, "VI_MFG_UNLOCKER=0");
         assert_eq!(installed_unlocker(dll(), false, true), None, "asked for: the usual search");
         assert_eq!(installed_unlocker(None, false, false), None, "a stock folder");
     }
@@ -1024,7 +1024,7 @@ mod fg_choice_tests {
 
     #[test]
     fn mfg_candidates_falls_back_to_winmm_beside_exe() {
-        if vi_sp_core::config::env_path("LARP_MFG_UNLOCKER_DLL").is_some() {
+        if vi_sp_core::config::env_path("VI_MFG_UNLOCKER_DLL").is_some() {
             return;
         }
         let cands = mfg_candidates();

@@ -297,8 +297,8 @@ fn env_with(
         // The first variable that is set and whose trimmed text is a value
         // this option takes; empty/blank values are treated as unset, and
         // an invalid value logs a warning under its own variable name before
-        // falling through so a valid `LARP_RESOLUTION` still counts.
-        for name in ["LARP_NATIVE_OUTPUT", "LARP_NATIVE_SIZE", var] {
+        // falling through so a valid `VI_RESOLUTION` still counts.
+        for name in ["VI_NATIVE_OUTPUT", "VI_NATIVE_SIZE", var] {
             let Some(raw) = lookup(name) else {
                 continue;
             };
@@ -407,7 +407,7 @@ fn env_with(
     };
     match value {
         Some(v) => Some((text.trim().to_owned(), v)),
-        // Blank (cmd keeps the space of `set LARP_UPSCALER= && ...`): unset,
+        // Blank (cmd keeps the space of `set VI_UPSCALER= && ...`): unset,
         // as the start options' variables take it (`extra::env_chooses`).
         None if text.trim().is_empty() => None,
         None => {
@@ -776,7 +776,7 @@ fn save(path: &Path, text: &str) -> std::io::Result<()> {
 /// if there is none, and says in the log what it changes. Call before the
 /// title runs.
 /// Returns the explicitly requested output resolution `(width, height)` from
-/// `LARP_RESOLUTION` or `settings.ini`, or `None` when left at default.
+/// `VI_RESOLUTION` or `settings.ini`, or `None` when left at default.
 pub fn requested_resolution() -> Option<(u32, u32)> {
     let guard = state();
     let s = guard.as_ref()?;
@@ -1295,9 +1295,9 @@ pub unsafe fn applying(block: *mut u8) {
                         o.number(was)
                     ));
                 }
-                if o.def.env == Some("LARP_FRAME_RATE") && o.env.is_some() && was != v {
+                if o.def.env == Some("VI_FRAME_RATE") && o.env.is_some() && was != v {
                     println!(
-                        "frame rate     the title's settings held a cap of {was} frames a second: made {v} (LARP_FRAME_RATE)"
+                        "frame rate     the title's settings held a cap of {was} frames a second: made {v} (VI_FRAME_RATE)"
                     );
                 }
             }
@@ -1810,7 +1810,7 @@ mod tests {
     /// `upscaler_mode` read from a variable of its own, so no other test
     /// or the user's environment can race it.
     fn scale_from_env(value: &str) -> Option<(String, f64)> {
-        const VAR: &str = "LARP_TEST_663_UPSCALER_SCALE";
+        const VAR: &str = "VI_TEST_663_UPSCALER_SCALE";
         let def = SETTINGS
             .iter()
             .find(|s| s.target == Target::UpscalerScale)
@@ -1853,7 +1853,7 @@ mod tests {
     fn the_hdr_switch_takes_off_and_on_from_its_variable() {
         {
             let key = "hdr";
-            const VAR: &str = "LARP_TEST_CAMERA_SWITCH";
+            const VAR: &str = "VI_TEST_CAMERA_SWITCH";
             for off in ["0", "off", " OFF ", "false", "no"] {
                 assert_eq!(from_env(key, VAR, off), Some(0.0), "{key}={off:?}");
             }
@@ -1868,8 +1868,8 @@ mod tests {
 
     #[test]
     fn a_number_field_keeps_its_variables_range() {
-        // `LARP_FRAME_RATE` is a field too, and no switch.
-        const VAR: &str = "LARP_TEST_CAMERA_FRAME_RATE";
+        // `VI_FRAME_RATE` is a field too, and no switch.
+        const VAR: &str = "VI_TEST_CAMERA_FRAME_RATE";
         assert_eq!(from_env("frame_rate", VAR, "144"), Some(144.0));
         assert_eq!(from_env("frame_rate", VAR, "off"), None);
         assert_eq!(from_env("frame_rate", VAR, "0"), None);
@@ -1877,7 +1877,7 @@ mod tests {
 
     #[test]
     fn the_hdr_nits_variables_take_any_number_within_their_range() {
-        const VAR: &str = "LARP_TEST_CAMERA_NITS";
+        const VAR: &str = "VI_TEST_CAMERA_NITS";
         assert_eq!(from_env("hdr_paper_white", VAR, " 203 "), Some(203.0));
         assert_eq!(from_env("hdr_paper_white", VAR, "175.5"), Some(175.5));
         assert_eq!(from_env("hdr_paper_white", VAR, "20"), Some(80.0));
@@ -1917,11 +1917,11 @@ mod tests {
         assert_eq!(scale_from_env("junk"), None);
     }
 
-    /// `s` read from a variable of its own (`LARP_TEST_ENV_<key>`), so no
+    /// `s` read from a variable of its own (`VI_TEST_ENV_<key>`), so no
     /// other test or the user's environment can race it.
     fn own_env(def: &Setting, value: &str) -> Option<(String, f64)> {
         let var: &'static str =
-            Box::leak(format!("LARP_TEST_ENV_{}", def.key.to_ascii_uppercase()).into_boxed_str());
+            Box::leak(format!("VI_TEST_ENV_{}", def.key.to_ascii_uppercase()).into_boxed_str());
         let s = Setting {
             env: Some(var),
             ..*def
@@ -1938,7 +1938,7 @@ mod tests {
     /// takes, and a blank variable counts as unset.
     #[test]
     fn env_warning_lists_values_the_variable_takes() {
-        // `resolution` also reads LARP_NATIVE_OUTPUT/LARP_NATIVE_SIZE first.
+        // `resolution` also reads VI_NATIVE_OUTPUT/VI_NATIVE_SIZE first.
         for def in SETTINGS
             .iter()
             .filter(|s| s.env.is_some() && !matches!(s.target, Target::OutputSize { .. }))
@@ -2074,10 +2074,10 @@ mod tests {
             .find(|s| matches!(s.target, Target::OutputSize { .. }))
             .expect("resolution setting exists");
         let s = Setting {
-            env: Some("LARP_RESOLUTION"),
+            env: Some("VI_RESOLUTION"),
             ..*def
         };
-        env_with(&s, "LARP_RESOLUTION", &|name| {
+        env_with(&s, "VI_RESOLUTION", &|name| {
             lookup
                 .iter()
                 .find(|(n, _)| *n == name)
@@ -2086,31 +2086,31 @@ mod tests {
     }
 
     /// A variable that is set and valid still wins in the documented order:
-    /// `LARP_NATIVE_OUTPUT`, then `LARP_NATIVE_SIZE`, then `LARP_RESOLUTION`.
+    /// `VI_NATIVE_OUTPUT`, then `VI_NATIVE_SIZE`, then `VI_RESOLUTION`.
     #[test]
     fn output_size_env_keeps_its_precedence_for_valid_values() {
         let at = |text: &str| {
-            resolution_from_env(&[("LARP_NATIVE_OUTPUT", Some(text))])
-                .expect("LARP_NATIVE_OUTPUT is used")
+            resolution_from_env(&[("VI_NATIVE_OUTPUT", Some(text))])
+                .expect("VI_NATIVE_OUTPUT is used")
                 .1
         };
         assert_eq!(
             resolution_from_env(&[
-                ("LARP_NATIVE_OUTPUT", Some("1280x720")),
-                ("LARP_NATIVE_SIZE", Some("2560x1440")),
-                ("LARP_RESOLUTION", Some("1080p")),
+                ("VI_NATIVE_OUTPUT", Some("1280x720")),
+                ("VI_NATIVE_SIZE", Some("2560x1440")),
+                ("VI_RESOLUTION", Some("1080p")),
             ]),
             Some(("1280x720".to_owned(), at("1280x720")))
         );
         assert_eq!(
             resolution_from_env(&[
-                ("LARP_NATIVE_SIZE", Some("2560x1440")),
-                ("LARP_RESOLUTION", Some("1080p")),
+                ("VI_NATIVE_SIZE", Some("2560x1440")),
+                ("VI_RESOLUTION", Some("1080p")),
             ]),
             Some(("2560x1440".to_owned(), at("2560x1440")))
         );
         assert_eq!(
-            resolution_from_env(&[("LARP_RESOLUTION", Some("1080p"))]),
+            resolution_from_env(&[("VI_RESOLUTION", Some("1080p"))]),
             Some(("1080p".to_owned(), at("1080p")))
         );
     }
@@ -2123,8 +2123,8 @@ mod tests {
         // Empty or blank higher-priority variable is treated as unset.
         for blank in ["", "   "] {
             let got = resolution_from_env(&[
-                ("LARP_NATIVE_OUTPUT", Some(blank)),
-                ("LARP_RESOLUTION", Some("1080p")),
+                ("VI_NATIVE_OUTPUT", Some(blank)),
+                ("VI_RESOLUTION", Some("1080p")),
             ]);
             assert_eq!(got.as_ref().map(|(t, _)| t.as_str()), Some("1080p"));
             assert_eq!(got.map(|(_, v)| size_of(v)), Some((1920, 1080)));
@@ -2132,23 +2132,23 @@ mod tests {
 
         // Non-empty invalid higher-priority variable falls through to a valid one.
         let got = resolution_from_env(&[
-            ("LARP_NATIVE_OUTPUT", Some("216p")),
-            ("LARP_RESOLUTION", Some("1080p")),
+            ("VI_NATIVE_OUTPUT", Some("216p")),
+            ("VI_RESOLUTION", Some("1080p")),
         ]);
         assert_eq!(got.as_ref().map(|(t, _)| t.as_str()), Some("1080p"));
         assert_eq!(got.map(|(_, v)| size_of(v)), Some((1920, 1080)));
 
         // Valid value with leading/trailing whitespace is trimmed and wins.
         let got = resolution_from_env(&[
-            ("LARP_NATIVE_OUTPUT", Some(" 2560x1440 ")),
-            ("LARP_RESOLUTION", Some("1080p")),
+            ("VI_NATIVE_OUTPUT", Some(" 2560x1440 ")),
+            ("VI_RESOLUTION", Some("1080p")),
         ]);
         assert_eq!(got.as_ref().map(|(t, _)| t.as_str()), Some("2560x1440"));
         assert_eq!(got.map(|(_, v)| size_of(v)), Some((2560, 1440)));
 
         // An invalid value in every set variable still gives nothing.
         assert_eq!(
-            resolution_from_env(&[("LARP_NATIVE_OUTPUT", Some("junk"))]),
+            resolution_from_env(&[("VI_NATIVE_OUTPUT", Some("junk"))]),
             None
         );
     }

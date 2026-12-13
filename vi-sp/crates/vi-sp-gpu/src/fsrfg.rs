@@ -279,7 +279,7 @@ impl Context {
         } else {
             Vec::new()
         };
-        let requested = std::env::var("LARP_FSR_FG_VERSION").ok();
+        let requested = std::env::var("VI_FSR_FG_VERSION").ok();
         let pinned = resolve_fg_version_override(library, requested.as_deref(), &offered);
         let mut handle = create_fg_context_with_fallback(library, pinned.as_ref(), &offered, |override_id| {
             let mut ov = override_id.map(|id| ffx::OverrideVersion {
@@ -415,7 +415,7 @@ fn version_matches(requested: &str, offered: &str) -> bool {
             && off.as_bytes().get(req.len()) == Some(&b'.'))
 }
 
-/// Resolves `LARP_FSR_FG_VERSION` against AMD's offered frame-generation providers.
+/// Resolves `VI_FSR_FG_VERSION` against AMD's offered frame-generation providers.
 /// Ignored on non-AMD runtimes (e.g. DittoSR).
 fn resolve_fg_version_override(
     library: ffx::Library,
@@ -432,14 +432,14 @@ fn resolve_fg_version_override(
         .max_by(|(_, a), (_, b)| parse_version_tuple(a).cmp(&parse_version_tuple(b)))
         .cloned();
     if let Some((id, name)) = best {
-        tracing::info!(requested = req, selected = %name, id, "FSR frame generation: LARP_FSR_FG_VERSION selected provider");
+        tracing::info!(requested = req, selected = %name, id, "FSR frame generation: VI_FSR_FG_VERSION selected provider");
         Some((id, name))
     } else {
         let list = offered.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ");
         tracing::warn!(
             requested = req,
             offered = %list,
-            "FSR frame generation: LARP_FSR_FG_VERSION matched no offered provider; using runtime default"
+            "FSR frame generation: VI_FSR_FG_VERSION matched no offered provider; using runtime default"
         );
         None
     }
@@ -456,7 +456,7 @@ fn fallback_fg_providers(offered: &[(u64, String)]) -> Vec<(u64, String)> {
     sorted.into_iter().skip(1).collect()
 }
 
-/// Attempts context creation with either a pinned `LARP_FSR_FG_VERSION` provider
+/// Attempts context creation with either a pinned `VI_FSR_FG_VERSION` provider
 /// (retrying once unpinned on failure) or the runtime default (automatically
 /// falling back to older offered AMD FG providers on creation failure).
 fn create_fg_context_with_fallback<T, F>(
@@ -479,7 +479,7 @@ where
                     provider = %name,
                     id,
                     %err,
-                    "FSR frame generation: pinned LARP_FSR_FG_VERSION provider failed; retrying unpinned"
+                    "FSR frame generation: pinned VI_FSR_FG_VERSION provider failed; retrying unpinned"
                 );
                 return try_create(None);
             }
@@ -553,7 +553,7 @@ mod tests {
             resolve_fg_version_override(ffx::Library::Amd, Some("9.9"), &offered),
             None
         );
-        // Non-AMD runtimes ignore LARP_FSR_FG_VERSION
+        // Non-AMD runtimes ignore VI_FSR_FG_VERSION
         assert_eq!(
             resolve_fg_version_override(ffx::Library::Ditto, Some("3.1"), &offered),
             None

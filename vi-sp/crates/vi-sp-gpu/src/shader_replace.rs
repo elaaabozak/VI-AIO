@@ -1,7 +1,7 @@
 //! Our own compiled shaders in place of the translator's output, chosen by
 //! the title program's hash (the binding contract: `shaders/replace/README.md`).
 //!
-//! The folder ([`folder`]) is `LARP_SHADER_REPLACE=<folder>` when that is
+//! The folder ([`folder`]) is `VI_SHADER_REPLACE=<folder>` when that is
 //! set, else the first that exists of `shader-replace` in the executable's
 //! folder (a distribution's layout), then the build tree's
 //! `target\shader-replace`, where the build compiles the replacements
@@ -208,7 +208,7 @@ pub(crate) fn identity() -> [u8; 32] {
     let mut hash = blake3::Hasher::new();
     hash.update(&[u8::from(switched_off())]);
     // The hashes `read` leaves to the translated game shaders.
-    let native = std::env::var("LARP_NATIVE_SHADERS").unwrap_or_default();
+    let native = std::env::var("VI_NATIVE_SHADERS").unwrap_or_default();
     let mut native: Vec<&str> = native.split_ascii_whitespace().collect();
     native.sort_unstable();
     native.dedup();
@@ -314,7 +314,7 @@ fn entry(hash: &str, stage: &str) -> Option<&'static File> {
 
 /// The build of a replacement for the host's view heap. Every 1M-slot build
 /// has the portable heap's null, title-end and heap-view slots built in, so on
-/// the wide heap (`LARP_VIEW_HEAP=uncapped`) only a `heap-2097152` build is
+/// the wide heap (`VI_VIEW_HEAP=uncapped`) only a `heap-2097152` build is
 /// usable: without one the program is the translation's.
 fn pick_heap_variant<'a>(hash: &str, stage: &str, file: &'a File) -> Option<&'a File> {
     if vi_sp_shader::emit::view_heap_limit() == (1 << 21) - 1 {
@@ -340,7 +340,7 @@ pub fn open() -> Result<(), String> {
         .get_or_init(|| {
             if switched_off() {
                 tracing::info!(
-                    "shader replacements: off (LARP_SHADER_REPLACE=0), every shader is the translation's"
+                    "shader replacements: off (VI_SHADER_REPLACE=0), every shader is the translation's"
                 );
                 return Ok(HashMap::new());
             }
@@ -355,14 +355,14 @@ pub fn open() -> Result<(), String> {
         .map_err(Clone::clone)
 }
 
-/// `LARP_SHADER_REPLACE=0` (or `off`): no replacement is read and every
+/// `VI_SHADER_REPLACE=0` (or `off`): no replacement is read and every
 /// shader is the translation's, to tell a fault that goes with a
 /// replacement from one that does not without moving the folder.
 fn switched_off() -> bool {
-    std::env::var("LARP_SHADER_REPLACE").is_ok_and(|v| off_value(&v))
+    std::env::var("VI_SHADER_REPLACE").is_ok_and(|v| off_value(&v))
 }
 
-/// Whether a `LARP_SHADER_REPLACE` value is an off value: `0`, `off` or
+/// Whether a `VI_SHADER_REPLACE` value is an off value: `0`, `off` or
 /// `none`, in any case, the spaces and quotes around it left out. (`OFF`
 /// was taken for a folder of that name, and `vi_sp run` stopped at the start.)
 fn off_value(value: &str) -> bool {
@@ -370,7 +370,7 @@ fn off_value(value: &str) -> bool {
     ["0", "off", "none"].iter().any(|off| value.eq_ignore_ascii_case(off))
 }
 
-/// The folder a `LARP_SHADER_REPLACE` value names, the spaces and quotes
+/// The folder a `VI_SHADER_REPLACE` value names, the spaces and quotes
 /// around it left out as for the other folder variables
 /// ([`vi_sp_core::config::env_path_value`]): a cmd line's `set X=<folder> &&
 /// ...` keeps the space before `&&`, `set X="<folder>"` keeps the quotes, and
@@ -386,11 +386,11 @@ fn files() -> &'static HashMap<(ReplacementHash, &'static str), File> {
     FOLDER.get().and_then(|f| f.as_ref().ok()).expect("shader_replace::open succeeded at the start")
 }
 
-/// The replacements' folder: `LARP_SHADER_REPLACE` when set (and not
+/// The replacements' folder: `VI_SHADER_REPLACE` when set (and not
 /// [`switched_off`]), else the
 /// first that exists of [`candidates`].
 fn folder() -> Result<PathBuf, String> {
-    if let Some(dir) = std::env::var_os("LARP_SHADER_REPLACE").as_deref().and_then(named_folder) {
+    if let Some(dir) = std::env::var_os("VI_SHADER_REPLACE").as_deref().and_then(named_folder) {
         return Ok(dir);
     }
     let exe = std::env::current_exe()
@@ -400,7 +400,7 @@ fn folder() -> Result<PathBuf, String> {
     let taken = first_folder(&looked).ok_or_else(|| {
         let looked: Vec<String> = looked.iter().map(|d| d.display().to_string()).collect();
         format!(
-            "no replacement shaders: none of these folders exists: {} (LARP_SHADER_REPLACE=<folder> names another)",
+            "no replacement shaders: none of these folders exists: {} (VI_SHADER_REPLACE=<folder> names another)",
             looked.join(", ")
         )
     })?;
@@ -471,7 +471,7 @@ fn read(dir: &Path) -> Result<HashMap<(String, &'static str), File>, String> {
     let mut refused = 0u64;
     // Profiles can keep the translated game shaders for replacements that
     // are incompatible with their host descriptor layout.
-    let native = std::env::var("LARP_NATIVE_SHADERS").unwrap_or_default();
+    let native = std::env::var("VI_NATIVE_SHADERS").unwrap_or_default();
     let native: std::collections::HashSet<_> = native.split_ascii_whitespace().collect();
     let entries = std::fs::read_dir(dir)
         .map_err(|e| format!("the replacement shaders' folder {} cannot be read: {e}", dir.display()))?;
@@ -664,7 +664,7 @@ fn nothing_usable(usable: usize, names: &[String]) -> Option<String> {
         )
     } else {
         "no usable replacement in the folder: every program runs as translated, and ray traced shadows and \
-         reflections are missing (LARP_SHADER_REPLACE=0 is the way to run without them on purpose)"
+         reflections are missing (VI_SHADER_REPLACE=0 is the way to run without them on purpose)"
             .to_owned()
     })
 }
@@ -1046,7 +1046,7 @@ const STRUCTURED_O3_MAX_BYTES: usize = 80_000;
 /// - Compact structured `-O3` replacements (`o3_bytes <= STRUCTURED_O3_MAX_BYTES`)
 ///   compile cleanly on Blackwell 616-620 without OOM and are used directly (`UseO3`).
 /// - Ada/Ampere/Turing (`#1201`) keep the `-O3` replacement so blocky shadows do not regress.
-/// - `LARP_NVIDIA_SHADOW_REPLACE` overrides: `1`/`o3`/`on`, `od`, or `0`/`off`/`skip`.
+/// - `VI_NVIDIA_SHADOW_REPLACE` overrides: `1`/`o3`/`on`, `od`, or `0`/`off`/`skip`.
 fn nvidia_shadow_policy(
     hash: &str,
     stage: &str,
@@ -1110,7 +1110,7 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
         .and_then(|f| pick_heap_variant(hash, stage, f))
         .or_else(|| pick_heap_variant(hash, stage, base));
     let od_variant = base.od.as_deref().and_then(|f| pick_heap_variant(hash, stage, f));
-    let env = std::env::var("LARP_NVIDIA_SHADOW_REPLACE").ok();
+    let env = std::env::var("VI_NVIDIA_SHADOW_REPLACE").ok();
     let file = if stage == "compute" && hash == "191ecaed66eea3b1" {
         let (ver, blackwell) = initialized_nvidia_shadow_info(crate::host::host_cell(), |h| {
             (h.nvidia_driver_version(), h.is_nvidia_blackwell())
@@ -1126,7 +1126,7 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
             o3_bytes,
         ) {
             NvidiaShadowPolicy::SkipByOverride => {
-                tracing::warn!(hash, "shader replacement skipped by LARP_NVIDIA_SHADOW_REPLACE override");
+                tracing::warn!(hash, "shader replacement skipped by VI_NVIDIA_SHADOW_REPLACE override");
                 return None;
             }
             NvidiaShadowPolicy::SkipMissingOd => {
@@ -1134,7 +1134,7 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
                     tracing::warn!(
                         hash,
                         driver = format_args!("{}.{:02}", version / 100, version % 100),
-                        "shader replacement skipped on NVIDIA Blackwell 616-620 driver (nvidia-od sidecar missing; set LARP_NVIDIA_SHADOW_REPLACE=1 to force)"
+                        "shader replacement skipped on NVIDIA Blackwell 616-620 driver (nvidia-od sidecar missing; set VI_NVIDIA_SHADOW_REPLACE=1 to force)"
                     );
                 } else {
                     tracing::warn!(hash, "shader replacement skipped (nvidia-od sidecar missing)");
@@ -1159,7 +1159,7 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
                     tracing::warn!(
                         hash,
                         stage,
-                        "LARP_NVIDIA_SHADOW_REPLACE=od requested, but nvidia-od variant is missing; falling back to default replacement"
+                        "VI_NVIDIA_SHADOW_REPLACE=od requested, but nvidia-od variant is missing; falling back to default replacement"
                     );
                 } else if blackwell
                     && ver.is_some_and(|v| (61600..62100).contains(&v))
@@ -1728,7 +1728,7 @@ mod env_tests {
 
     #[test]
     fn a_named_folder_is_taken_without_the_spaces_around_it() {
-        // `set LARP_SHADER_REPLACE=D:\x && vi_sp ...` in cmd keeps the space
+        // `set VI_SHADER_REPLACE=D:\x && vi_sp ...` in cmd keeps the space
         // before `&&`; Windows names never end in a space.
         assert_eq!(named_folder(OsStr::new(r"D:\vi_sp\shader-replace ")), Some(PathBuf::from(r"D:\vi_sp\shader-replace")));
         assert_eq!(named_folder(OsStr::new(r"D:\vi_sp\shader-replace")), Some(PathBuf::from(r"D:\vi_sp\shader-replace")));

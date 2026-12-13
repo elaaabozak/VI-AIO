@@ -105,7 +105,7 @@ const KNOWN_ENDS: &[KnownEnd] = &[
     KnownEnd {
         rvas: &[0x2215c35, WATCHDOG_TRAP],
         cause: "the title's 30-second watchdog ended the run because its main loop stood still (usually pipelines compiling for the first time, or a slow disk)",
-        what_helps: "start again: the pipelines compiled so far are kept. LARP_STACKS_AT_KILL=1 shows what stood still; LARP_TITLE_WATCHDOG=0 tells the watchdog to quit",
+        what_helps: "start again: the pipelines compiled so far are kept. VI_STACKS_AT_KILL=1 shows what stood still; VI_TITLE_WATCHDOG=0 tells the watchdog to quit",
     },
 ];
 

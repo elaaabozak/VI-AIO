@@ -286,20 +286,20 @@ pub(super) fn default_text() -> String {
          ; Pipeline cache folder. Where compiled pipelines (the driver's blobs) and the lists of the title's\n\
          ; pipelines are kept, in place of the `pipelines` folder of the cache. A path with `;` or `#` in it\n\
          ; cannot be written here (the variable takes any).\n\
-         ; Values: default, a folder's path. Takes effect at the next start. LARP_PIPELINE_CACHE_DIR wins over it.\n\
+         ; Values: default, a folder's path. Takes effect at the next start. VI_PIPELINE_CACHE_DIR wins over it.\n\
          pipeline_cache_dir = default\n\
          \n\
          ; Keep warmed graphics pipelines resident in system RAM. Enable only on PCs with 64 GB\n\
          ; or more of installed system RAM and sufficient commit headroom.\n\
-         ; Values: default (off), off, on. Takes effect at the next start. LARP_KEEP_GRAPHICS_PIPELINES wins.\n\
+         ; Values: default (off), off, on. Takes effect at the next start. VI_KEEP_GRAPHICS_PIPELINES wins.\n\
          keep_graphics_pipelines = default\n\
          \n\
          ; Worker threads for background shader/pipeline compilation (the build at the menu,\n\
          ; above all after an update). `low` compiles more slowly on fewer threads, for a cooler,\n\
          ; quieter machine; a number sets the count.\n\
          ; Values: default (by processors and memory), low, medium, high, max, or a number\n\
-         ; (1 to 32). Takes effect at the next start. LARP_PRELOAD_THREADS wins over it\n\
-         ; (LARP_PRELOAD_CPU when that is unset).\n\
+         ; (1 to 32). Takes effect at the next start. VI_PRELOAD_THREADS wins over it\n\
+         ; (VI_PRELOAD_CPU when that is unset).\n\
          preload_threads = default\n",
     );
     out

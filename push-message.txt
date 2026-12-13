@@ -1,0 +1,1 @@
+1.2.0: VI-MP tabs theme, server loading screen and downloads, filters, flags, favorites, IT/ES/DE, mods, debug mode, dedicated server, Content\App
