@@ -1,6 +1,7 @@
 # VI-AIO
 
-<img width="1408" height="704" alt="Aio" src="https://github.com/user-attachments/assets/9819fca5-61db-4605-ae31-c9264bf1431e" />
+<img width="1408" height="704" alt="Gemini_Generated_Image_l69xudl69xudl69x (2)" src="https://github.com/user-attachments/assets/59d80a2f-25ec-410b-a9eb-3c57a2052481" />
+
 
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
