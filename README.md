@@ -92,39 +92,39 @@ Like FiveM: the base game is switched off online (story, missions, its own healt
 | **World** | |
 | Players: positions, smooth walking and driving, arrival point | 🟡 |
 | Multiplayer save: its own generic save, the story save never touched | ✅ |
-| Empty world: no passers-by, traffic, parked cars, police | 🟡 |
+| Empty world: no passers-by, traffic, parked cars, police | ✅ |
 | No missions: the game can no longer start missions, activities or random events online | ✅ |
 | Same time of day for everyone (set by the server) | ✅ |
 | Game HUD hidden, money counter hidden, minimap kept | 🟡 |
 | No slow motion online (special ability, crashes, jumps) | 🟡 |
 | No phone, no NPC speech | 🧪 |
 | No interactions (vending machines, shop counters, objects to pick up) | 🧪 |
-| Fall and crash damage sent to the server | 🧪 |
-| The game's own icons on the **pause map** hidden | ❌ still shown |
-| VI-MP's full screen pause menu (**Esc** / Start): Resume, Map, Free roam, Admin, Disconnect, Quit, key rebinding | 🧪 |
-| Every menu works with the mouse and Xbox / PlayStation controllers, and stays on the game (Windows key, Alt+Tab, second screen) | 🧪 |
-| Notifications at the top right, chat command suggestions (`/ki` → `/kill`) | 🧪 |
-| 2D map of the server (`VI-MPMaps`, **M**): players, icons, sharp zoom (3 tile levels) | 🧪 |
-| No quick-select / landmarks mode (hold D-pad down) and no D-pad left mode; the weapon wheel still works | 🧪 |
+| Fall and crash damage sent to the server | 🟡 |
+| The game's own icons on the **pause map** hidden | ✅ |
+| VI-MP's full screen pause menu (**Esc** / Start): Resume, Map, Free roam, Admin, Disconnect, Quit, key rebinding | 🟡 |
+| Every menu works with the mouse and Xbox / PlayStation controllers, and stays on the game (Windows key, Alt+Tab, second screen) | 🟡 |
+| Notifications at the top right, chat command suggestions (`/ki` → `/kill`) | ✅ |
+| 2D map of the server (`VI-MPMaps`, **M**): players, icons, sharp zoom (3 tile levels) | 🟡 |
+| No quick-select / landmarks mode (hold D-pad down) and no D-pad left mode; the weapon wheel still works | 🟡 |
 | **Players** | |
 | Character choice (woman / man) seen by everyone | ✅ |
-| Same clothes for everyone | 🧪 |
+| Same clothes for everyone | ✅ |
 | Jumps, climbs and falls (ragdoll) | 🧪 |
 | **Vehicles** | |
-| Others' vehicles, parked vehicles, passengers, vehicles kept after a reconnect | 🟡 |
-| Same car looks (colours, parts) and damage | 🧪 |
+| Others' vehicles, parked vehicles, passengers, vehicles kept after a reconnect | ✅ |
+| Same car looks (colours, parts) and damage | 🟡 |
 | **Combat** | |
-| Health 0-100 run by the server (the game's own health off); falls, crashes and drowning count | 🧪 |
-| Health and stamina above the minimap, no sprint when out of stamina, `/heal`, `/kill` | 🧪 |
-| Weapon in hand, aim, shots, crouch and cover seen by others | 🧪 |
+| Health 0-100 run by the server (the game's own health off); falls, crashes and drowning count | ✅ |
+| Health and stamina above the minimap, no sprint when out of stamina, `/heal`, `/kill` | ✅ |
+| Weapon in hand, aim, shots, crouch and cover seen by others | 🔜 |
 | Damage per weapon (`VI-MPWeapons`), deaths, respawn, kill feed | 🧪 |
 | **Resources and tools** | |
-| Lua resources (server and client scripts), like FiveM | 🧪 |
-| Chat (**T**), free roam menu (**F3**), spawn points, health bar, map icons, minimap on / off | 🧪 |
-| Vehicle menu (`VI-MPVehicle`, **F5**): repair, clean, paint and parts | 🧪 |
-| Admin menu (**F1**): god mode, invisible, fly, players (teleport, bring, heal, kill, notify, kick, ban), vehicles, weapons, aimed object hash | 🧪 |
+| Lua resources (server and client scripts), like FiveM | ✅ |
+| Chat (**T**), free roam menu (**F3**), spawn points, health bar, map icons, minimap on / off | ✅ |
+| Vehicle menu (`VI-MPVehicle`, **F5**): repair, clean, paint and parts | ✅ |
+| Admin menu (**F1**): god mode, invisible, fly, players (teleport, bring, heal, kill, notify, kick, ban), vehicles, weapons, aimed object hash | ✅ |
 | Admin console (**F2**): `/players`, `/tp`, `/car`, `/cars`, `/pos`, `/fly`, `/clear`, `/kick`, `/ban`, `/bans`, `/unban` | ✅ |
-| Connection lost or kicked: a 15 s countdown, then back to the server browser | 🧪 |
+| Connection lost or kicked: a 15 s countdown, then back to the server browser | ✅ |
 | Shared NPCs spawned by the server | 🔜 |
 | Database for servers (inventories, weapons...) | 🔜 |
 
