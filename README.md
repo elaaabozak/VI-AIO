@@ -13,7 +13,15 @@ No game files are included or linked here: you need your own, legally obtained c
 
 <img width="1202" height="708" alt="Screenshot 2026-12-13 032817" src="https://github.com/user-attachments/assets/9cb9d7b1-7ffa-4be8-8ba0-df2dacae1dc1" />
 <img width="1206" height="709" alt="Screenshot 2026-12-13 032822" src="https://github.com/user-attachments/assets/e3807ac1-dd3a-4f72-8ca5-7e76223b56e8" />
+<img width="1210" height="713" alt="Screenshot 2026-12-13 124955" src="https://github.com/user-attachments/assets/a80782cd-41cb-4ea9-9f44-e78b697040a6" />
+<img width="1206" height="709" alt="Screenshot 2026-12-13 124949" src="https://github.com/user-attachments/assets/4fe30c2e-cac6-427d-a3d1-c4a16b506b82" />
+<img width="1201" height="711" alt="Screenshot 2026-12-13 124939" src="https://github.com/user-attachments/assets/aa7a80b7-58bc-4ee6-a20c-fbff2acd651b" />
+
 <img width="1205" height="709" alt="image" src="https://github.com/user-attachments/assets/cd12a010-8499-4f70-af22-0571d4b85ede" />
+<img width="1919" height="1079" alt="Screenshot 2026-12-13 124913" src="https://github.com/user-attachments/assets/104b5136-1dff-472c-bd11-091398cc1b51" />
+
+<img width="1919" height="1079" alt="Screenshot 2026-12-13 124658" src="https://github.com/user-attachments/assets/022edc34-660c-4e9d-b604-d7dc34adc0e7" />
+
 <img width="2557" height="1439" alt="Screenshot 2026-12-13 032807" src="https://github.com/user-attachments/assets/c9c7b0b6-a8b7-43da-9c93-b13bee3fd5ee" />
 <img width="2556" height="1439" alt="Screenshot 2026-12-13 033043" src="https://github.com/user-attachments/assets/5d2e5213-9721-4d49-aac2-65747f12c1e5" />
 
