@@ -11,18 +11,11 @@ No game files are included or linked here: you need your own, legally obtained c
 ![VI-MP](https://img.shields.io/badge/VI--MP-0.1.3-8e44ad)
 ![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
 
-<img width="1209" height="714" alt="Screenshot 2026-12-11 110021" src="https://github.com/user-attachments/assets/3808cec0-d747-41c2-a149-303e514351f7" />
-<img width="1209" height="714" alt="Screenshot 2026-12-11 110013" src="https://github.com/user-attachments/assets/52fdee05-0119-4866-8a9d-94928f099fba" />
+<img width="1202" height="708" alt="Screenshot 2026-12-13 032817" src="https://github.com/user-attachments/assets/9cb9d7b1-7ffa-4be8-8ba0-df2dacae1dc1" />
+<img width="1206" height="709" alt="Screenshot 2026-12-13 032822" src="https://github.com/user-attachments/assets/e3807ac1-dd3a-4f72-8ca5-7e76223b56e8" />
+<img width="2557" height="1439" alt="Screenshot 2026-12-13 032807" src="https://github.com/user-attachments/assets/c9c7b0b6-a8b7-43da-9c93-b13bee3fd5ee" />
+<img width="2556" height="1439" alt="Screenshot 2026-12-13 033043" src="https://github.com/user-attachments/assets/5d2e5213-9721-4d49-aac2-65747f12c1e5" />
 
-<img width="1906" height="1075" alt="Screenshot 2026-12-11 125353" src="https://github.com/user-attachments/assets/6ccead0b-bba0-4b08-8255-06e55e5e8d9e" />
-<img width="1906" height="1075" alt="Screenshot 2026-12-11 123917" src="https://github.com/user-attachments/assets/6e0588a9-b459-4aea-b3ca-ec4f2dd950e0" />
-<img width="1898" height="1071" alt="Screenshot 2026-12-11 123822" src="https://github.com/user-attachments/assets/a9b1c882-13dd-437b-b032-38c8de01ff50" />
-<img width="1844" height="1039" alt="Screenshot 2026-12-11 123802" src="https://github.com/user-attachments/assets/d04a2cca-2e01-433a-b7c4-277a239d51da" />
-<img width="1203" height="710" alt="Screenshot 2026-12-11 122331" src="https://github.com/user-attachments/assets/49537f71-93b7-479f-985a-32e9c26087af" />
-<img width="1944" height="1346" alt="Screenshot 2026-12-11 121231" src="https://github.com/user-attachments/assets/76b177dd-5d43-4806-9113-7cc2a1db31fc" />
-<img width="2559" height="1439" alt="Screenshot 2026-12-11 110043" src="https://github.com/user-attachments/assets/279f60e4-300c-4c71-8d08-b1893ea36bc8" />
-<img width="2559" height="1439" alt="Screenshot 2026-12-11 110039" src="https://github.com/user-attachments/assets/f291ea95-a929-4202-909b-a7a640720b9a" />
-<img width="1902" height="1068" alt="Screenshot 2026-12-11 064902" src="https://github.com/user-attachments/assets/34984bd9-0fcb-408c-b150-a6f334b2cb96" />
 
 ## What it is
 
