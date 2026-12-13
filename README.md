@@ -227,6 +227,14 @@ The resources are in their own pack, **VI-MP-Resources** (all named `VI-MP...`):
 - Third-party runtimes in the release (`THIRD-PARTY.txt`): DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Discord Social SDK, Visual C++ runtime, LarpCity replacement shaders.
 - This repository is distributed under the GNU GPL v3 (`LICENSE`).
 
+## Branding
+
+<img width="1024" height="1024" alt="Gemini_Generated_Image_ve56ryve56ryve56" src="https://github.com/user-attachments/assets/568064e5-7689-4aa6-a1bd-297b98ffa22b" />
+<img width="1024" height="1024" alt="Gemini_Generated_Image_1o5znf1o5znf1o5z" src="https://github.com/user-attachments/assets/34102e0d-6e09-482b-a96c-fa4d5ec2e25f" />
+<img width="1024" height="1024" alt="Gemini_Generated_Image_6wgro26wgro26wgr" src="https://github.com/user-attachments/assets/1abb9854-e638-4198-8421-d91bf1825786" />
+<img width="1024" height="1024" alt="Gemini_Generated_Image_42rs3q42rs3q42rs" src="https://github.com/user-attachments/assets/dcfcf71c-23a1-4097-96c2-0dc35ab12294" />
+
+
 ## Community
 
 Discord: https://discord.gg/YNVrER9hCG
