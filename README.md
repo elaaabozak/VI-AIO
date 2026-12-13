@@ -7,8 +7,8 @@
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
-![Version](https://img.shields.io/badge/version-1.3.0-e91e8c)
-![VI-MP](https://img.shields.io/badge/VI--MP-0.1.3-8e44ad)
+![Version](https://img.shields.io/badge/version-1.3.1-e91e8c)
+![VI-MP](https://img.shields.io/badge/VI--MP-0.1.4-8e44ad)
 ![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
 
 <img width="1202" height="708" alt="Screenshot 2026-12-13 032817" src="https://github.com/user-attachments/assets/9cb9d7b1-7ffa-4be8-8ba0-df2dacae1dc1" />
@@ -81,7 +81,7 @@ Home, Profile, Servers, Friends, Settings, in the same style as the launcher.
 - **Server loading screen**: each server can show its own picture, music and text while its files download.
 - **Version check**: the game and the server must run the same version and sync revision, else the connection is refused with a clear message.
 
-### In the game (VI 1.3.0 / VI-MP 0.1.3)
+### In the game (VI 1.3.1 / VI-MP 0.1.4)
 
 Like FiveM: the base game is switched off online (story, missions, its own health and HUD), the C++ core only syncs, and the server's Lua resources decide the rules.
 
@@ -90,16 +90,19 @@ Like FiveM: the base game is switched off online (story, missions, its own healt
 | Feature | Status |
 |---|---|
 | **World** | |
-| Players: positions, smooth walking and driving, arrival point | 🟡 |
+| Players: positions, smooth walking, arrival point | ✅ |
+| Encrypted connections (the server's identity is checked, like HTTPS) | ✅ |
+| Server files downloaded before playing and kept on the PC (like FiveM): map tiles, pictures | 🧪 |
 | Multiplayer save: its own generic save, the story save never touched | ✅ |
 | Empty world: no passers-by, traffic, parked cars, police | ✅ |
 | No missions: the game can no longer start missions, activities or random events online | ✅ |
 | Same time of day for everyone (set by the server) | ✅ |
-| Game HUD hidden, money counter hidden, minimap kept | 🟡 |
+| Game HUD and money counter hidden | ✅ |
+| VI-MP's own minimap: turns with the player in real time, only the server's icons (the game's minimap off) | 🧪 |
 | No slow motion online (special ability, crashes, jumps) | 🟡 |
-| No phone, no NPC speech | 🧪 |
+| No phone, no NPC speech, no voices from players' characters | 🟡 |
 | No interactions (vending machines, shop counters, objects to pick up) | 🧪 |
-| Fall and crash damage sent to the server | 🟡 |
+| Fall and crash damage sent to the server (passengers too) | ✅ |
 | The game's own icons on the **pause map** hidden | ✅ |
 | VI-MP's full screen pause menu (**Esc** / Start): Resume, Map, Free roam, Admin, Disconnect, Quit, key rebinding | 🟡 |
 | Every menu works with the mouse and Xbox / PlayStation controllers, and stays on the game (Windows key, Alt+Tab, second screen) | 🟡 |
@@ -112,11 +115,12 @@ Like FiveM: the base game is switched off online (story, missions, its own healt
 | Jumps, climbs and falls (ragdoll) | 🧪 |
 | **Vehicles** | |
 | Others' vehicles, parked vehicles, passengers, vehicles kept after a reconnect | ✅ |
+| Smoother cars of others (no teleport every second), getting into a car animated | 🧪 |
 | Same car looks (colours, parts) and damage | 🟡 |
 | **Combat** | |
 | Health 0-100 run by the server (the game's own health off); falls, crashes and drowning count | ✅ |
-| Health and stamina above the minimap, no sprint when out of stamina, `/heal`, `/kill` | ✅ |
-| Weapon in hand, aim, shots, crouch and cover seen by others | 🔜 |
+| Health and stamina with the minimap, no sprint when out of stamina, `/heal`, `/kill` | ✅ |
+| Weapon in hand, aim, shots, crouch and cover seen by others | 🧪 |
 | Damage per weapon (`VI-MPWeapons`), deaths, respawn, kill feed | 🧪 |
 | **Resources and tools** | |
 | Lua resources (server and client scripts), like FiveM | ✅ |
@@ -128,7 +132,7 @@ Like FiveM: the base game is switched off online (story, missions, its own healt
 | Shared NPCs spawned by the server | 🔜 |
 | Database for servers (inventories, weapons...) | 🔜 |
 
-Every command and key: [`docs/wiki/commands.md`](docs/wiki/commands.md). Everything new in this version: [`docs/releases/1.3.0.md`](docs/releases/1.3.0.md).
+Every command and key: [`docs/wiki/commands.md`](docs/wiki/commands.md). Everything new in this version: [`docs/releases/1.3.1.md`](docs/releases/1.3.1.md) (before: [`1.3.0.md`](docs/releases/1.3.0.md)).
 
 > Native code is never sent by servers: `.asi` / `.dll` mods work in **solo only**. Servers use Lua resources.
 
@@ -144,7 +148,7 @@ The resources are in their own pack, **VI-MP-Resources** (all named `VI-MP...`):
 | `VI-MPFreeroam` | Spawn menu (character, vehicle, weapon), **F3** opens it again. |
 | `VI-MPHealth` | Health 0-100, health and stamina bars, kill feed, `/heal`, `/kill`, `/stats`. |
 | `VI-MPWeapons` | Damage of each weapon and of the world (falls, crashes, fire, water). |
-| `VI-MPMaps` | The server's own 2D map on **M** (tiles at 3 levels of detail, players, icons). |
+| `VI-MPMaps` | The server's own 2D map on **M** and the minimap (tiles at 3 levels of detail, downloaded with the server's files; players, icons). |
 | `VI-MPBlips` | The server owner's icons on the map and minimap, minimap on or off. |
 | `VI-MPVehicle` | Vehicle menu on **F5**: repair, clean, dirt, paint, parts. |
 | `VI-MPIcon` | A small logo at the top right. |

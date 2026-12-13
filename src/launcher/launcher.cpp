@@ -928,7 +928,7 @@ namespace
     int g_mpDisplay = 1;                    // VI-MP (borderless at the first start): 0 full screen, 1 borderless (full screen, not on top), 2 window (Settings)
     int g_music = 50;                       // the music's volume, 0..100 (Settings)
     bool g_menuMusicOn = true;              // VI-MP: its menus' music (the button at the top right)
-    int g_menuMusicVol = 5;                 // VI-MP: that music's volume, 0..100 (low at first)
+    int g_menuMusicVol = 2;                 // VI-MP: that music's volume, 0..100 (low at first)
     bool g_fps = false;                     // the FPS counter in the game's top right corner (Settings)
     std::wstring g_benchName;               // a benchmark runs: its files' name (benchmark-<date>_<time>)
     std::atomic<bool> g_benchActive{ false };   // from the start of a benchmark until its results screen is closed
@@ -988,6 +988,7 @@ namespace
         return g_content / L"cache" / L"vi-mp" / id;
     }
     fs::path ServerFile(const std::string& hash, const wchar_t* ext) { return ServerCacheDir() / (Widen(hash) + ext); }
+    fs::path FilesDir() { return ServerCacheDir() / L"files"; }   // the resources' downloaded files (vimp_client.inc)
     fs::path ServerMusicFile()
     {
         std::error_code ec;
@@ -1049,7 +1050,7 @@ namespace
             else if (line.rfind("menu_music=", 0) == 0)
                 g_menuMusicOn = line.find("off") == std::string::npos;
             else if (line.rfind("menu_music_volume=", 0) == 0)
-                g_menuMusicVol = std::clamp(atoi(line.c_str() + 18), 0, 100);
+                g_menuMusicVol = 2;   // 2026-12-13: always 2 % (only on / off is offered now)
             else if (line.rfind("music=", 0) == 0)
                 g_music = std::clamp(atoi(line.c_str() + 6), 0, 100) / 25 * 25;
             else if (line.rfind("fps=", 0) == 0)
@@ -2097,7 +2098,8 @@ namespace
             vars.push_back(L"VI_MP_SERVER=" + g_mpServer);
             StatJoin(g_mpServer);   // achievements: a server joined
             vars.push_back(L"VI_MP_SESSION=" + g_mpSession);
-            vars.push_back(L"VI_MP_SERVERKEY=" + g_mpServerKeyW);   // the game's connection must reach the same server (finding 1)
+            vars.push_back(L"VI_MP_SERVERKEY=" + g_mpServerKeyW);
+            vars.push_back(L"VI_MP_FILES=" + FilesDir().wstring());   // the resources' downloaded files (LoadResourceFile)   // the game's connection must reach the same server (finding 1)
             vars.push_back(L"VI_MP_NAME=" + g_playerName);
             // The server's loading screen, drawn by VI-SP while the game loads.
             vars.push_back(L"VI_LOADING_TITLE=" + g_lobbyName);
@@ -2262,6 +2264,7 @@ namespace
         double shownProgress = 0.0;    // what the bar shows, easing toward progress
         std::uint64_t autoConfirmAt = 0;   // when the game's profile screen gets its confirm key
         bool autoConfirmed = false;
+        int focusTries = 0;   // tries to bring the game back in front before Enter (a click elsewhere)
     } g_splash;
 
     void ReadPlayLog()
@@ -2471,10 +2474,21 @@ namespace
                     // (VI-MP: the server's music goes on until the player is in the world: VI-SP's cover says when.)
                     g_splash.autoConfirmAt = now + 1200;   // then the cover fades
                 }
+                else if (++g_splash.focusTries <= 60)
+                {
+                    // The game does not have the focus (a click elsewhere, the window moved): it is brought back
+                    // in front and Enter is tried again in half a second, for up to 30 s. Before, the cover gave
+                    // up at once and the game stayed on its profile screen (2026-12-13 test).
+                    keybd_event(VK_MENU, 0, 0, 0);   // lets this process give the focus (Windows' foreground rule)
+                    keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+                    ShowWindow(game, SW_RESTORE);
+                    SetForegroundWindow(game);
+                    g_splash.autoConfirmAt = now + 500;
+                }
                 else
                 {
-                    // The game does not have the focus (another window took it): the cover says
-                    // "Play" with the player's key instead, and the player's own press goes on.
+                    // Still not in front after 30 s: the cover says "Play" with the player's key instead, and
+                    // the player's own press goes on.
                     g_splash.ready = true;
                     g_pad = DetectPad();
                     ConfirmPressed();   // a key already down does not count
@@ -4210,7 +4224,7 @@ namespace
                 // The key in a small outlined box, like a keycap; pink while it waits.
                 const int kw = std::min(TextWidth(dc, g_font.row, key) + 28, static_cast<int>(v.right - v.left));
                 const RECT cap{ v.right - kw, cy - 15, v.right, cy + 15 };
-                BoxOutline(dc, cap, 6, waiting ? RGB(240, 110, 170) : sel ? RGB(60, 40, 70) : kWhite, waiting ? 255 : 150, waiting ? 2 : 1);
+                BoxOutline(dc, cap, 6, waiting ? RGB(240, 110, 170) : sel ? RGB(60, 40, 70) : kWhite, waiting ? 255 : 150, waiting ? 2.0f : 1.0f);
                 PlainText(dc, key, cap, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, waiting ? RGB(240, 110, 170) : text);
             }
             else if (IsToggle(row))
@@ -4593,13 +4607,16 @@ namespace
         // field, Add at its right end, placed as painted), Refresh and Copy my id in the Discord card.
         // Profile: the name in the profile card, the picture's two buttons in the Discord card.
         {
-            const int l = X(40), r = X(kWidth - 40), w = r - l, gap = 26;
-            const int leftR = l + (w - gap) / 2, rightL = leftR + gap;
+            const int l = X(40), r = X(kWidth - 40), w = r - l, dashGap = 26;
+            const int leftR = l + (w - dashGap) / 2, rightL = leftR + dashGap;
             const int profileB = t0 + 186, low = bottom - 30;
             g_dashCards[0] = { l, t0, leftR, profileB };
             g_dashCards[1] = { l, profileB + 20, leftR, low };
             g_dashCards[2] = { rightL, t0, r, profileB };
-            g_dashCards[3] = { rightL, profileB + 20, r, low };
+            // Social page: Discord integration, then the achievements under it (2026-12-13, the user's call).
+            const int discordB = std::min(low, profileB + 20 + std::max(250, (low - profileB - 20) * 48 / 100));
+            g_dashCards[3] = { rightL, profileB + 20, r, discordB };
+            g_dashAch = low - discordB - 20 >= 90 ? RECT{ rightL, discordB + 20, r, low } : RECT{};
             const RECT& fc = g_dashCards[1];
             g_friendField = { fc.left + 1, fc.bottom - 54, fc.right - 1, fc.bottom - 1 };
             g_friendList = { fc.left + 1, fc.top + 58, fc.right - 1, g_friendField.top };
@@ -4615,21 +4632,29 @@ namespace
         // quick connect in the middle (the map, the modes, Play online = g_cards[0]), the last session
         // (Rejoin = g_cards[1]) and the friends online on the right.
         {
-            const int l = X(40), r = X(kWidth - 40), gap = 20, w = r - l;
-            const int top = t0 + 44, rowH = 46;
+            // 2026-12-13, the user's concept: left = main menu, master server status, the player; middle = the
+            // map card, then recommended & favorite servers; right = last session, friends online, news.
+            const int l = X(40), r = X(kWidth - 40), homeGap = 20, w = r - l;
+            const int homeTop = t0 + 44, rowH = 40;
             const int menuW = w * 24 / 100, sideW = w * 25 / 100;
-            const int cardB = std::min(bottom, top + std::max(kHomeItems * rowH + 2, 470));
-            g_homeCards[0] = { l, top, l + menuW, top + kHomeItems * rowH + 2 };
+            const int low = std::max(homeTop + 420, static_cast<int>(bottom) - 40);
+            g_homeCards[0] = { l, homeTop, l + menuW, homeTop + kHomeItems * rowH + 2 };
             for (int i = 0; i < kHomeItems; ++i)
-                g_homeMenu[i] = { l + 1, top + 1 + i * rowH, l + menuW - 1, top + 1 + (i + 1) * rowH };
-            g_homeCards[1] = { l + menuW + gap, top, r - sideW - gap, cardB };
-            g_homeCards[2] = { r - sideW, top, r, top + 160 };
-            g_homeCards[3] = { r - sideW, top + 160 + 18, r, cardB };
+                g_homeMenu[i] = { l + 1, homeTop + 1 + i * rowH, l + menuW - 1, homeTop + 1 + (i + 1) * rowH };
+            g_homeMaster = { l, g_homeCards[0].bottom + 20, l + menuW, g_homeCards[0].bottom + 20 + 96 };
+            g_homeMe = { l, g_homeMaster.bottom + 16, l + menuW, g_homeMaster.bottom + 16 + 72 };
+            const int midL = l + menuW + homeGap, midR = r - sideW - homeGap;
+            const int mapB = homeTop + std::max(250, (low - homeTop) * 56 / 100);
+            g_homeCards[1] = { midL, homeTop, midR, mapB };
+            g_homeRec = { midL, mapB + 16, midR, low };
+            g_homeCards[2] = { r - sideW, homeTop, r, homeTop + 150 };
+            g_homeCards[3] = { r - sideW, homeTop + 150 + 16, r, mapB };
+            g_homeNews = { r - sideW, mapB + 16, r, low };
             const RECT& mc = g_homeCards[1];
-            g_cards[0] = { mc.right - 22 - 230, mc.bottom - 20 - 48, mc.right - 22, mc.bottom - 20 };
-            g_homeMap = { mc.left + 20, mc.top + 76, mc.right - 20, g_cards[0].top - 18 };
+            g_cards[0] = { mc.right - 18 - 200, mc.bottom - 16 - 40, mc.right - 18, mc.bottom - 16 };
+            g_homeMap = { mc.left + 18, mc.top + 70, mc.right - 18, g_cards[0].top - 14 };
             const RECT& lc = g_homeCards[2];
-            g_cards[1] = { lc.left + 16, lc.bottom - 14 - 34, lc.right - 16, lc.bottom - 14 };
+            g_cards[1] = { lc.left + 16, lc.bottom - 12 - 32, lc.right - 16, lc.bottom - 12 };
         }
         // VI-MP lobby: the chat on the left (its input at the bottom), players and buttons on the right.
         g_chatBox = { g_serverList.left + 18, g_serverList.bottom - 56, g_serverList.right - 18, g_serverList.bottom - 18 };
@@ -5215,6 +5240,20 @@ namespace
     }
 
     // Settings > Benchmark: explained first, then the game with VI-SP's measure on.
+    // The frame generation a benchmark turned off, put back (its value; empty: nothing to put back).
+    std::wstring g_benchFrameGen;
+    void RestoreBenchFrameGen()
+    {
+        if (g_benchFrameGen.empty())
+            return;
+        for (Option& o : g_options)
+            if (o.key == L"frame_generation")
+                o.value = g_benchFrameGen;
+        g_benchFrameGen.clear();
+        SaveSettingsIni();
+        LayerLog(L"benchmark: frame generation turned back on");
+    }
+
     void StartBenchmark(HWND hwnd)
     {
         const wchar_t* about = T(
@@ -5228,8 +5267,31 @@ namespace
             L"2. Jouez normalement (roulez, baladez-vous en ville) pendant la durée choisie dans Durée du benchmark : la mesure démarre toute seule une fois dans le monde du jeu.\n"
             L"3. Le jeu se ferme tout seul à la fin et les résultats s'affichent : FPS moyens, minimum et maximum, 1 % et 0,1 % low, temps par image (ms), saccades, utilisation GPU, VRAM, CPU et RAM, vos réglages et votre PC.\n\n"
             L"Les résultats sont enregistrés dans Content\\data\\benchmark (texte et temps par image en CSV). Fermer le jeu avant annule le benchmark.\n\nLancer ?");
-        if (MessageBoxW(hwnd, about, L"VI-SP Benchmark", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
+        // Frame generation is off while it measures (generated frames are not the game's real ones), and put
+        // back as it was when the results show (2026-12-13, the user's call).
+        const std::wstring text = std::wstring(T(L"Frame generation is turned off during the benchmark (only the game's real frames are measured), then turned back on.",
+                                                 L"La génération d'images est désactivée pendant le benchmark (seules les vraies images du jeu sont mesurées), puis réactivée.")) +
+                                  L"\n\n" + about;
+        if (MessageBoxW(hwnd, text.c_str(), L"VI-SP Benchmark", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
             return;
+        g_benchFrameGen.clear();
+        for (Option& o : g_options)
+        {
+            if (o.key != L"frame_generation")
+                continue;
+            // its "off" value as the settings file lists it (0, off, false, disabled), else its first one
+            std::wstring off = o.values.empty() ? std::wstring(L"0") : o.values.front();
+            for (const std::wstring& v : o.values)
+                if (_wcsicmp(v.c_str(), L"0") == 0 || _wcsicmp(v.c_str(), L"off") == 0 || _wcsicmp(v.c_str(), L"false") == 0 || _wcsicmp(v.c_str(), L"disabled") == 0)
+                    off = v;
+            if (_wcsicmp(o.value.c_str(), off.c_str()) != 0)
+            {
+                g_benchFrameGen = o.value;
+                o.value = off;
+                g_iniDirty = true;
+                LayerLog(L"benchmark: frame generation turned off (was " + g_benchFrameGen + L")");
+            }
+        }
         g_benchName = L"benchmark-" + BenchNow(true);
         g_benchActive = true;
         if (g_iniDirty)
@@ -5241,6 +5303,7 @@ namespace
         {
             g_benchName.clear();
             g_benchActive = false;
+            RestoreBenchFrameGen();
         }
         InvalidateRect(hwnd, nullptr, FALSE);
     }
@@ -5248,6 +5311,9 @@ namespace
     void ShowScreen(HWND hwnd, Screen s)
     {
         g_screen = s;
+#ifdef VI_MP
+        g_picBubble = false;
+#endif
         g_status.clear();
         if (s == Screen::Settings)
         {
@@ -5749,6 +5815,12 @@ namespace
             OnServerLoading(f);
             MaybeAutoPlay(hwnd);
         }
+        else if (cmd == L"FILES" || cmd == L"FILE" || cmd == L"FILESEND" || cmd == L"FDATA" || cmd == L"FEND")
+        {
+            OnServerFiles(cmd, f);
+            if (cmd == L"FILESEND" || cmd == L"FEND")
+                MaybeAutoPlay(hwnd);
+        }
         else if (cmd == L"ASSETDATA" || cmd == L"ASSETEND")
         {
             OnServerAsset(f, cmd == L"ASSETEND");
@@ -6076,12 +6148,16 @@ namespace
                 if (PtInRect(&r, pt))
                     return true;
             return PtInRect(&g_friendField, pt) || PtInRect(&g_friendButtons[0], pt) || PtInRect(&g_friendButtons[1], pt) || PtInRect(&g_friendButtons[2], pt) ||
-                   PtInRect(&g_homeLinks[1], pt);
+                   PtInRect(&g_homeLinks[1], pt) || PtInRect(&g_profilePic, pt) || PtInRect(&g_picBubbleRows[0], pt) || PtInRect(&g_picBubbleRows[1], pt);
         }
         case Screen::Profile:
         {
-            if (PtInRect(&g_cards[0], pt) || PtInRect(&g_cards[1], pt) || PtInRect(&g_homeLinks[0], pt))
+            if (PtInRect(&g_cards[0], pt) || PtInRect(&g_cards[1], pt) || PtInRect(&g_homeLinks[0], pt) || PtInRect(&g_homeMe, pt) ||
+                PtInRect(&g_recPage, pt) || PtInRect(&g_newsMore, pt))
                 return true;
+            for (int k = 0; k < 3; ++k)
+                if (PtInRect(&g_recJoin[k], pt) || PtInRect(&g_recStar[k], pt) || PtInRect(&g_recPills[k], pt))
+                    return true;
             for (const RECT& r : g_homeMenu)
                 if (PtInRect(&r, pt))
                     return true;
@@ -6319,6 +6395,22 @@ namespace
                 break;
             case Screen::Friends:
             {
+                // The picture's bubble: a row does its action; any other click closes it.
+                if (g_picBubble)
+                {
+                    g_picBubble = false;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    for (int b = 0; b < 2; ++b)
+                        if (PtInRect(&g_picBubbleRows[b], pt))
+                            AccountButton(hwnd, b);
+                    break;
+                }
+                if (PtInRect(&g_profilePic, pt))
+                {
+                    g_picBubble = true;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    break;
+                }
                 if (PtInRect(&g_homeLinks[1], pt))
                 {
                     ShowScreen(hwnd, Screen::Account);   // Edit profile
@@ -6381,11 +6473,43 @@ namespace
                         JoinFriend(hwnd, static_cast<int>(i));
                         break;
                     }
-                if (PtInRect(&g_homeLinks[0], pt))
+                if (PtInRect(&g_homeLinks[0], pt) || PtInRect(&g_homeMe, pt))
                 {
                     ShowScreen(hwnd, Screen::Friends);
                     RefreshFriends();
                 }
+                // Recommended & favorite servers: Join, the star, the filters, the page.
+                for (int k = 0; k < 3; ++k)
+                {
+                    if (PtInRect(&g_recJoin[k], pt) && !g_recAddress[k].empty())
+                    {
+                        g_address = g_recAddress[k];
+                        ShowScreen(hwnd, Screen::Browser);
+                        MpButton(hwnd, 0);
+                        return 0;
+                    }
+                    if (PtInRect(&g_recStar[k], pt) && !g_recAddress[k].empty())
+                    {
+                        ServerRow row;
+                        row.address = g_recAddress[k];
+                        for (const ServerRow& sv : g_servers)
+                            if (sv.address == row.address)
+                                row = sv;
+                        for (const auto& [address, name] : ReadFavorites())
+                            if (address == row.address && row.name.empty())
+                                row.name = name;
+                        ToggleFavorite(row);
+                    }
+                    if (PtInRect(&g_recPills[k], pt))
+                    {
+                        g_recFilter = k;
+                        g_recPageNo = 0;
+                    }
+                }
+                if (PtInRect(&g_recPage, pt))
+                    g_recPageNo = (g_recPageNo + 1) % std::max(1, g_recPages);
+                if (PtInRect(&g_newsMore, pt))
+                    ShellExecuteW(hwnd, L"open", L"https://github.com/elaaabozak/VI-MP/releases", nullptr, nullptr, SW_SHOWNORMAL);
                 InvalidateRect(hwnd, nullptr, FALSE);
                 break;
             case Screen::Menu:
@@ -6607,7 +6731,7 @@ namespace
         case kNetLine:
         {
             auto* line = reinterpret_cast<std::wstring*>(lp);
-            const bool piece = wp == 0 && line->rfind(L"ASSETDATA", 0) == 0;
+            const bool piece = wp == 0 && (line->rfind(L"ASSETDATA", 0) == 0 || line->rfind(L"FDATA", 0) == 0);
             OnNetLine(hwnd, *line, wp == 0);   // wParam 1: the launcher's own event (PostLine), 0: a server's line
             delete line;
             if (piece && g_assetQueued > 0)
@@ -6669,6 +6793,7 @@ namespace
             // The results on their own screen; the launcher stays open (Close goes back to the settings).
             LayerLog(L"benchmark: game ended");
             BuildBenchResults();
+            RestoreBenchFrameGen();
             g_benchFocus = 0;
             g_benchCopied = false;
             ShowScreen(hwnd, Screen::Bench);
