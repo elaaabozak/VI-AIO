@@ -6,7 +6,7 @@
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/YNVrER9hCG)
 ![Version](https://img.shields.io/badge/version-1.3.1-e91e8c)
 ![VI-MP](https://img.shields.io/badge/VI--MP-0.1.4-8e44ad)
 ![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
