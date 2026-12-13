@@ -229,4 +229,4 @@ The resources are in their own pack, **VI-MP-Resources** (all named `VI-MP...`):
 
 ## Community
 
-Discord: https://discord.gg/RwxdJ8BHn7
+Discord: https://discord.gg/YNVrER9hCG
