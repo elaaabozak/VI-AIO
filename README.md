@@ -16,6 +16,9 @@ No game files are included or linked here: you need your own, legally obtained c
 <img width="2557" height="1439" alt="Screenshot 2026-12-13 032807" src="https://github.com/user-attachments/assets/c9c7b0b6-a8b7-43da-9c93-b13bee3fd5ee" />
 <img width="2556" height="1439" alt="Screenshot 2026-12-13 033043" src="https://github.com/user-attachments/assets/5d2e5213-9721-4d49-aac2-65747f12c1e5" />
 
+## Video 1.3.1 
+[![Watch the video](https://img.youtube.com/vi/5Fr6UyjvBZU/maxresdefault.jpg)](https://www.youtube.com/watch?v=5Fr6UyjvBZU)
+
 
 ## What it is
 
