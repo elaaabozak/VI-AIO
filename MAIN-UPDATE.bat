@@ -9,7 +9,7 @@ cd /d "%~dp0"
 set "LOG=%~dp0main-update.log"
 echo ===== MAIN UPDATE %DATE% %TIME% ===== > "%LOG%"
 set "MSG=%TEMP%\main-msg.txt"
->"%MSG%" echo VI-AIO 1.3.0 / VI-MP 0.1.3 (testing): vehicle sync after reconnect, clean arrival, no map icons, money or slow motion online
+>"%MSG%" echo VI-AIO 1.3.1 / VI-MP 0.1.4 (testing): smoother cars, animated car entry, test fixes, new VI-Browser Home and Social pages
 >>"%MSG%" echo.
 >>"%MSG%" echo Vehicles kept where they were left (server tracks them), made only near the player and put on the ground;
 >>"%MSG%" echo loading screen until the world is clean; ScriptHookVI native blocks for map icons, slow motion and the money HUD; client Lua.

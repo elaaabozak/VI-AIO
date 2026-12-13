@@ -1,27 +1,21 @@
 # VI-AIO
 
-<img width="1408" height="704" alt="Aio" src="https://github.com/user-attachments/assets/9819fca5-61db-4605-ae31-c9264bf1431e" />
+<img width="1408" height="704" alt="Gemini_Generated_Image_l69xudl69xudl69x (2)" src="https://github.com/user-attachments/assets/59d80a2f-25ec-410b-a9eb-3c57a2052481" />
+
 
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
-![Version](https://img.shields.io/badge/version-1.3.0-e91e8c)
-![VI-MP](https://img.shields.io/badge/VI--MP-0.1.3-8e44ad)
+![Version](https://img.shields.io/badge/version-1.3.1-e91e8c)
+![VI-MP](https://img.shields.io/badge/VI--MP-0.1.4-8e44ad)
 ![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
 
-<img width="1209" height="714" alt="Screenshot 2026-12-11 110021" src="https://github.com/user-attachments/assets/3808cec0-d747-41c2-a149-303e514351f7" />
-<img width="1209" height="714" alt="Screenshot 2026-12-11 110013" src="https://github.com/user-attachments/assets/52fdee05-0119-4866-8a9d-94928f099fba" />
+<img width="1202" height="708" alt="Screenshot 2026-12-13 032817" src="https://github.com/user-attachments/assets/9cb9d7b1-7ffa-4be8-8ba0-df2dacae1dc1" />
+<img width="1206" height="709" alt="Screenshot 2026-12-13 032822" src="https://github.com/user-attachments/assets/e3807ac1-dd3a-4f72-8ca5-7e76223b56e8" />
+<img width="2557" height="1439" alt="Screenshot 2026-12-13 032807" src="https://github.com/user-attachments/assets/c9c7b0b6-a8b7-43da-9c93-b13bee3fd5ee" />
+<img width="2556" height="1439" alt="Screenshot 2026-12-13 033043" src="https://github.com/user-attachments/assets/5d2e5213-9721-4d49-aac2-65747f12c1e5" />
 
-<img width="1906" height="1075" alt="Screenshot 2026-12-11 125353" src="https://github.com/user-attachments/assets/6ccead0b-bba0-4b08-8255-06e55e5e8d9e" />
-<img width="1906" height="1075" alt="Screenshot 2026-12-11 123917" src="https://github.com/user-attachments/assets/6e0588a9-b459-4aea-b3ca-ec4f2dd950e0" />
-<img width="1898" height="1071" alt="Screenshot 2026-12-11 123822" src="https://github.com/user-attachments/assets/a9b1c882-13dd-437b-b032-38c8de01ff50" />
-<img width="1844" height="1039" alt="Screenshot 2026-12-11 123802" src="https://github.com/user-attachments/assets/d04a2cca-2e01-433a-b7c4-277a239d51da" />
-<img width="1203" height="710" alt="Screenshot 2026-12-11 122331" src="https://github.com/user-attachments/assets/49537f71-93b7-479f-985a-32e9c26087af" />
-<img width="1944" height="1346" alt="Screenshot 2026-12-11 121231" src="https://github.com/user-attachments/assets/76b177dd-5d43-4806-9113-7cc2a1db31fc" />
-<img width="2559" height="1439" alt="Screenshot 2026-12-11 110043" src="https://github.com/user-attachments/assets/279f60e4-300c-4c71-8d08-b1893ea36bc8" />
-<img width="2559" height="1439" alt="Screenshot 2026-12-11 110039" src="https://github.com/user-attachments/assets/f291ea95-a929-4202-909b-a7a640720b9a" />
-<img width="1902" height="1068" alt="Screenshot 2026-12-11 064902" src="https://github.com/user-attachments/assets/34984bd9-0fcb-408c-b150-a6f334b2cb96" />
 
 ## What it is
 
@@ -87,7 +81,7 @@ Home, Profile, Servers, Friends, Settings, in the same style as the launcher.
 - **Server loading screen**: each server can show its own picture, music and text while its files download.
 - **Version check**: the game and the server must run the same version and sync revision, else the connection is refused with a clear message.
 
-### In the game (VI 1.3.0 / VI-MP 0.1.3)
+### In the game (VI 1.3.1 / VI-MP 0.1.4)
 
 Like FiveM: the base game is switched off online (story, missions, its own health and HUD), the C++ core only syncs, and the server's Lua resources decide the rules.
 
@@ -96,45 +90,49 @@ Like FiveM: the base game is switched off online (story, missions, its own healt
 | Feature | Status |
 |---|---|
 | **World** | |
-| Players: positions, smooth walking and driving, arrival point | 🟡 |
+| Players: positions, smooth walking, arrival point | ✅ |
+| Encrypted connections (the server's identity is checked, like HTTPS) | ✅ |
+| Server files downloaded before playing and kept on the PC (like FiveM): map tiles, pictures | 🧪 |
 | Multiplayer save: its own generic save, the story save never touched | ✅ |
-| Empty world: no passers-by, traffic, parked cars, police | 🟡 |
+| Empty world: no passers-by, traffic, parked cars, police | ✅ |
 | No missions: the game can no longer start missions, activities or random events online | ✅ |
 | Same time of day for everyone (set by the server) | ✅ |
-| Game HUD hidden, money counter hidden, minimap kept | 🟡 |
+| Game HUD and money counter hidden | ✅ |
+| VI-MP's own minimap: turns with the player in real time, only the server's icons (the game's minimap off) | 🧪 |
 | No slow motion online (special ability, crashes, jumps) | 🟡 |
-| No phone, no NPC speech | 🧪 |
+| No phone, no NPC speech, no voices from players' characters | 🟡 |
 | No interactions (vending machines, shop counters, objects to pick up) | 🧪 |
-| Fall and crash damage sent to the server | 🧪 |
-| The game's own icons on the **pause map** hidden | ❌ still shown |
-| VI-MP's full screen pause menu (**Esc** / Start): Resume, Map, Free roam, Admin, Disconnect, Quit, key rebinding | 🧪 |
-| Every menu works with the mouse and Xbox / PlayStation controllers, and stays on the game (Windows key, Alt+Tab, second screen) | 🧪 |
-| Notifications at the top right, chat command suggestions (`/ki` → `/kill`) | 🧪 |
-| 2D map of the server (`VI-MPMaps`, **M**): players, icons, sharp zoom (3 tile levels) | 🧪 |
-| No quick-select / landmarks mode (hold D-pad down) and no D-pad left mode; the weapon wheel still works | 🧪 |
+| Fall and crash damage sent to the server (passengers too) | ✅ |
+| The game's own icons on the **pause map** hidden | ✅ |
+| VI-MP's full screen pause menu (**Esc** / Start): Resume, Map, Free roam, Admin, Disconnect, Quit, key rebinding | 🟡 |
+| Every menu works with the mouse and Xbox / PlayStation controllers, and stays on the game (Windows key, Alt+Tab, second screen) | 🟡 |
+| Notifications at the top right, chat command suggestions (`/ki` → `/kill`) | ✅ |
+| 2D map of the server (`VI-MPMaps`, **M**): players, icons, sharp zoom (3 tile levels) | 🟡 |
+| No quick-select / landmarks mode (hold D-pad down) and no D-pad left mode; the weapon wheel still works | 🟡 |
 | **Players** | |
 | Character choice (woman / man) seen by everyone | ✅ |
-| Same clothes for everyone | 🧪 |
+| Same clothes for everyone | ✅ |
 | Jumps, climbs and falls (ragdoll) | 🧪 |
 | **Vehicles** | |
-| Others' vehicles, parked vehicles, passengers, vehicles kept after a reconnect | 🟡 |
-| Same car looks (colours, parts) and damage | 🧪 |
+| Others' vehicles, parked vehicles, passengers, vehicles kept after a reconnect | ✅ |
+| Smoother cars of others (no teleport every second), getting into a car animated | 🧪 |
+| Same car looks (colours, parts) and damage | 🟡 |
 | **Combat** | |
-| Health 0-100 run by the server (the game's own health off); falls, crashes and drowning count | 🧪 |
-| Health and stamina above the minimap, no sprint when out of stamina, `/heal`, `/kill` | 🧪 |
+| Health 0-100 run by the server (the game's own health off); falls, crashes and drowning count | ✅ |
+| Health and stamina with the minimap, no sprint when out of stamina, `/heal`, `/kill` | ✅ |
 | Weapon in hand, aim, shots, crouch and cover seen by others | 🧪 |
 | Damage per weapon (`VI-MPWeapons`), deaths, respawn, kill feed | 🧪 |
 | **Resources and tools** | |
-| Lua resources (server and client scripts), like FiveM | 🧪 |
-| Chat (**T**), free roam menu (**F3**), spawn points, health bar, map icons, minimap on / off | 🧪 |
-| Vehicle menu (`VI-MPVehicle`, **F5**): repair, clean, paint and parts | 🧪 |
-| Admin menu (**F1**): god mode, invisible, fly, players (teleport, bring, heal, kill, notify, kick, ban), vehicles, weapons, aimed object hash | 🧪 |
+| Lua resources (server and client scripts), like FiveM | ✅ |
+| Chat (**T**), free roam menu (**F3**), spawn points, health bar, map icons, minimap on / off | ✅ |
+| Vehicle menu (`VI-MPVehicle`, **F5**): repair, clean, paint and parts | ✅ |
+| Admin menu (**F1**): god mode, invisible, fly, players (teleport, bring, heal, kill, notify, kick, ban), vehicles, weapons, aimed object hash | ✅ |
 | Admin console (**F2**): `/players`, `/tp`, `/car`, `/cars`, `/pos`, `/fly`, `/clear`, `/kick`, `/ban`, `/bans`, `/unban` | ✅ |
-| Connection lost or kicked: a 15 s countdown, then back to the server browser | 🧪 |
+| Connection lost or kicked: a 15 s countdown, then back to the server browser | ✅ |
 | Shared NPCs spawned by the server | 🔜 |
 | Database for servers (inventories, weapons...) | 🔜 |
 
-Every command and key: [`docs/wiki/commands.md`](docs/wiki/commands.md). Everything new in this version: [`docs/releases/1.3.0.md`](docs/releases/1.3.0.md).
+Every command and key: [`docs/wiki/commands.md`](docs/wiki/commands.md). Everything new in this version: [`docs/releases/1.3.1.md`](docs/releases/1.3.1.md) (before: [`1.3.0.md`](docs/releases/1.3.0.md)).
 
 > Native code is never sent by servers: `.asi` / `.dll` mods work in **solo only**. Servers use Lua resources.
 
@@ -150,7 +148,7 @@ The resources are in their own pack, **VI-MP-Resources** (all named `VI-MP...`):
 | `VI-MPFreeroam` | Spawn menu (character, vehicle, weapon), **F3** opens it again. |
 | `VI-MPHealth` | Health 0-100, health and stamina bars, kill feed, `/heal`, `/kill`, `/stats`. |
 | `VI-MPWeapons` | Damage of each weapon and of the world (falls, crashes, fire, water). |
-| `VI-MPMaps` | The server's own 2D map on **M** (tiles at 3 levels of detail, players, icons). |
+| `VI-MPMaps` | The server's own 2D map on **M** and the minimap (tiles at 3 levels of detail, downloaded with the server's files; players, icons). |
 | `VI-MPBlips` | The server owner's icons on the map and minimap, minimap on or off. |
 | `VI-MPVehicle` | Vehicle menu on **F5**: repair, clean, dirt, paint, parts. |
 | `VI-MPIcon` | A small logo at the top right. |
@@ -233,6 +231,14 @@ The resources are in their own pack, **VI-MP-Resources** (all named `VI-MP...`):
 - Third-party runtimes in the release (`THIRD-PARTY.txt`): DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Discord Social SDK, Visual C++ runtime, LarpCity replacement shaders.
 - This repository is distributed under the GNU GPL v3 (`LICENSE`).
 
+## Branding
+
+<img width="1024" height="1024" alt="Gemini_Generated_Image_ve56ryve56ryve56" src="https://github.com/user-attachments/assets/568064e5-7689-4aa6-a1bd-297b98ffa22b" />
+<img width="1024" height="1024" alt="Gemini_Generated_Image_1o5znf1o5znf1o5z" src="https://github.com/user-attachments/assets/34102e0d-6e09-482b-a96c-fa4d5ec2e25f" />
+<img width="1024" height="1024" alt="Gemini_Generated_Image_6wgro26wgro26wgr" src="https://github.com/user-attachments/assets/1abb9854-e638-4198-8421-d91bf1825786" />
+<img width="1024" height="1024" alt="Gemini_Generated_Image_42rs3q42rs3q42rs" src="https://github.com/user-attachments/assets/dcfcf71c-23a1-4097-96c2-0dc35ab12294" />
+
+
 ## Community
 
-Discord: https://discord.gg/RwxdJ8BHn7
+Discord: https://discord.gg/YNVrER9hCG

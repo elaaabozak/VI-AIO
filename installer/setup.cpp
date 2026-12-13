@@ -13,6 +13,7 @@
 #include <ShlObj.h>
 #include <ShObjIdl.h>
 #include <shellapi.h>
+#include <TlHelp32.h>
 #include "../src/common/version.h"
 #define VI_SP_EXE L"Content\\App\\VI-SP.exe"
 #include <wrl/client.h>
@@ -657,8 +658,43 @@ namespace
         return static_cast<bool>(out);
     }
 
+    // A VI program still open (the 2026-12-13 test: the setup ran while the launcher was open): its name, else
+    // empty. Nothing is installed, updated or removed while one runs; the player is asked to close it.
+    std::wstring RunningProgram()
+    {
+        static const wchar_t* const kNames[] = { L"VI Launcher.exe", L"VI-Browser.exe", L"VI-MP-App.exe", L"VI-MP.exe", L"VI-SP.exe",
+                                                 L"Launch Server.exe", L"VI-Uninstall.exe" };
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE)
+            return L"";
+        PROCESSENTRY32W pe{ sizeof(pe) };
+        std::wstring found;
+        const DWORD self = GetCurrentProcessId();
+        for (BOOL ok = Process32FirstW(snap, &pe); ok && found.empty(); ok = Process32NextW(snap, &pe))
+            if (pe.th32ProcessID != self)
+                for (const wchar_t* n : kNames)
+                    if (_wcsicmp(pe.szExeFile, n) == 0)
+                        found = n;
+        CloseHandle(snap);
+        return found;
+    }
+
+    // True (and the error shown) when a VI program is open.
+    bool StopIfRunning()
+    {
+        const std::wstring name = RunningProgram();
+        if (name.empty())
+            return false;
+        g_error = name + T(L" is running.\n\nClose VI Launcher, VI-Browser, the game and the server (also in the system tray), then run the setup again. Nothing was changed.",
+                           L" est ouvert.\n\nFerme VI Launcher, VI-Browser, le jeu et le serveur (aussi dans la barre des tâches), puis relance l'installation. Rien n'a été modifié.");
+        PostMessageW(g_hwnd, kDone, 0, 0);
+        return true;
+    }
+
     DWORD WINAPI InstallThread(LPVOID)
     {
+        if (StopIfRunning())
+            return 0;
         MigrateBin();
         std::vector<Item> items = Manifest();
         items.push_back({ 99, L"VI-Uninstall.exe" });
@@ -725,6 +761,8 @@ namespace
     // --- Uninstall -----------------------------------------------------------------------
     DWORD WINAPI UninstallThread(LPVOID)
     {
+        if (StopIfRunning())
+            return 0;
         MigrateList();
         SetFileAttributesW(ListPath().c_str(), FILE_ATTRIBUTE_NORMAL);
         std::ifstream in(ListPath(), std::ios::binary);
@@ -811,6 +849,8 @@ namespace
     // Only the payload's files: never the game's files, saves or any .ini.
     DWORD WINAPI PatchThread(LPVOID)
     {
+        if (StopIfRunning())
+            return 0;
         MigrateBin();
         MigrateList();
         g_locked = false;
