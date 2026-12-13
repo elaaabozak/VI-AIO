@@ -1780,7 +1780,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             Backing::Address(at) if !r.host.placed.load(Relaxed) => at as usize,
             _ => 0,
         };
-        let Some((texture, casts)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at) else {
+        let Some((texture, casts)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at, None) else {
             r.host.refused.store(true, Relaxed);
             return None;
         };
@@ -2393,13 +2393,15 @@ fn host_desc(desc: &ResourceDesc) -> ResourceDesc {
 /// memory is the layer's own, placed in a heap in legacy state `state`.
 /// `at`: the address of a title's object at an address (0: none): one in
 /// the alias pool is placed in the pool's heap where its host copies share
-/// memory (`crate::poolheap`), else and otherwise committed.
+/// memory (`crate::poolheap`), else and otherwise committed. `placed_bytes`:
+/// for one made for views placed in memory, the bytes it takes in its heap.
 fn host_texture(
     desc: &ResourceDesc,
     state: u32,
     clear: *const c_void,
     title: Option<&[u32]>,
     at: usize,
+    placed_bytes: Option<&mut u64>,
 ) -> Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, Box<[u32]>)> {
     // (The description it is made with: [`host_desc`].)
     use windows::Win32::Graphics::Direct3D12::*;
@@ -2450,9 +2452,12 @@ fn host_texture(
     let Some(title) = title else {
         let _zone = vi_sp_tracy::zone!("host texture: placed in a heap");
         let state = D3D12_RESOURCE_STATES(crate::host::legal_for(d.flags, crate::host::texture_state(state)) as i32);
-        let texture = crate::texheap::texture(host, (&raw const d).cast(), state)?;
+        let (texture, bytes) = crate::texheap::texture(host, (&raw const d).cast(), state)?;
         name(&texture, false);
         crate::host::note_texture(what, &texture);
+        if let Some(out) = placed_bytes {
+            *out = bytes;
+        }
         return Some((texture, Box::default()));
     };
     let device = host.device10()?;
@@ -2481,6 +2486,15 @@ fn host_texture(
     // Placed in a piece of a heap of `crate::texheap`'s (`title_piece`).
     let in_heap = std::cell::Cell::new(false);
     let in_pool = if at != 0 { crate::poolheap::texture(at, &plain) } else { None };
+    // A read-only texture (no target, depth or unordered flag) is created
+    // not resident and handed to the paging queue, the host queues waiting
+    // for it (`crate::residency`, `VI_ASYNC_RESIDENT`): its creation then
+    // does not wait for the paging on the title's thread.
+    let heap_flags = std::cell::Cell::new(if d.flags & (TARGET | DEPTH | UNORDERED) == 0 {
+        crate::residency::texture_heap_flag(&host.device)
+    } else {
+        D3D12_HEAP_FLAG_NONE
+    });
     let make = |casts: &[u32]| {
         let formats: Vec<windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT> =
             casts.iter().map(|&f| windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT(f as i32)).collect();
@@ -2573,7 +2587,7 @@ fn host_texture(
         let made = unsafe {
             device.CreateCommittedResource3(
                 &heap,
-                D3D12_HEAP_FLAG_NONE,
+                heap_flags.get(),
                 &desc1,
                 D3D12_BARRIER_LAYOUT(state as i32),
                 clear_value.as_ref().map(|v| std::ptr::from_ref(v).cast()),
@@ -2585,6 +2599,11 @@ fn host_texture(
         made.map(|()| texture)
     };
     let mut made = make(&casts);
+    // A host that refuses a texture not resident makes it resident, as before.
+    if heap_flags.get() != D3D12_HEAP_FLAG_NONE && !matches!(made, Ok(Some(_))) {
+        heap_flags.set(D3D12_HEAP_FLAG_NONE);
+        made = make(&casts);
+    }
     if !casts.is_empty() && !matches!(made, Ok(Some(_))) {
         crate::formatviews::add(crate::formatviews::N::Failed, 1);
         static SAID: std::sync::Once = std::sync::Once::new();
@@ -2598,6 +2617,16 @@ fn host_texture(
             );
         });
         casts.clear();
+        made = make(&casts);
+    }
+    // Not resident: to the paging queue before anything else sees it; if
+    // that is refused, made again resident, as before.
+    if heap_flags.get() != D3D12_HEAP_FLAG_NONE
+        && !pooled.get()
+        && let Ok(Some(t)) = &made
+        && !crate::residency::enqueue(&host.device, t)
+    {
+        heap_flags.set(D3D12_HEAP_FLAG_NONE);
         made = make(&casts);
     }
     match made {
@@ -3302,12 +3331,14 @@ pub(crate) fn placed_host_desc(desc: &[u32; 14]) -> Option<windows::Win32::Graph
 }
 
 /// A host texture for a texture the title placed in memory, with the
-/// resource description `desc` (words), made in the copy destination state.
-pub(crate) fn placed_host_texture(desc: &[u32; 14]) -> Option<windows::Win32::Graphics::Direct3D12::ID3D12Resource> {
+/// resource description `desc` (words), made in the copy destination state,
+/// and the bytes it takes in its heap.
+pub(crate) fn placed_host_texture(desc: &[u32; 14]) -> Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, u64)> {
     const COPY_DEST: u32 = 0x400;
     // SAFETY: 56 bytes in the description's layout.
     let d = unsafe { desc.as_ptr().cast::<ResourceDesc>().read_unaligned() };
-    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0).map(|(t, _)| t)
+    let mut bytes = 0;
+    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0, Some(&mut bytes)).map(|(t, _)| (t, bytes))
 }
 
 /// Textures the title placed in its own memory and views without a
@@ -3413,14 +3444,14 @@ fn parse_texture_at_cache(raw: Option<&str>) -> bool {
     })
 }
 
-/// Opt-in per-thread cache for [`texture_at`] (`LARP_TEXTURE_AT_CACHE`, default
+/// Opt-in per-thread cache for [`texture_at`] (`VI_TEXTURE_AT_CACHE`, default
 /// off / `0`; `1`/`on`/`true`/`yes` enables).
 fn texture_at_cache_on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        let on = parse_texture_at_cache(std::env::var("LARP_TEXTURE_AT_CACHE").ok().as_deref());
+        let on = parse_texture_at_cache(std::env::var("VI_TEXTURE_AT_CACHE").ok().as_deref());
         if on {
-            tracing::info!("resource: LARP_TEXTURE_AT_CACHE=1, per-thread texture_at cache enabled");
+            tracing::info!("resource: VI_TEXTURE_AT_CACHE=1, per-thread texture_at cache enabled");
         }
         on
     })
@@ -3463,7 +3494,7 @@ impl TextureAtCache {
 /// The resource for a texture placed at `address` with the resource
 /// description `desc` (as words), made on first use.
 ///
-/// With `LARP_TEXTURE_AT_CACHE=1` (opt-in, default off), each recording thread
+/// With `VI_TEXTURE_AT_CACHE=1` (opt-in, default off), each recording thread
 /// caches canonicalized `(address, placed_desc_key(desc)) -> This` entries
 /// locally to avoid locking `PLACED_TEXTURES` and walking its 15-word
 /// `BTreeMap` on repeated draws. `PLACED_TEXTURES` is append-only for the

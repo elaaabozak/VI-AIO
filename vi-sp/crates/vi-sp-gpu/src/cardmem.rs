@@ -461,11 +461,11 @@ pub(crate) fn may_place(bytes: u64) -> bool {
 /// card memory is the system's) and on a card whose budget is under
 /// [`SHARE_UNDER`]. Sharing saves memory and nothing else,
 /// so a card with room keeps a host copy of its own for each resource.
-/// `LARP_ALIAS_SHARE=1` or `0` (also `true`/`on`/`yes` or `false`/`off`/`no`)
+/// `VI_ALIAS_SHARE=1` or `0` (also `true`/`on`/`yes` or `false`/`off`/`no`)
 /// says it for the run, whatever the card.
 pub(crate) fn share_pool() -> bool {
     static ASKED: std::sync::LazyLock<Option<bool>> =
-        std::sync::LazyLock::new(|| parse_alias_share_override(std::env::var_os("LARP_ALIAS_SHARE").as_deref()));
+        std::sync::LazyLock::new(|| parse_alias_share_override(std::env::var_os("VI_ALIAS_SHARE").as_deref()));
     // By the first figures there are, and then for the run: the budget
     // moves while the title runs, and a pool laid out is not taken apart.
     static BY_BUDGET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -485,11 +485,11 @@ pub(crate) fn share_pool() -> bool {
 /// (`crate::copyheaps`): on an AMD card whose budget is under
 /// [`SHARE_UNDER`], on Windows ([`packs_on`]), where a committed buffer of
 /// 64 KiB takes 256 KiB. Packing saves memory and nothing else, so other
-/// cards make each copy committed. `LARP_PACK_COPIES=1` or `0` says it for
+/// cards make each copy committed. `VI_PACK_COPIES=1` or `0` says it for
 /// the run, whatever the card.
 pub(crate) fn pack_copies() -> bool {
     static ASKED: std::sync::LazyLock<Option<bool>> =
-        std::sync::LazyLock::new(|| match std::env::var("LARP_PACK_COPIES").as_deref() {
+        std::sync::LazyLock::new(|| match std::env::var("VI_PACK_COPIES").as_deref() {
             Ok("1") => Some(true),
             Ok("0") => Some(false),
             _ => None,
@@ -510,16 +510,16 @@ pub(crate) fn pack_copies() -> bool {
 /// [`pack_copies`]' rule by the card: an AMD card's, with a budget under
 /// [`SHARE_UNDER`], on Windows' own driver. Under Wine the calls go to
 /// vkd3d-proton, whose small committed buffers were not measured, so there
-/// each copy stays committed (`LARP_PACK_COPIES=1` still packs them).
+/// each copy stays committed (`VI_PACK_COPIES=1` still packs them).
 fn packs_on(amd: bool, wine: bool, budget: u64) -> bool {
     amd && !wine && budget < SHARE_UNDER
 }
 
-/// Parses `LARP_ALIAS_SHARE` using the shared switch words (case-insensitive,
+/// Parses `VI_ALIAS_SHARE` using the shared switch words (case-insensitive,
 /// surrounding whitespace ignored). Blank or unrecognised values return `None`
 /// so the automatic `< 10 GiB` budget rule applies.
 fn parse_alias_share_override(value: Option<&std::ffi::OsStr>) -> Option<bool> {
-    match vi_sp_core::switch::word_in("LARP_ALIAS_SHARE", value, &["1", "true", "on", "yes", "0", "false", "off", "no"]) {
+    match vi_sp_core::switch::word_in("VI_ALIAS_SHARE", value, &["1", "true", "on", "yes", "0", "false", "off", "no"]) {
         Some("1" | "true" | "on" | "yes") => Some(true),
         Some("0" | "false" | "off" | "no") => Some(false),
         _ => None,

@@ -1,10 +1,10 @@
 @echo off
 setlocal
 title ViSp - Optional: exclude the pipeline cache from Windows Defender (Run as Administrator)
-set "LARP_ROOT=%~dp0"
-if "%LARP_ROOT:~-1%"=="\" set "LARP_ROOT=%LARP_ROOT:~0,-1%"
-set "PIPELINES=%LARP_ROOT%\cache\pipelines"
-if not "%LARP_PIPELINE_CACHE_DIR%"=="" set "PIPELINES=%LARP_PIPELINE_CACHE_DIR%"
+set "VI_ROOT=%~dp0"
+if "%VI_ROOT:~-1%"=="\" set "VI_ROOT=%VI_ROOT:~0,-1%"
+set "PIPELINES=%VI_ROOT%\cache\pipelines"
+if not "%VI_PIPELINE_CACHE_DIR%"=="" set "PIPELINES=%VI_PIPELINE_CACHE_DIR%"
 
 net session >nul 2>&1
 if errorlevel 1 (

@@ -4,7 +4,7 @@
 //! while none is connected, the keyboard drives one
 //! stand-in gamepad (`FALLBACK_BUTTONS`). The keyboard is a device of its own
 //! too. A poll thread turns host state into readings (a new one per change)
-//! and runs device callbacks on connect and disconnect. `LARP_INPUT_SCRIPT`
+//! and runs device callbacks on connect and disconnect. `VI_INPUT_SCRIPT`
 //! plays a script of presses on host slot 0 (`script`).
 #![allow(non_snake_case)]
 // Title code calls these through the objects, passing pointers the real API
@@ -41,7 +41,7 @@ pub fn playstation_pad_present() -> bool {
 }
 
 /// Whether PlayStation capacitive touchpad world-map navigation should keep
-/// the `mapmouse` camera hooks installed even under `LARP_CONTROLS=pad`.
+/// the `mapmouse` camera hooks installed even under `VI_CONTROLS=pad`.
 pub(crate) fn playstation_touchpad_map_enabled() -> bool {
     playstation::touchpad_map_enabled()
 }
@@ -252,7 +252,7 @@ impl PadState {
 }
 
 /// The kind of device the player used last, for prompts that follow it
-/// (`LARP_PROMPTS=auto`).
+/// (`VI_PROMPTS=auto`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LastInput {
     /// A key, a mouse button or a mouse movement.
@@ -557,7 +557,7 @@ fn record_keys_taken() -> [bool; 2] {
     [vi_sp_gpu::capture::on(), recorder]
 }
 
-/// Diagnostics: F7, while frames are captured (`LARP_CAPTURE`,
+/// Diagnostics: F7, while frames are captured (`VI_CAPTURE`,
 /// `vi_sp_gpu::capture::on`), captures the next frame with its targets
 /// (`vi_sp_gpu::capture::key`); F8, while the pass recorder is on
 /// (`vi_sp_gpu::passrec`), starts or stops its continuous recording. The
@@ -771,8 +771,8 @@ fn f7_switches_first_person_unless_frame_capture_is_on() {
     let kept = without_record_keys(vec![key(0x76), key(0x77)], [false, true]);
     assert_eq!(kept.iter().map(|k| k.virtual_key).collect::<Vec<_>>(), [0x76]);
     // What record_keys takes: F7 only with a capture folder, so with
-    // LARP_CAPTURE unset (as in CI) F7 reaches the first-person switch.
-    let capturing = std::env::var_os("LARP_CAPTURE").is_some();
+    // VI_CAPTURE unset (as in CI) F7 reaches the first-person switch.
+    let capturing = std::env::var_os("VI_CAPTURE").is_some();
     assert_eq!(record_keys_taken()[0], capturing);
     if !capturing {
         assert_eq!(first_person(without_record_keys(vec![key(0x76)], record_keys_taken())), menu::FIRST_PERSON);
@@ -1089,7 +1089,7 @@ impl Hub {
             let mut source = lock(&self.source);
             let wait = asked.elapsed();
             let mut pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-            // `LARP_TRAINER=1`: publish host pad buttons to Z-ROX's shared page and hold menu buttons while open.
+            // `VI_TRAINER=1`: publish host pad buttons to Z-ROX's shared page and hold menu buttons while open.
             let all_buttons = pads.iter().flatten().fold(0u32, |b, p| b | p.buttons);
             let held_by_trainer = menu_share::exchange(all_buttons);
             if held_by_trainer != 0 {
@@ -1246,7 +1246,7 @@ impl State {
 }
 
 /// The host's input: pads from SDL when it starts, else from XInput and,
-/// unless `LARP_DUALSENSE=0`, PlayStation pads over HID; the keyboard either
+/// unless `VI_DUALSENSE=0`, PlayStation pads over HID; the keyboard either
 /// way.
 fn host() -> Box<dyn Source> {
     match sdl::start() {
@@ -1266,7 +1266,7 @@ fn no_sdl_note(hid: bool, why: &str) -> String {
         format!("host pads: from XInput, and DualShock 4 / DualSense over HID: {why}")
     } else {
         format!(
-            "host pads: from XInput only (LARP_DUALSENSE=0 turns off DualShock 4 / DualSense over HID): {why}"
+            "host pads: from XInput only (VI_DUALSENSE=0 turns off DualShock 4 / DualSense over HID): {why}"
         )
     }
 }
@@ -1281,7 +1281,7 @@ fn no_sdl_note_names_the_hid_pads_only_when_they_are_read() {
     );
     let off = no_sdl_note(false, "SDL3.dll not loaded from X");
     assert!(off.starts_with("host pads: from XInput only"));
-    assert!(off.contains("LARP_DUALSENSE=0"));
+    assert!(off.contains("VI_DUALSENSE=0"));
     assert!(off.ends_with(": SDL3.dll not loaded from X"));
 }
 
@@ -2127,7 +2127,7 @@ mod host {
 
 }
 
-/// `LARP_TRAINER=1` (off by default): a page shared with a mod menu running inside the title
+/// `VI_TRAINER=1` (off by default): a page shared with a mod menu running inside the title
 /// (the Z-ROX trainer). We publish the host pads' buttons there, and while the menu says it is
 /// open, the buttons that drive it (D-pad, A, B, LB, RB) are held back from the title, so they
 /// move the menu and not the game. The menu writes a heartbeat; one that stops (the menu gone)
@@ -2171,7 +2171,7 @@ mod menu_share {
         let page = unsafe { &*(at as *const Page) };
         page.version.store(1, Ordering::Relaxed);
         page.magic.store(MAGIC, Ordering::Release);
-        tracing::info!("trainer menu page mapped (LARP_TRAINER=1)");
+        tracing::info!("trainer menu page mapped (VI_TRAINER=1)");
         Some(page)
     }
 

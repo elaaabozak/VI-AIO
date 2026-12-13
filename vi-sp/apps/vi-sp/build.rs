@@ -40,12 +40,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 /// The commit the program is built from, for the first line of its log
-/// (`src/header.rs`): `LARP_COMMIT` where the build sets it (a source
+/// (`src/header.rs`): `VI_COMMIT` where the build sets it (a source
 /// archive has no repository), else what git says of the checkout, with
 /// `-dirty` when tracked files differ from it. "unknown" without either.
 fn source_commit() {
-    println!("cargo:rerun-if-env-changed=LARP_COMMIT");
-    println!("cargo:rerun-if-env-changed=LARP_BUILD");
+    println!("cargo:rerun-if-env-changed=VI_COMMIT");
+    println!("cargo:rerun-if-env-changed=VI_BUILD");
     let git = |args: &[&str]| -> Option<String> {
         let out = Command::new("git").args(args).output().ok()?;
         let text = String::from_utf8(out.stdout).ok()?;
@@ -57,14 +57,14 @@ fn source_commit() {
             println!("cargo:rerun-if-changed={path}");
         }
     }
-    let commit = std::env::var("LARP_COMMIT").ok().filter(|c| !c.trim().is_empty()).or_else(|| {
+    let commit = std::env::var("VI_COMMIT").ok().filter(|c| !c.trim().is_empty()).or_else(|| {
         let commit = git(&["rev-parse", "--short=12", "HEAD"])?;
         let dirty = Command::new("git").args(["diff", "--quiet", "HEAD"]).status().is_ok_and(|s| !s.success());
         Some(if dirty { format!("{commit}-dirty") } else { commit })
     });
     let commit = commit.unwrap_or_else(|| "unknown".to_owned());
     let commit: String = commit.trim().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_')).collect();
-    println!("cargo:rustc-env=LARP_COMMIT_BUILT={commit}");
+    println!("cargo:rustc-env=VI_COMMIT_BUILT={commit}");
 }
 
 #[path = "build_support/shader_sources.rs"]
@@ -90,7 +90,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
         // A `winmm.dll` proxy beside the program is loaded by `mods::load_all`,
         // not while Windows starts the process: mods that read the host's
-        // name then see `LARP_HOST_NAME` (`src/host_name.rs`).
+        // name then see `VI_HOST_NAME` (`src/host_name.rs`).
         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:winmm.dll");
         // Windows reads `D3D12SDKVersion` when `d3d12.dll` is loaded: on
         // its first use, after `agility::choose` set it in `main`.
@@ -227,7 +227,7 @@ fn compile(
 /// `191ecaed66eea3b1`, so the default four workers stay near 1 GB. (#249 is the
 /// driver's compiler at runtime, not dxc.)
 fn parallel_jobs() -> usize {
-    if let Ok(val) = std::env::var("LARP_DXC_JOBS")
+    if let Ok(val) = std::env::var("VI_DXC_JOBS")
         && let Ok(n) = val.trim().parse::<usize>()
     {
         return n.clamp(1, 16);
@@ -243,7 +243,7 @@ fn replacements() {
     println!("cargo:rerun-if-changed={}", shaders.display());
     println!("cargo:rerun-if-changed={}", out.display());
     println!("cargo:rerun-if-env-changed=DXC");
-    println!("cargo:rerun-if-env-changed=LARP_DXC_JOBS");
+    println!("cargo:rerun-if-env-changed=VI_DXC_JOBS");
     // The compiler is an input too: a newer dxc can emit different DXIL, and
     // an output kept from the old one would never be rebuilt. The compiler's
     // file is watched (`dxc` finds the one a bare name has on the path, and

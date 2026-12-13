@@ -1259,7 +1259,7 @@ const GIVEN_UP_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// camera does this constantly. Said at INFO every minute it would bury the
 /// file it is meant to help read, and it would stop meaning "something went
 /// missing". One INFO line states the fact once; the rate is what the log is
-/// for, and `LARP_LOG` can turn the rest on.
+/// for, and `VI_LOG` can turn the rest on.
 struct GivenUp {
     /// When the last line was said; `None` before the first.
     said: Option<std::time::Instant>,

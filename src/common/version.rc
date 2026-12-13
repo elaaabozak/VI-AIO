@@ -2,7 +2,7 @@
 #include <winver.h>
 #include "version.h"
 
-// VI-MP (VI-MP.exe and Launch Server.exe) has its own version (VI_MP_VERSION_* in version.h).
+// VI-MP (VI-Browser.exe and Launch Server.exe) has its own version (VI_MP_VERSION_* in version.h).
 #if defined(VI_MP) || defined(VI_SERVER)
 #undef VI_VERSION_MAJOR
 #undef VI_VERSION_MINOR
@@ -15,8 +15,8 @@
 #endif
 
 #if defined(VI_MP)
-#define VI_DESC "VI-MP server browser"
-#define VI_NAME "VI-MP.exe"
+#define VI_DESC "VI-Browser: VI-MP menus and server browser"
+#define VI_NAME "VI-Browser.exe"
 #elif defined(VI_UNINSTALL)
 #define VI_DESC "VI Launcher uninstaller"
 #define VI_NAME "VI-Uninstall.exe"

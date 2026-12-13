@@ -60,7 +60,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Backing {
     ptr: *mut u8,
     layout: Layout,
-    /// Held in the process's working set (`LARP_AUDIO_LOCK`).
+    /// Held in the process's working set (`VI_AUDIO_LOCK`).
     locked: bool,
 }
 
@@ -231,7 +231,7 @@ fn heap_free(ptr: *mut u8) {
 }
 
 
-/// An opt-in `LARP_*` switch: set (`1`, `on`, `true`) means on; unset, `0`,
+/// An opt-in `VI_*` switch: set (`1`, `on`, `true`) means on; unset, `0`,
 /// `off` or `false` means off.
 fn env_switch_on(name: &str) -> bool {
     match std::env::var(name) {
@@ -246,7 +246,7 @@ fn env_switch_on(name: &str) -> bool {
     }
 }
 
-/// Whether a `LARP_*` switch, given as the environment would return it, is on.
+/// Whether a `VI_*` switch, given as the environment would return it, is on.
 #[cfg(test)]
 fn env_switch_on_value(var: Option<&str>) -> bool {
     match var {
@@ -262,17 +262,17 @@ fn env_switch_on_value(var: Option<&str>) -> bool {
 }
 
 /// Whether APU heap blocks stay in the process's working set
-/// (`LARP_AUDIO_LOCK=1`: yes). The title's XMA input and rings live on this
+/// (`VI_AUDIO_LOCK=1`: yes). The title's XMA input and rings live on this
 /// heap; when a long session has paged most of vi_sp's committed memory out,
 /// a burst of new voices (a camera move) waits on those pages and the mixer
 /// misses its deadline, which is heard as crackle. Locking the heap keeps
 /// those pages resident. Off until asked; at most 1 GiB is locked.
 fn audio_lock() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| env_switch_on("LARP_AUDIO_LOCK"))
+    *ON.get_or_init(|| env_switch_on("VI_AUDIO_LOCK"))
 }
 
-/// Locked APU heap bytes so far (`LARP_AUDIO_LOCK`).
+/// Locked APU heap bytes so far (`VI_AUDIO_LOCK`).
 static AUDIO_LOCKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 const AUDIO_LOCK_CAP: usize = 1 << 30;
 
@@ -312,7 +312,7 @@ fn lock_audio_pages(ptr: *mut u8, size: usize) -> bool {
             if size >= 1 << 20 {
                 tracing::info!(
                     mb = size >> 20,
-                    "audio heap kept in the working set (LARP_AUDIO_LOCK)"
+                    "audio heap kept in the working set (VI_AUDIO_LOCK)"
                 );
             }
         } else {
@@ -1228,13 +1228,13 @@ fn decode(context: &mut DecoderContext<'_>, voice: &mut Voice) -> bool {
     true
 }
 
-/// `LARP_XMA_DUMP=<dir>`: saves the context words (`<n>-<index>.ctx`)
+/// `VI_XMA_DUMP=<dir>`: saves the context words (`<n>-<index>.ctx`)
 /// and input buffer 0 (`.xma`) of the first 32 voices enabled, to test
 /// the decoder on a title's streams outside the title.
 #[cfg(feature = "diagnostics")]
 fn dump_input(index: u32, context: ContextWords) {
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let Some(dir) = std::env::var_os("LARP_XMA_DUMP") else {
+    let Some(dir) = std::env::var_os("VI_XMA_DUMP") else {
         return;
     };
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1255,19 +1255,19 @@ fn dump_input(index: u32, context: ContextWords) {
     );
 }
 
-/// The ms of `LARP_VOICE_LOG=<ms>`, shared with the Opus decoder's log.
+/// The ms of `VI_VOICE_LOG=<ms>`, shared with the Opus decoder's log.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn voice_log_ms() -> Option<u128> {
     static MS: OnceLock<Option<u128>> = OnceLock::new();
     *MS.get_or_init(|| {
-        std::env::var("LARP_VOICE_LOG")
+        std::env::var("VI_VOICE_LOG")
             .ok()
             .and_then(|v| v.parse().ok())
             .filter(|&ms| ms > 0)
     })
 }
 
-/// `LARP_VOICE_LOG=<ms>`: every `ms`, a line per enabled voice with the
+/// `VI_VOICE_LOG=<ms>`: every `ms`, a line per enabled voice with the
 /// samples per channel decoded into its ring and taken from it by the title
 /// since it was enabled. A voice heard while these stand still would hold a
 /// lip sync clip that follows its play position.
@@ -1313,9 +1313,9 @@ fn voice_log(xma: &Xma) {
 
 /// Starts the decoding thread on the first enabled voice, and has it fill
 /// rings now: a voice just enabled or read from. The thread runs at
-/// `LARP_XMA_PRIORITY=<-2..2>` (not given: above normal), above the GPU's
+/// `VI_XMA_PRIORITY=<-2..2>` (not given: above normal), above the GPU's
 /// helper and submission threads, which run below normal
-/// (`LARP_PIPELINE_HOLD_PRIORITY=normal` raises the compilation workers to
+/// (`VI_PIPELINE_HOLD_PRIORITY=normal` raises the compilation workers to
 /// normal only while the game is held at its menu). On a CPU of 8 cores
 /// their ten-odd threads once starved the decoder: a voice's output ring
 /// ran dry under a submission's load and the audio lagged and stuttered
@@ -1327,11 +1327,11 @@ fn wake_decoder() {
     static PARKED: AtomicBool = AtomicBool::new(false);
     static DIRTY: AtomicBool = AtomicBool::new(false);
     let Some(thread) = DECODER.get_or_init(|| {
-        let priority = std::env::var("LARP_XMA_PRIORITY")
+        let priority = std::env::var("VI_XMA_PRIORITY")
             .ok()
             .and_then(|v| v.trim().parse::<i32>().ok())
             .map_or(1, |p| p.clamp(-2, 2));
-        tracing::info!(priority, "XMA decoder: thread (LARP_XMA_PRIORITY)");
+        tracing::info!(priority, "XMA decoder: thread (VI_XMA_PRIORITY)");
         decoder_thread(std::thread::Builder::new()
             .name("vi_sp XMA decoder".into())
             .spawn(move || {
@@ -1345,7 +1345,7 @@ fn wake_decoder() {
                 // frame does not starve it (crackles); and denormal floats flushed to zero (FTZ + DAZ), which
                 // the decode's filters reach on silence and fades and which are many times slower.
                 #[cfg(windows)]
-                if std::env::var("LARP_XMA_MMCSS").map_or(true, |v| v.trim() != "0") {
+                if std::env::var("VI_XMA_MMCSS").map_or(true, |v| v.trim() != "0") {
                     mmcss_pro_audio();
                 }
                 #[cfg(target_arch = "x86_64")]
@@ -1391,7 +1391,7 @@ fn mmcss_pro_audio() {
     // SAFETY: a NUL-terminated task name and a valid out pointer; the handle is never released (the
     // registration lasts as long as the thread).
     let handle = unsafe { AvSetMmThreadCharacteristicsW(task.as_ptr(), &mut index) };
-    tracing::info!(registered = !handle.is_null(), "XMA decoder: MMCSS \"Pro Audio\" (LARP_XMA_MMCSS=0 turns it off)");
+    tracing::info!(registered = !handle.is_null(), "XMA decoder: MMCSS \"Pro Audio\" (VI_XMA_MMCSS=0 turns it off)");
 }
 
 /// FTZ (bit 15) and DAZ (bit 6) in this thread's MXCSR: denormal results and inputs become zero.

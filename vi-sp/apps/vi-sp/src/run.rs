@@ -38,7 +38,7 @@ pub fn run(
     let title = vi_sp_hle::runtime::Title::from_manifest(&manifest);
     let settings = vi_sp_hle::settings::settings_file_in(&cfg.data_dir.join(format!("{:08X}", title.id)));
     let keep = vi_sp_hle::settings::layer_value(&settings, "keep_graphics_pipelines");
-    let keep_env = std::env::var_os("LARP_KEEP_GRAPHICS_PIPELINES");
+    let keep_env = std::env::var_os("VI_KEEP_GRAPHICS_PIPELINES");
     vi_sp_hle::modules::d3d12x::configure_graphics_pipeline_residency(keep_graphics_pipelines(
         keep_env.as_deref(),
         keep.as_deref(),
@@ -118,7 +118,7 @@ pub fn run(
         dlls: &dlls,
     };
     // The title's Bink exports go through the movie skipper when
-    // LARP_SKIP_BINK / LARP_SKIP_INTRO ask for it (bound as before otherwise).
+    // VI_SKIP_BINK / VI_SKIP_INTRO ask for it (bound as before otherwise).
     let with_dlls = vi_sp_hle::modules::bink::SkipMovies { inner: &with_dlls };
     let show = |name: &str, report: BindReport| {
         println!(
@@ -144,24 +144,24 @@ pub fn run(
 
     // Native PlayStation button prompts (Cross / Circle / Square / Triangle / L1-R2 / Touchpad)
     // and PC Keyboard key-cap prompts:
-    //   LARP_PROMPTS=auto (default):
-    //     LARP_CONTROLS=auto: follow the last device used, prompts already on
+    //   VI_PROMPTS=auto (default):
+    //     VI_CONTROLS=auto: follow the last device used, prompts already on
     //       screen included (key caps after a key or the mouse; PlayStation
     //       symbols after a DualSense/DS4; Nintendo labels after a Switch Pro
     //       or paired Joy-Con; stock Xbox prompts after another pad). Until
     //       anything is used, as below.
     //     otherwise, chosen once at start:
-    //       LARP_CONTROLS=mnk                      -> keyboard key caps
+    //       VI_CONTROLS=mnk                      -> keyboard key caps
     //       a DualSense/DS4 pad is connected       -> PlayStation prompts
-    //       LARP_CONTROLS=pad, or an XInput pad    -> stock Xbox prompts
+    //       VI_CONTROLS=pad, or an XInput pad    -> stock Xbox prompts
     //       no controller at all                   -> keyboard key caps
-    //   LARP_PROMPTS=playstation|ps|dualsense: force PlayStation prompts
-    //   LARP_PROMPTS=keys|keycaps|keyboard|kb: force PC keyboard key-cap prompts
-    //   LARP_PROMPTS=nintendo|switch|switch-pro: force Nintendo labels
-    //   LARP_PROMPTS=xbox: keep stock Xbox prompts
+    //   VI_PROMPTS=playstation|ps|dualsense: force PlayStation prompts
+    //   VI_PROMPTS=keys|keycaps|keyboard|kb: force PC keyboard key-cap prompts
+    //   VI_PROMPTS=nintendo|switch|switch-pro: force Nintendo labels
+    //   VI_PROMPTS=xbox: keep stock Xbox prompts
     {
         use vi_sp_game::prompts::Style;
-        let asked = prompts_asked(std::env::var_os("LARP_PROMPTS").as_deref());
+        let asked = prompts_asked(std::env::var_os("VI_PROMPTS").as_deref());
         let at_start = match asked {
             PromptsAsked::Auto => auto_prompt_style(),
             PromptsAsked::Xbox => None,
@@ -286,6 +286,7 @@ pub fn run(
     crate::subrender::recording_threads(&hash, image.base());
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
+    crate::hooks::zero_loops(&hash, image.base());
     crate::hooks::fence_wait(&hash, image.base());
     crate::hooks::audio_mix_unlock(&hash, image.base());
     crate::hooks::spatial_audio_init(&hash, image.base());
@@ -334,7 +335,7 @@ pub fn run(
     crate::hooks::speech(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
     crate::heap_events::heap_events(&hash, image.base());
-    // Direct 1:1 mouse camera (`LARP_MOUSE_CAMERA=direct`), before the title runs.
+    // Direct 1:1 mouse camera (`VI_MOUSE_CAMERA=direct`), before the title runs.
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { vi_sp_hle::mousehook::install(image.base()) };
     // Keyboard driving and the vehicle camera auto-center switch (both opt-in).
@@ -375,7 +376,7 @@ fn uses_native_ultrawide(size: (u32, u32)) -> bool {
 fn native_ultrawide_modes_are_explicit_startup_choices() {
     use vi_sp_game::settings::{SETTINGS, When, size_of};
 
-    let setting = SETTINGS.iter().find(|s| s.env == Some("LARP_RESOLUTION")).unwrap();
+    let setting = SETTINGS.iter().find(|s| s.env == Some("VI_RESOLUTION")).unwrap();
     assert!(matches!(setting.when, When::Start(_)));
     for (label, size) in [
         ("3840x1200", (3840, 1200)),
@@ -391,7 +392,7 @@ fn native_ultrawide_modes_are_explicit_startup_choices() {
     assert!(setting.choices.iter().all(|c| c.text != "2560x800"));
 }
 
-/// The folder compiled pipelines are kept in: `LARP_PIPELINE_CACHE_DIR`,
+/// The folder compiled pipelines are kept in: `VI_PIPELINE_CACHE_DIR`,
 /// else `pipeline_cache_dir` of the title's settings file (read here, before
 /// the title starts), else the cache's `pipelines`. A folder asked for that
 /// is inside the source tree or cannot be made is said once, and the
@@ -399,10 +400,10 @@ fn native_ultrawide_modes_are_explicit_startup_choices() {
 fn pipelines_dir(cfg: &vi_sp_core::Config, settings: &Path) -> Result<std::path::PathBuf> {
     use vi_sp_core::config::{PipelinesFrom, cache_dir_at, pipelines_override};
     let setting = vi_sp_hle::settings::layer_value(settings, "pipeline_cache_dir");
-    let env = std::env::var_os("LARP_PIPELINE_CACHE_DIR");
+    let env = std::env::var_os("VI_PIPELINE_CACHE_DIR");
     if let Some((dir, from)) = pipelines_override(env.as_deref(), setting.as_deref()) {
         let by = match from {
-            PipelinesFrom::Env => "LARP_PIPELINE_CACHE_DIR".to_owned(),
+            PipelinesFrom::Env => "VI_PIPELINE_CACHE_DIR".to_owned(),
             PipelinesFrom::Settings => format!("pipeline_cache_dir in {}", settings.display()),
         };
         match cache_dir_at(&dir) {
@@ -411,7 +412,7 @@ fn pipelines_dir(cfg: &vi_sp_core::Config, settings: &Path) -> Result<std::path:
                 println!(
                     "pipelines      kept in {} (from {by}){}",
                     dir.display(),
-                    if fixed { "; fixed by the environment: pipeline_cache_dir (LARP_PIPELINE_CACHE_DIR)" } else { "" }
+                    if fixed { "; fixed by the environment: pipeline_cache_dir (VI_PIPELINE_CACHE_DIR)" } else { "" }
                 );
                 return Ok(dir);
             }
@@ -424,9 +425,9 @@ fn pipelines_dir(cfg: &vi_sp_core::Config, settings: &Path) -> Result<std::path:
     cfg.cache_subdir("pipelines")
 }
 
-/// Whether warmed graphics pipelines stay resident: `LARP_KEEP_GRAPHICS_PIPELINES`
+/// Whether warmed graphics pipelines stay resident: `VI_KEEP_GRAPHICS_PIPELINES`
 /// when set, else `keep_graphics_pipelines` in settings.ini. The variable is read
-/// trimmed, as `LARP_PRELOAD` is: cmd's `set LARP_KEEP_GRAPHICS_PIPELINES=1 && ...`
+/// trimmed, as `VI_PRELOAD` is: cmd's `set VI_KEEP_GRAPHICS_PIPELINES=1 && ...`
 /// leaves `1 `, which was read as off with no word. Any value but `0` or `1` is
 /// still off, and is now said.
 fn keep_graphics_pipelines(env: Option<&std::ffi::OsStr>, setting: Option<&str>) -> bool {
@@ -439,7 +440,7 @@ fn keep_graphics_pipelines(env: Option<&std::ffi::OsStr>, setting: Option<&str>)
         _ => {
             tracing::warn!(
                 value = ?value,
-                "LARP_KEEP_GRAPHICS_PIPELINES: not 0 or 1, graphics pipelines are not kept resident"
+                "VI_KEEP_GRAPHICS_PIPELINES: not 0 or 1, graphics pipelines are not kept resident"
             );
             false
         }
@@ -466,8 +467,8 @@ fn pause_hooks_are_not_installed_without_the_dispatcher() {
 /// The pipeline worker count `preload_threads` in settings.ini asks for:
 /// its trimmed value, or none where it is empty or `default` (the count by
 /// processors and memory). Read here, before the title starts, as
-/// `keep_graphics_pipelines` is; `LARP_PRELOAD_THREADS` (else
-/// `LARP_PRELOAD_CPU`) still wins over it in `vi_sp_gpu`.
+/// `keep_graphics_pipelines` is; `VI_PRELOAD_THREADS` (else
+/// `VI_PRELOAD_CPU`) still wins over it in `vi_sp_gpu`.
 fn preload_threads_setting(setting: Option<&str>) -> Option<String> {
     let value = setting?.trim();
     (!value.is_empty() && !value.eq_ignore_ascii_case("default")).then(|| value.to_owned())
@@ -555,7 +556,7 @@ fn bvh_builder(image: &vi_sp_loader::LoadedImage, hash: &str) -> Result<()> {
     Ok(())
 }
 
-/// Unless `LARP_UPSCALER=off` (or `0`): the title's FidelityFX upscaler is answered
+/// Unless `VI_UPSCALER=off` (or `0`): the title's FidelityFX upscaler is answered
 /// by DLSS, FSR or DittoSR (`vi_sp_gpu::dlss`, `vi_sp_gpu::fsr`): the four
 /// FidelityFX imports go to the layer and the title's upscaler pick is
 /// detoured to the FidelityFX path. Everything is checked first (the build's
@@ -627,7 +628,7 @@ fn dlss(hash: &str, image: &vi_sp_loader::LoadedImage) -> Result<()> {
     // never called.
     for (symbol, entry) in imports {
         image.hook_import(DLL, symbol, entry)?;
-        tracing::debug!("hook: {symbol} (LARP_UPSCALER)");
+        tracing::debug!("hook: {symbol} (VI_UPSCALER)");
     }
     if crate::hooks::upscaler_mode(image.base(), &mode) {
         // Frame generation goes by the upscaler dispatch's inputs.
@@ -857,7 +858,7 @@ mod loader_lock_tests {
     }
 }
 
-/// What `LARP_PROMPTS` asks for.
+/// What `VI_PROMPTS` asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PromptsAsked {
     /// `auto`, and unset, empty or unknown: chosen at start.
@@ -868,7 +869,7 @@ enum PromptsAsked {
     Forced(vi_sp_game::prompts::Style),
 }
 
-/// `LARP_PROMPTS`, as [`vi_sp_core::switch::word`] reads it.
+/// `VI_PROMPTS`, as [`vi_sp_core::switch::word`] reads it.
 fn prompts_asked(value: Option<&std::ffi::OsStr>) -> PromptsAsked {
     use vi_sp_game::prompts::Style;
     let words = [
@@ -885,7 +886,7 @@ fn prompts_asked(value: Option<&std::ffi::OsStr>) -> PromptsAsked {
         "kb",
         "xbox",
     ];
-    match vi_sp_core::switch::word_in("LARP_PROMPTS", value, &words) {
+    match vi_sp_core::switch::word_in("VI_PROMPTS", value, &words) {
         Some("xbox") => PromptsAsked::Xbox,
         Some("playstation" | "ps" | "dualsense") => PromptsAsked::Forced(Style::PlayStation),
         Some("nintendo" | "switch" | "switch-pro") => PromptsAsked::Forced(Style::Nintendo),
@@ -894,8 +895,8 @@ fn prompts_asked(value: Option<&std::ffi::OsStr>) -> PromptsAsked {
     }
 }
 
-/// The prompt style `LARP_PROMPTS=auto` picks, once at start: key caps when
-/// mouse & keyboard is asked for (`LARP_CONTROLS=mnk`) or no controller is
+/// The prompt style `VI_PROMPTS=auto` picks, once at start: key caps when
+/// mouse & keyboard is asked for (`VI_CONTROLS=mnk`) or no controller is
 /// connected, PlayStation symbols for a DualSense/DS4, else the stock Xbox
 /// prompts (`None`).
 fn auto_prompt_style() -> Option<vi_sp_game::prompts::Style> {
@@ -918,12 +919,12 @@ fn auto_prompt_style() -> Option<vi_sp_game::prompts::Style> {
             Some(vi_sp_game::prompts::Style::Nintendo) => "Nintendo",
             None => "Xbox",
         },
-        "prompts: LARP_PROMPTS=auto picked the button style"
+        "prompts: VI_PROMPTS=auto picked the button style"
     );
     style
 }
 
-/// What `LARP_PROMPTS=auto` shows for the last device used. SDL Switch
+/// What `VI_PROMPTS=auto` shows for the last device used. SDL Switch
 /// Pro and paired Joy-Con input selects Nintendo labels. Generic pads
 /// retain the existing PlayStation startup fallback; until any input,
 /// `at_start` is used.
@@ -1066,30 +1067,30 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
     let settings = vi_sp_hle::settings::settings_file_in(storage.parent().unwrap_or(Path::new(".")));
     let value = |key: &str| vi_sp_hle::settings::menu_value(&settings, key);
     let vars: [(&str, &'static str, fn(&str) -> Option<&'static str>); 18] = [
-        ("controls", "LARP_CONTROLS", |v| match v {
+        ("controls", "VI_CONTROLS", |v| match v {
             "mnk" => Some("mnk"),
             "pad" => Some("pad"),
             _ => None,
         }),
-        ("prompts", "LARP_PROMPTS", |v| match v {
+        ("prompts", "VI_PROMPTS", |v| match v {
             "xbox" => Some("xbox"),
             "playstation" => Some("playstation"),
             "nintendo" => Some("nintendo"),
             "keys" => Some("keys"),
             _ => None,
         }),
-        ("ds_triggers", "LARP_DS_TRIGGERS", |v| match v {
+        ("ds_triggers", "VI_DS_TRIGGERS", |v| match v {
             "0" => Some("0"),
             "1" => Some("1"),
             _ => None,
         }),
-        ("ds_trigger_strength", "LARP_DS_TRIGGER_STRENGTH", |v| match v {
+        ("ds_trigger_strength", "VI_DS_TRIGGER_STRENGTH", |v| match v {
             "medium" => Some("medium"),
             "weak" => Some("weak"),
             "off" => Some("off"),
             _ => None,
         }),
-        ("ds_lightbar", "LARP_DS_LIGHTBAR", |v| match v {
+        ("ds_lightbar", "VI_DS_LIGHTBAR", |v| match v {
             "off" => Some("off"),
             "blue" => Some("blue"),
             "red" => Some("red"),
@@ -1098,12 +1099,12 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
             "white" => Some("white"),
             _ => None,
         }),
-        ("ds_haptics", "LARP_DS_HAPTICS", |v| match v {
+        ("ds_haptics", "VI_DS_HAPTICS", |v| match v {
             "0" => Some("0"),
             "1" => Some("1"),
             _ => None,
         }),
-        ("haptics_gain", "LARP_HAPTICS_GAIN_DB", |v| match v {
+        ("haptics_gain", "VI_HAPTICS_GAIN_DB", |v| match v {
             "0" => Some("0"),
             "4" => Some("4"),
             "6" => Some("6"),
@@ -1113,31 +1114,31 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
             "14" => Some("14"),
             _ => None,
         }),
-        ("mfg_unlocker", "LARP_MFG_UNLOCKER", |v| (v == "1").then_some("1")),
-        ("fg_backend", "LARP_FG_BACKEND", |v| (v == "streamline").then_some("streamline")),
-        ("perf_overlay", "LARP_PERF_OVERLAY", |v| match v {
+        ("mfg_unlocker", "VI_MFG_UNLOCKER", |v| (v == "1").then_some("1")),
+        ("fg_backend", "VI_FG_BACKEND", |v| (v == "streamline").then_some("streamline")),
+        ("perf_overlay", "VI_PERF_OVERLAY", |v| match v {
             "mini" => Some("mini"),
             "1" | "medium" => Some("medium"),
             _ => None,
         }),
-        ("advisor", "LARP_NO_ADVISOR", |v| (v == "0").then_some("1")),
-        ("stretch", "LARP_STRETCH", |v| (v == "1").then_some("1")),
-        ("display_mode", "LARP_DISPLAY_MODE", |v| (v == "borderless").then_some("borderless")),
-        ("panel_corner", "LARP_PANEL_CORNER", |v| match v {
+        ("advisor", "VI_NO_ADVISOR", |v| (v == "0").then_some("1")),
+        ("stretch", "VI_STRETCH", |v| (v == "1").then_some("1")),
+        ("display_mode", "VI_DISPLAY_MODE", |v| (v == "borderless").then_some("borderless")),
+        ("panel_corner", "VI_PANEL_CORNER", |v| match v {
             "top-right" => Some("top-right"),
             "bottom-left" => Some("bottom-left"),
             "bottom-right" => Some("bottom-right"),
             _ => None,
         }),
-        ("panel_opacity", "LARP_PANEL_OPACITY", |v| match v {
+        ("panel_opacity", "VI_PANEL_OPACITY", |v| match v {
             "0" => Some("0"),
             "25" => Some("25"),
             "75" => Some("75"),
             "100" => Some("100"),
             _ => None,
         }),
-        ("panel_small_detail", "LARP_PANEL_SMALL_DETAIL", |v| (v == "0").then_some("0")),
-        ("panel_scale", "LARP_PANEL_SCALE", |v| match v {
+        ("panel_small_detail", "VI_PANEL_SMALL_DETAIL", |v| (v == "0").then_some("0")),
+        ("panel_scale", "VI_PANEL_SCALE", |v| match v {
             "50" => Some("50"),
             "60" => Some("60"),
             "70" => Some("70"),
@@ -1150,7 +1151,7 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
             "150" => Some("150"),
             _ => None,
         }),
-        ("panel_color", "LARP_PANEL_COLOR", |v| match v {
+        ("panel_color", "VI_PANEL_COLOR", |v| match v {
             "plum" => Some("plum"),
             "graphite" => Some("graphite"),
             "navy" => Some("navy"),
@@ -1177,7 +1178,7 @@ pub fn menu_choices(exe: &Path, stream: Option<u64>, card: Option<u64>) -> (Opti
     let budget = |key: &str| value(key).and_then(|v| crate::parse_budget_mb(&v).ok());
     (stream.or_else(|| budget("stream_budget")), card.or_else(|| budget("card_budget")))
 }
-/// `LARP_TITLE_WATCHDOG=0`: the title's watchdog is told to quit. It ends
+/// `VI_TITLE_WATCHDOG=0`: the title's watchdog is told to quit. It ends
 /// the process when its heartbeat has not changed for 30 one-second ticks,
 /// by writing to address 0 (`+0x23cf683`, which reads as a crash); vi_sp
 /// feeds the heartbeat while a draw waits for its pipeline, but a stall
@@ -1204,16 +1205,16 @@ impl Drop for QuietTitleWatchdog {
 }
 
 fn quiet_title_watchdog(base: usize, hash: &blake3::Hash) -> Option<QuietTitleWatchdog> {
-    if !std::env::var("LARP_TITLE_WATCHDOG").is_ok_and(|v| v.trim() == "0") {
+    if !std::env::var("VI_TITLE_WATCHDOG").is_ok_and(|v| v.trim() == "0") {
         return None;
     }
     let Some(flag) = vi_sp_loader::watchdog_quit_flag(base, hash) else {
         eprintln!(
-            "LARP_TITLE_WATCHDOG=0: the title's watchdog is not where it is in 1.0.2.1; left alone"
+            "VI_TITLE_WATCHDOG=0: the title's watchdog is not where it is in 1.0.2.1; left alone"
         );
         return None;
     };
-    eprintln!("LARP_TITLE_WATCHDOG=0: the title's 30 s watchdog is told to quit");
+    eprintln!("VI_TITLE_WATCHDOG=0: the title's 30 s watchdog is told to quit");
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let worker_stop = std::sync::Arc::clone(&stop);
     let worker = std::thread::Builder::new()
@@ -1234,7 +1235,7 @@ fn quiet_title_watchdog(base: usize, hash: &blake3::Hash) -> Option<QuietTitleWa
         }),
         Err(error) => {
             eprintln!(
-                "LARP_TITLE_WATCHDOG=0: the title's watchdog could not be told to quit: {error}"
+                "VI_TITLE_WATCHDOG=0: the title's watchdog could not be told to quit: {error}"
             );
             None
         }

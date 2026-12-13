@@ -48,6 +48,28 @@
 //! The driver call that makes a heap is made with no lock held; the heap is
 //! installed under the lock afterwards, its number looked for again there
 //! ([`take`]). A heap is released after the lock is let go ([`put_back`]).
+//!
+//! **One creation at a time** (`LARP_HEAP_GROW_ONE`, default on). Takes
+//! short of room at once would each make a heap (a burst of texture uploads
+//! made nine upload heaps at once, each waiting on paging and on the
+//! driver's lock, all but one then released): instead one makes it and the
+//! others wait for it ([`GROWN`]) and take their pieces from it. Upload
+//! heaps are also made ahead, by a thread of their own, once their kind's
+//! free room falls under [`AHEAD`] ([`grow_ahead`]), so that a take seldom
+//! waits for a creation at all.
+//!
+//! **Upload heaps stay** (`LARP_UPLOAD_HEAP_RETAIN`, default on). Making an
+//! upload heap during play holds the kernel's residency lock for 90-140 ms,
+//! and every title thread making a texture then waits on that lock: so an
+//! upload heap left empty is not released at once but kept, marked idle
+//! ([`Heap::idle`]). The once-a-second sweep ([`second`]) releases empty ones
+//! only while the kind holds more than its session's peak (at most
+//! [`RETAIN_MOST`]), each idle for [`RETAIN_IDLE`], with no heap made or
+//! asked ahead for as long ([`Pool::busy`]), and keeps [`RETAIN_LEAST`]
+//! empty ones whatever; when the PC's memory shared with the card runs low
+//! ([`pc_pressure`]) it releases every empty one but one, as before. Heaps
+//! are released on the heaps' thread, not on the thread giving a piece back.
+//! Other kinds are released as before.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -98,9 +120,17 @@ impl Kind {
 struct Heap<T = ID3D12Heap> {
     heap: T,
     free: Free,
+    /// Since when every piece has been free, for an upload heap kept with
+    /// `LARP_UPLOAD_HEAP_RETAIN` ([`Pool::sweep`]); `None` while a piece is
+    /// taken (and always for other kinds).
+    idle: Option<Instant>,
 }
 
 impl<T> Heap<T> {
+    fn new(heap: T, free: Free) -> Heap<T> {
+        Heap { heap, free, idle: None }
+    }
+
     fn empty(&self) -> bool {
         self.free.empty(HEAP)
     }
@@ -234,6 +264,14 @@ struct Pool<T = ID3D12Heap> {
     /// By number; `None`: released, the number free for the next heap made.
     heaps: Vec<Option<Heap<T>>>,
     creation: HeapCreation,
+    /// A heap of this kind is being made by one thread (`LARP_HEAP_GROW_ONE`):
+    /// takes short of room wait for it ([`HeapRequest::Wait`]).
+    growing: bool,
+    /// The most heaps of the kind held at once this session.
+    peak: usize,
+    /// When a heap of the kind was last made, or one asked for ahead: a
+    /// burst; nothing kept is released within [`RETAIN_IDLE`] of it.
+    busy: Option<Instant>,
 }
 // SAFETY: D3D12 heaps are free-threaded.
 unsafe impl Send for Pool {}
@@ -242,11 +280,23 @@ unsafe impl Send for Pool {}
 enum HeapRequest<T> {
     Existing(T, usize, u64),
     Grow(u64),
+    /// Another thread is making a heap of the kind: wait for it, then ask
+    /// again (only asked with `one`).
+    Wait,
 }
 
 impl<T: Clone> Pool<T> {
     /// Take an existing fit before consulting the growth cooldown.
+    #[cfg(test)]
     fn request(&mut self, len: u64, now: impl FnOnce() -> Instant) -> Option<HeapRequest<T>> {
+        self.request_as(len, false, now)
+    }
+
+    /// [`Pool::request`]; with `one`, a growth already under way makes this
+    /// a [`HeapRequest::Wait`] (asked before the cooldown, so that a waiter
+    /// never opens a retry it does not make), and a growth begun here is
+    /// noted in [`Pool::growing`] (cleared by [`Pool::grown`]).
+    fn request_as(&mut self, len: u64, one: bool, now: impl FnOnce() -> Instant) -> Option<HeapRequest<T>> {
         let fullest = self
             .heaps
             .iter()
@@ -261,14 +311,133 @@ impl<T: Clone> Pool<T> {
             && let Some(h) = self.heaps[i].as_mut()
         {
             h.free.take(at, n, len);
+            h.idle = None;
             return Some(HeapRequest::Existing(h.heap.clone(), i, at));
         }
-        self.creation.begin(now).map(HeapRequest::Grow)
+        if one && self.growing {
+            return Some(HeapRequest::Wait);
+        }
+        let epoch = self.creation.begin(now)?;
+        if one {
+            self.growing = true;
+        }
+        Some(HeapRequest::Grow(epoch))
+    }
+
+    /// The growth noted by [`Pool::request_as`] ended (made or not).
+    fn grown(&mut self) {
+        self.growing = false;
+    }
+
+    /// Free bytes over the kind's heaps.
+    fn free_bytes(&self) -> u64 {
+        self.heaps.iter().flatten().map(|h| h.free.bytes).sum()
+    }
+
+    /// Whether a heap is to be made ahead ([`grow_ahead`]): free room under
+    /// [`AHEAD`], no growth under way and growth not paused.
+    fn wants_ahead(&self) -> bool {
+        !self.growing && matches!(self.creation, HeapCreation::Ready(_)) && self.free_bytes() < AHEAD
+    }
+
+    /// Heaps held now.
+    fn held(&self) -> usize {
+        self.heaps.iter().flatten().count()
+    }
+
+    /// Heaps with every piece free.
+    fn empties(&self) -> usize {
+        self.heaps.iter().flatten().filter(|h| h.empty()).count()
+    }
+
+    /// A heap was installed at `now`: the peak and the burst noted.
+    fn note_made(&mut self, now: Instant) {
+        self.peak = self.peak.max(self.held());
+        self.busy = Some(now);
+    }
+
+    /// The empty heaps kept with `LARP_UPLOAD_HEAP_RETAIN` that go now,
+    /// taken out of the table (released by the caller, after the lock).
+    /// With `pressure` (the PC's memory shared with the card is short):
+    /// every empty one but the last to go idle, as without retention.
+    /// Else none within [`RETAIN_IDLE`] of a burst ([`Pool::busy`]), and
+    /// then the longest idle first, each idle at least [`RETAIN_IDLE`],
+    /// while more heaps are held than the session's peak (at most
+    /// [`RETAIN_MOST`]) and more than [`RETAIN_LEAST`] are empty.
+    fn sweep(&mut self, now: Instant, pressure: bool) -> Vec<Heap<T>> {
+        let mut empty: Vec<(Instant, usize)> = self
+            .heaps
+            .iter()
+            .enumerate()
+            .filter_map(|(i, h)| {
+                let h = h.as_ref()?;
+                h.empty().then(|| (h.idle.unwrap_or(now), i))
+            })
+            .collect();
+        let mut gone = Vec::new();
+        if empty.len() <= 1 {
+            return gone;
+        }
+        // The longest idle first.
+        empty.sort();
+        if pressure {
+            for &(_, i) in &empty[..empty.len() - 1] {
+                gone.extend(self.heaps[i].take());
+            }
+            return gone;
+        }
+        if self.busy.is_some_and(|at| now.saturating_duration_since(at) < RETAIN_IDLE) {
+            return gone;
+        }
+        let target = self.peak.min(RETAIN_MOST);
+        let mut held = self.held();
+        let mut left = empty.len();
+        for &(since, i) in &empty {
+            if held <= target || left <= RETAIN_LEAST || now.saturating_duration_since(since) < RETAIN_IDLE {
+                break;
+            }
+            gone.extend(self.heaps[i].take());
+            held -= 1;
+            left -= 1;
+        }
+        gone
+    }
+}
+
+/// How long a kept upload heap stands empty, and how long after a burst,
+/// before the sweep may release it ([`Pool::sweep`]).
+const RETAIN_IDLE: Duration = Duration::from_secs(10);
+/// The most upload heaps kept when more were held at the peak (1 GiB).
+const RETAIN_MOST: usize = 8;
+/// Empty upload heaps kept whatever the peak, but under memory pressure.
+const RETAIN_LEAST: usize = 2;
+
+/// Free room of upload heaps under which one more is made ahead
+/// ([`grow_ahead`]): a texture events' arena (32 MiB) and as much again.
+const AHEAD: u64 = 2 * MOST;
+
+/// Woken when a heap's creation noted in [`Pool::growing`] ends.
+static GROWN: std::sync::Condvar = std::sync::Condvar::new();
+
+/// How long a take waits for another thread's heap creation before it makes
+/// one itself (a creation that never ends must not stop every take).
+const GROW_WAIT: Duration = Duration::from_secs(2);
+
+/// Clears [`Pool::growing`] of a kind when dropped, the creation over (made,
+/// failed or unwound), and wakes the waiters.
+struct Growing(usize);
+
+impl Drop for Growing {
+    fn drop(&mut self) {
+        pools()[self.0].grown();
+        GROWN.notify_all();
     }
 }
 
 static POOLS: Mutex<[Pool; 4]> = Mutex::new(
-    [const { Pool { heaps: Vec::new(), creation: HeapCreation::Ready(0) } }; 4],
+    [const {
+        Pool { heaps: Vec::new(), creation: HeapCreation::Ready(0), growing: false, peak: 0, busy: None }
+    }; 4],
 );
 
 #[cfg(test)]
@@ -295,12 +464,144 @@ fn pools() -> std::sync::MutexGuard<'static, [Pool; 4]> {
 /// A heap is in `POOLS` only once installed, so nothing cuts from it or
 /// releases it before. Two takes short of room at once can make a heap each.
 /// Out of memory pauses growth of that kind and admits one retry at a time.
+/// With `LARP_HEAP_GROW_ONE` (module comment, "One creation at a time"), a
+/// take short of room while another makes a heap of the kind waits for it.
 #[track_caller]
 fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usize, u64)> {
-    let attempt = match pools()[kind as usize].request(len, Instant::now)? {
-        HeapRequest::Existing(heap, number, at) => return Some((heap, number, at)),
-        HeapRequest::Grow(attempt) => attempt,
+    let one = crate::perf_flags::heap_grow_one();
+    let began = Instant::now();
+    let mut pools_held = pools();
+    let (attempt, noted) = loop {
+        // Past the wait, a take grows beside the other creation (not noted).
+        let asked_one = one && began.elapsed() < GROW_WAIT;
+        match pools_held[kind as usize].request_as(len, asked_one, Instant::now)? {
+            HeapRequest::Existing(heap, number, at) => {
+                let ahead = one && kind == Kind::Upload && pools_held[kind as usize].wants_ahead();
+                if ahead {
+                    pools_held[kind as usize].growing = true;
+                    pools_held[kind as usize].busy = Some(Instant::now());
+                }
+                drop(pools_held);
+                if ahead {
+                    grow_ahead(device, kind);
+                }
+                return Some((heap, number, at));
+            }
+            HeapRequest::Grow(attempt) => break (attempt, asked_one),
+            HeapRequest::Wait => {
+                pools_held = GROWN
+                    .wait_timeout(pools_held, Duration::from_millis(100))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+        }
     };
+    drop(pools_held);
+    // Noted as growing when asked with `one`: cleared however this ends.
+    let _growing = noted.then_some(Growing(kind as usize));
+    let heap = make_heap(device, kind, attempt)?;
+    let made = Heap::new(heap.clone(), Free::first_taken(HEAP, len));
+    let number = install(kind, made, attempt);
+    Some((heap, number, 0))
+}
+
+/// Makes a heap of `kind` ahead on the heap thread (started at the first),
+/// installed with every piece free ([`install`]); [`Pool::growing`] is set
+/// by the caller and cleared here. Without the thread nothing is made ahead.
+fn grow_ahead(device: &ID3D12Device, kind: Kind) {
+    if let Err(Job::Grow(_, kind)) = send_job(Job::Grow(device.clone(), kind)) {
+        drop(Growing(kind as usize));
+    }
+}
+
+/// What the heaps' thread ("vi-sp-heaps-ahead") is asked to do.
+enum Job {
+    /// Make a heap of the kind ahead ([`grow_ahead`]).
+    Grow(ID3D12Device, Kind),
+    /// Release a kept heap the sweep let go ([`second`]).
+    Release(ID3D12Heap),
+}
+// SAFETY: D3D12 devices and heaps are free-threaded.
+unsafe impl Send for Job {}
+
+/// Hands `job` to the heaps' thread (started at the first); the job back
+/// where there is no thread.
+fn send_job(job: Job) -> Result<(), Job> {
+    static THREAD: std::sync::OnceLock<Option<Mutex<std::sync::mpsc::Sender<Job>>>> = std::sync::OnceLock::new();
+    let thread = THREAD.get_or_init(|| {
+        let (send, receive) = std::sync::mpsc::channel::<Job>();
+        let work = move || {
+            for job in receive {
+                match job {
+                    Job::Grow(device, kind) => {
+                        let _growing = Growing(kind as usize);
+                        let Some(attempt) = pools()[kind as usize].creation.begin(Instant::now) else {
+                            continue;
+                        };
+                        if let Some(heap) = make_heap(&device, kind, attempt) {
+                            install(kind, Heap::new(heap, Free::first_taken(HEAP, 0)), attempt);
+                            COUNT_AHEAD.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    Job::Release(heap) => drop(heap),
+                }
+            }
+        };
+        match std::thread::Builder::new().name("vi-sp-heaps-ahead".into()).spawn(work) {
+            Ok(_) => Some(Mutex::new(send)),
+            Err(e) => {
+                tracing::warn!("heaps of placed buffers: no thread to make them ahead: {e}");
+                None
+            }
+        }
+    });
+    match thread {
+        Some(send) => send.lock().unwrap_or_else(|e| e.into_inner()).send(job).map_err(|e| e.0),
+        None => Err(job),
+    }
+}
+
+/// Whether the PC's memory shared with the card is short: its use past
+/// three quarters of the system's budget for it. Without figures, not.
+fn pc_pressure() -> bool {
+    let Some([_, _, budget, used]) = crate::host::host_if_initialized().and_then(|h| h.video_memory()) else {
+        return false;
+    };
+    budget > 0 && used > budget / 4 * 3
+}
+
+/// Once a second (with the frame line): with `LARP_UPLOAD_HEAP_RETAIN`,
+/// the kept upload heaps that go now ([`Pool::sweep`]) are released on the
+/// heaps' thread. Asks the system for its memory figures only when more
+/// than one upload heap is empty.
+pub(crate) fn second() {
+    if !crate::perf_flags::upload_heap_retain() {
+        return;
+    }
+    if pools()[Kind::Upload as usize].empties() <= 1 {
+        return;
+    }
+    let pressure = pc_pressure();
+    let gone = pools()[Kind::Upload as usize].sweep(Instant::now(), pressure);
+    if gone.is_empty() {
+        return;
+    }
+    tracing::debug!(heaps = gone.len(), pressure, "heaps of placed buffers: kept upload heaps released");
+    for h in gone {
+        crate::hostmem::heap_of_pieces_gone(Kind::Upload.place(), HEAP);
+        COUNT[3].fetch_add(1, Ordering::Relaxed);
+        if let Err(Job::Release(heap)) = send_job(Job::Release(h.heap)) {
+            drop(heap);
+        }
+    }
+}
+
+/// Heaps made ahead ([`grow_ahead`]) since the start.
+static COUNT_AHEAD: AtomicU64 = AtomicU64::new(0);
+
+/// A heap of `kind` made with no lock held, for growth `attempt`; `None`
+/// where the host refuses it (the failure noted for the cooldown).
+fn make_heap(device: &ID3D12Device, kind: Kind, attempt: u64) -> Option<ID3D12Heap> {
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: HEAP,
         Properties: match kind {
@@ -346,10 +647,12 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         if kind == Kind::Card { crate::residency::Priority::Critical } else { crate::residency::Priority::Low },
     );
     crate::host::name(&heap, || "a heap of placed buffers".into());
-    let made = Heap {
-        heap: heap.clone(),
-        free: Free::first_taken(HEAP, len),
-    };
+    Some(heap)
+}
+
+/// Installs `made` in its kind's table, in a free number looked for under
+/// the lock (one may have been released meanwhile): its number.
+fn install(kind: Kind, made: Heap, attempt: u64) -> usize {
     let mut pools = pools();
     let pool = &mut pools[kind as usize];
     let number = match pool.heaps.iter().position(Option::is_none) {
@@ -363,11 +666,12 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         }
     };
     let recovered = pool.creation.succeeded(attempt);
+    pool.note_made(Instant::now());
     drop(pools);
     if recovered {
         tracing::info!(kind = kind as usize, "heap creation for placed buffers resumed");
     }
-    Some((heap, number, 0))
+    number
 }
 
 /// Gives a placed buffer's piece back ([`put_back`]), counted.
@@ -380,11 +684,19 @@ fn give(kind: usize, heap: usize, at: u64, len: u64) {
 /// leaves empty is released unless it is its kind's spare (module comment,
 /// "Heaps go back").
 fn put_back(kind: usize, heap: usize, at: u64, len: u64) {
+    // Upload heaps are kept and released by the sweep ([`second`]).
+    let retain = kind == Kind::Upload as usize && crate::perf_flags::upload_heap_retain();
     let released = {
         let mut pools = pools();
         let pool = &mut pools[kind];
         let Some(Some(h)) = pool.heaps.get_mut(heap) else { return };
         h.free.give_back(at, len);
+        if retain {
+            if h.empty() {
+                h.idle.get_or_insert_with(Instant::now);
+            }
+            return;
+        }
         let other_empty = || pool.heaps.iter().enumerate().any(|(i, h)| i != heap && h.as_ref().is_some_and(Heap::empty));
         if pool.heaps[heap].as_ref().is_some_and(Heap::empty) && other_empty() {
             pool.heaps[heap].take()
@@ -672,8 +984,11 @@ mod tests {
     fn a_freed_range_bypasses_growth_during_cooldown_and_retry() {
         let start = Instant::now();
         let mut pool = Pool {
-            heaps: vec![Some(Heap { heap: 17u8, free: Free::first_taken(HEAP, HEAP) })],
+            heaps: vec![Some(Heap::new(17u8, Free::first_taken(HEAP, HEAP)))],
             creation: HeapCreation::Ready(0),
+            growing: false,
+            peak: 0,
+            busy: None,
         };
         let growth = |pool: &mut Pool<u8>, now| match pool.request(STEP, || now) {
             Some(HeapRequest::Grow(epoch)) => epoch,
@@ -778,6 +1093,78 @@ mod tests {
     }
 
     #[test]
+    fn one_growth_at_a_time_makes_the_others_wait_and_then_take_from_it() {
+        let start = Instant::now();
+        let mut pool = Pool::<u8>::test_new();
+        // The first take short of room grows, the others wait for it.
+        let first = match pool.request_as(MOST, true, || start) {
+            Some(HeapRequest::Grow(epoch)) => epoch,
+            other => panic!("expected a growth, got {other:?}"),
+        };
+        assert!(pool.growing);
+        for _ in 0..8 {
+            assert_eq!(pool.request_as(MOST, true, unexpected_clock), Some(HeapRequest::Wait));
+        }
+        // Without the switch they would each grow.
+        assert!(matches!(pool.request_as(MOST, false, || start), Some(HeapRequest::Grow(_))));
+        // The heap is in: the waiters' pieces come from it, three of them.
+        pool.heaps.push(Some(Heap::new(5, Free::first_taken(HEAP, MOST))));
+        assert!(!pool.creation.succeeded(first), "a first creation is no retry");
+        pool.grown();
+        for i in 1..4 {
+            assert_eq!(pool.request_as(MOST, true, unexpected_clock), Some(HeapRequest::Existing(5, 0, i * MOST)));
+        }
+        // Full: the next grows (one again).
+        assert!(matches!(pool.request_as(MOST, true, || start), Some(HeapRequest::Grow(_))));
+        assert_eq!(pool.request_as(MOST, true, unexpected_clock), Some(HeapRequest::Wait));
+    }
+
+    #[test]
+    fn a_waiter_never_opens_a_retry_during_the_cooldown() {
+        let start = Instant::now();
+        let mut pool = Pool::<u8>::test_new();
+        let attempt = match pool.request_as(STEP, true, || start) {
+            Some(HeapRequest::Grow(epoch)) => epoch,
+            other => panic!("expected a growth, got {other:?}"),
+        };
+        assert_eq!(pool.creation.failed(attempt, OOM, || start), Some(CreationNotice::OutOfMemory));
+        // Still noted as growing (the failing thread clears it after): a
+        // waiter past the cooldown waits and does not take the retry.
+        let due = start + HEAP_RETRY_DELAY;
+        assert_eq!(pool.request_as(STEP, true, || due), Some(HeapRequest::Wait));
+        pool.grown();
+        // The retry is opened by the next take, which grows.
+        assert!(matches!(pool.request_as(STEP, true, || due), Some(HeapRequest::Grow(_))));
+        assert!(pool.growing);
+    }
+
+    #[test]
+    fn upload_heaps_are_made_ahead_only_when_room_is_low_and_none_is_growing() {
+        let mut pool = Pool::<u8>::test_new();
+        assert!(pool.wants_ahead(), "no heap at all: no room");
+        pool.heaps.push(Some(Heap::new(1, Free::first_taken(HEAP, MOST))));
+        assert!(!pool.wants_ahead(), "96 MiB free");
+        pool.heaps.push(Some(Heap::new(2, Free::first_taken(HEAP, HEAP))));
+        let h = pool.heaps[0].as_mut().unwrap();
+        let (at, n) = h.free.fit(2 * MOST).unwrap();
+        h.free.take(at, n, 2 * MOST);
+        assert_eq!(pool.free_bytes(), MOST);
+        assert!(pool.wants_ahead(), "32 MiB free");
+        pool.growing = true;
+        assert!(!pool.wants_ahead(), "one is being made");
+        pool.growing = false;
+        pool.creation = HeapCreation::Cooling(1, Instant::now());
+        assert!(!pool.wants_ahead(), "growth paused");
+    }
+
+    #[test]
+    fn a_heap_made_ahead_starts_with_every_piece_free() {
+        let free = Free::first_taken(HEAP, 0);
+        assert!(free.empty(HEAP));
+        assert_eq!(free.fit(MOST), Some((0, HEAP)));
+    }
+
+    #[test]
     fn a_piece_is_whole_steps_up_to_the_largest() {
         assert_eq!(piece_len(0), Some(STEP));
         assert_eq!(piece_len(STEP + 1), Some(2 * STEP));
@@ -824,5 +1211,90 @@ mod tests {
         free.give_back(at, len);
         assert!(free.empty(HEAP));
         assert_eq!(free.pieces.iter().collect::<Vec<_>>(), [(&0, &HEAP)]);
+    }
+
+    impl Pool<u8> {
+        fn test_new() -> Pool<u8> {
+            Pool { heaps: Vec::new(), creation: HeapCreation::Ready(0), growing: false, peak: 0, busy: None }
+        }
+
+        /// `n` heaps installed now, numbered from `first`, every piece free
+        /// and idle since `idle`.
+        fn test_empties(&mut self, first: u8, n: u8, idle: Instant) {
+            for i in 0..n {
+                let mut h = Heap::new(first + i, Free::first_taken(HEAP, 0));
+                h.idle = Some(idle);
+                self.heaps.push(Some(h));
+            }
+            self.peak = self.peak.max(self.held());
+        }
+    }
+
+    #[test]
+    fn kept_upload_heaps_stay_up_to_the_peak() {
+        let start = Instant::now();
+        let mut pool = Pool::<u8>::test_new();
+        // A burst made five heaps; all are empty again.
+        pool.test_empties(0, 5, start);
+        pool.note_made(start);
+        assert_eq!(pool.peak, 5);
+        let late = start + 10 * RETAIN_IDLE;
+        assert!(pool.sweep(late, false).is_empty(), "never more than the peak: all five stay");
+        assert_eq!(pool.held(), 5);
+        // Taking from a kept heap clears its idle mark.
+        match pool.request_as(MOST, true, unexpected_clock) {
+            Some(HeapRequest::Existing(_, i, 0)) => assert!(pool.heaps[i].as_ref().unwrap().idle.is_none()),
+            other => panic!("expected a kept heap, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn kept_upload_heaps_past_the_most_go_only_idle_and_outside_a_burst() {
+        let start = Instant::now();
+        let mut pool = Pool::<u8>::test_new();
+        let n = RETAIN_MOST as u8 + 3;
+        pool.test_empties(0, n, start);
+        pool.note_made(start);
+        // Within the burst's quiet time: nothing goes.
+        assert!(pool.sweep(start + RETAIN_IDLE / 2, false).is_empty());
+        // Idle long enough and the burst over: back down to the most.
+        let late = start + RETAIN_IDLE;
+        let gone = pool.sweep(late, false);
+        assert_eq!(gone.len(), 3);
+        assert_eq!(pool.held(), RETAIN_MOST);
+        // Heaps only just idle are not let go, past the most or not.
+        let mut fresh = Pool::<u8>::test_new();
+        fresh.test_empties(0, n, late);
+        assert!(fresh.sweep(late + Duration::from_secs(1), false).is_empty());
+        // A new burst holds everything again.
+        fresh.busy = Some(late + RETAIN_IDLE);
+        assert!(fresh.sweep(late + RETAIN_IDLE + Duration::from_secs(1), false).is_empty());
+        assert_eq!(fresh.sweep(late + 2 * RETAIN_IDLE, false).len(), 3);
+    }
+
+    #[test]
+    fn kept_upload_heaps_keep_the_least_spares() {
+        let start = Instant::now();
+        let mut pool = Pool::<u8>::test_new();
+        pool.test_empties(0, 4, start);
+        pool.peak = 1; // as if the peak were lower than what is empty
+        let gone = pool.sweep(start + RETAIN_IDLE, false);
+        assert_eq!(gone.len(), 4 - RETAIN_LEAST);
+        assert_eq!(pool.empties(), RETAIN_LEAST);
+    }
+
+    #[test]
+    fn memory_pressure_releases_every_empty_upload_heap_but_one() {
+        let start = Instant::now();
+        let mut pool = Pool::<u8>::test_new();
+        pool.test_empties(0, 3, start);
+        pool.heaps.push(Some(Heap::new(9, Free::first_taken(HEAP, STEP))));
+        pool.note_made(start);
+        // At once, in a burst too: the most recently idle stays.
+        let gone = pool.sweep(start, true);
+        assert_eq!(gone.len(), 2);
+        assert_eq!(pool.empties(), 1);
+        assert_eq!(pool.held(), 2, "the heap with a piece taken stays");
+        assert!(pool.sweep(start, true).is_empty());
     }
 }

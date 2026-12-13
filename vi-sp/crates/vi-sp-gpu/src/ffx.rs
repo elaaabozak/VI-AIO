@@ -1,7 +1,7 @@
 //! AMD's FidelityFX runtime on the host: the loader
 //! `amd_fidelityfx_loader_dx12.dll` and the effect libraries beside it
 //! (`amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`),
-//! from the folder `LARP_FSR_PATH` names. FSR upscaling ([`crate::dlss`])
+//! from the folder `VI_FSR_PATH` names. FSR upscaling ([`crate::dlss`])
 //! and FSR frame generation ([`crate::dlssfg`]) call it through [`api`].
 //!
 //! The runtime is loaded and called by function pointer, not linked:
@@ -14,7 +14,7 @@
 //!
 //! A second runtime of the same API is DittoSR ([`Library::Ditto`]): one
 //! DLL, `amd_fidelityfx_dx12.dll` of its build, from the folder
-//! `LARP_DITTOSR_PATH` names, else `dittosr\` beside `VI-SP.exe`. It answers
+//! `VI_DITTOSR_PATH` names, else `dittosr\` beside `VI-SP.exe`. It answers
 //! the upscaler itself and, with `frame_gen=1` in the `dittosr.ini` beside
 //! it, frame generation with a context of its own (prepare and dispatch
 //! alone, as [`crate::fsrfg`] drives it). Without AMD's DLL beside it (as
@@ -362,7 +362,7 @@ pub fn provider(library: Library, context: &mut Context) -> Option<String> {
 }
 
 /// Loads a runtime once the host device is made: AMD's from
-/// `LARP_FSR_PATH`, DittoSR's from `LARP_DITTOSR_PATH` (else `dittosr\`
+/// `VI_FSR_PATH`, DittoSR's from `VI_DITTOSR_PATH` (else `dittosr\`
 /// beside `VI-SP.exe`). Ok: the line to print, with the versions offered on
 /// this device; Err: why it is not there. Calling again returns the first
 /// answer.
@@ -388,18 +388,18 @@ fn library_path(library: Library) -> Result<String, String> {
 fn library_path_in(library: Library, named: impl Fn(&str) -> Option<String>) -> Result<String, String> {
     match library {
         Library::Amd => {
-            let folder = match named("LARP_FSR_PATH") {
+            let folder = match named("VI_FSR_PATH") {
                 Some(folder) => folder,
                 None => beside_exe("fsr")?,
             };
             let dll = format!(r"{}\amd_fidelityfx_loader_dx12.dll", folder.trim_end_matches(['\\', '/']));
-            if named("LARP_FSR_PATH").is_none() && !std::path::Path::new(&dll).is_file() {
-                return Err("LARP_FSR_PATH unset (and no fsr\\ folder beside the executable)".to_owned());
+            if named("VI_FSR_PATH").is_none() && !std::path::Path::new(&dll).is_file() {
+                return Err("VI_FSR_PATH unset (and no fsr\\ folder beside the executable)".to_owned());
             }
             Ok(dll)
         }
         Library::Ditto => {
-            let folder = match named("LARP_DITTOSR_PATH") {
+            let folder = match named("VI_DITTOSR_PATH") {
                 Some(folder) => folder,
                 None => beside_exe("dittosr")?,
             };
@@ -528,9 +528,9 @@ mod path_tests {
     #[test]
     fn a_quoted_folder_variable_names_the_folder_inside_the_quotes() {
         // As `library_path` reads it: cmd keeps the quotes of
-        // `set LARP_DITTOSR_PATH="D:\My Games\dittosr"`.
+        // `set VI_DITTOSR_PATH="D:\My Games\dittosr"`.
         let quoted = |var: &str| {
-            (var == "LARP_DITTOSR_PATH")
+            (var == "VI_DITTOSR_PATH")
                 .then(|| vi_sp_core::config::env_path_value(r#" "D:\My Games\dittosr\" "#.as_ref()))
                 .flatten()
                 .map(|p| p.display().to_string())

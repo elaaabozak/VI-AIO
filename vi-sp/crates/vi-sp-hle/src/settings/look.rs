@@ -1800,7 +1800,7 @@ pub(super) mod tests {
     // The input store initializes once per process. Run the named test again
     // with its own controls file and known environment defaults.
     pub(in crate::settings) fn with_controls(ini: &[u8], check: impl FnOnce(&mut State, &std::path::Path)) {
-        const CHILD: &str = "LARP_TEST_F10_CONTROLS_CHILD";
+        const CHILD: &str = "VI_TEST_F10_CONTROLS_CHILD";
         let thread = std::thread::current();
         let test = thread.name().expect("named test");
         let name = test.rsplit("::").next().unwrap();
@@ -1813,11 +1813,11 @@ pub(super) mod tests {
             let result = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", test, "--nocapture"])
                 .env(CHILD, std::process::id().to_string())
-                .env("LARP_CONTROLS_INI", &path)
-                .env("LARP_MOUSE_SENS", "0.75")
-                .env("LARP_MOUSE_INVERT_Y", "1")
-                .env("LARP_WHEEL_SCROLL_INVERT", "1")
-                .env("LARP_VEHICLE_AUTO_CENTER", "0")
+                .env("VI_CONTROLS_INI", &path)
+                .env("VI_MOUSE_SENS", "0.75")
+                .env("VI_MOUSE_INVERT_Y", "1")
+                .env("VI_WHEEL_SCROLL_INVERT", "1")
+                .env("VI_VEHICLE_AUTO_CENTER", "0")
                 .output().unwrap();
             let _ = std::fs::remove_dir_all(dir);
             assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
@@ -2064,11 +2064,11 @@ pub(super) mod tests {
         assert_eq!(px[(80 * w + 84) as usize], [255; 4]);
     }
 
-    /// A picture of the look in `LARP_MENU_SHOT` (a .ppm file), to compare with Darner's.
+    /// A picture of the look in `VI_MENU_SHOT` (a .ppm file), to compare with Darner's.
     #[test]
-    #[ignore = "writes a picture; run with LARP_MENU_SHOT"]
+    #[ignore = "writes a picture; run with VI_MENU_SHOT"]
     fn look_picture() {
-        let Some(path) = std::env::var_os("LARP_MENU_SHOT") else { return };
+        let Some(path) = std::env::var_os("VI_MENU_SHOT") else { return };
         let (w, h, px) = paint(&sample(false), 1920, 1080).unwrap();
         let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
         for p in px {

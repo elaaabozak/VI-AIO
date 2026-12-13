@@ -1,7 +1,7 @@
 //! One tracing setup for every binary.
 //!
-//! Filter with `LARP_LOG` (falls back to `RUST_LOG`), e.g.
-//! `LARP_LOG=vi_sp_loader=trace,info`. A plain release build logs info
+//! Filter with `VI_LOG` (falls back to `RUST_LOG`), e.g.
+//! `VI_LOG=vi_sp_loader=trace,info`. A plain release build logs info
 //! and above whatever the filter asks for; a build with the `diagnostics`
 //! feature can log every level and by default logs the layer's own debug
 //! lines too.
@@ -23,7 +23,7 @@
 //!   counters, once-per-kind notes, the debugging switches' states, and
 //!   events that come at most a few hundred times a run.
 //! - `trace`: one line per object, call or frame beyond that; shown only
-//!   when `LARP_LOG` asks for it.
+//!   when `VI_LOG` asks for it.
 //!
 //! # Form
 //!
@@ -54,7 +54,7 @@ const CAP: LevelFilter = if cfg!(feature = "diagnostics") {
     LevelFilter::INFO
 };
 
-/// The filter without `LARP_LOG`: info, and in a diagnostics build the
+/// The filter without `VI_LOG`: info, and in a diagnostics build the
 /// debug lines of the layer's own crates (every target starting `vi_sp`).
 const DEFAULT: &str = if cfg!(feature = "diagnostics") {
     "info,vi_sp=debug"
@@ -64,7 +64,7 @@ const DEFAULT: &str = if cfg!(feature = "diagnostics") {
 
 pub fn init() {
     let filter = filter(
-        std::env::var("LARP_LOG").ok(),
+        std::env::var("VI_LOG").ok(),
         std::env::var("RUST_LOG").ok(),
     );
     let _ = tracing_subscriber::registry()
@@ -78,8 +78,8 @@ pub fn init() {
         .try_init();
 }
 
-/// The filter `LARP_LOG`'s value asks for, else `RUST_LOG`'s, else
-/// [`DEFAULT`]. Whitespace goes, as cmd keeps it (`set LARP_LOG=info && ...`
+/// The filter `VI_LOG`'s value asks for, else `RUST_LOG`'s, else
+/// [`DEFAULT`]. Whitespace goes, as cmd keeps it (`set VI_LOG=info && ...`
 /// stores `"info "`, which the filter would read as a target named `info `)
 /// and as a user writes it after commas or around `=`; an empty value, or
 /// one with only commas and spaces, is as unset (the filter reads it as no
@@ -94,7 +94,7 @@ fn filter(vi_sp: Option<String>, rust: Option<String>) -> EnvFilter {
 /// Write errors are ignored so a closed or detached stderr (a GUI launch
 /// without a console) never turns a bad env value into a panic.
 fn filter_to(vi_sp: Option<String>, rust: Option<String>, warn: &mut impl Write) -> EnvFilter {
-    let Some((source, v)) = [("LARP_LOG", vi_sp), ("RUST_LOG", rust)]
+    let Some((source, v)) = [("VI_LOG", vi_sp), ("RUST_LOG", rust)]
         .into_iter()
         .filter_map(|(source, value)| normalize_filter_value(&value?).map(|v| (source, v)))
         .next()
@@ -194,7 +194,7 @@ mod tests {
         assert_ne!(
             off,
             Some(LevelFilter::OFF),
-            "an empty LARP_LOG must not silence every line"
+            "an empty VI_LOG must not silence every line"
         );
     }
 
@@ -231,11 +231,11 @@ mod tests {
 
     #[test]
     fn the_selected_value_is_the_one_reported() {
-        // LARP_LOG wins, so a good RUST_LOG does not rescue a bad LARP_LOG.
+        // VI_LOG wins, so a good RUST_LOG does not rescue a bad VI_LOG.
         let (filter, warning) = read_warning(Some("vi_sp_gpu=trac"), Some("warn"));
         assert_eq!(filter, DEFAULT);
         assert!(warning.contains("vi_sp_gpu=trac"));
-        // A bad RUST_LOG behind an unset LARP_LOG is reported too.
+        // A bad RUST_LOG behind an unset VI_LOG is reported too.
         let (_, warning) = read_warning(Some(" "), Some("vi_sp_gpu=trac"));
         assert!(warning.contains("vi_sp_gpu=trac"));
     }
@@ -313,7 +313,7 @@ mod tests {
         assert_ne!(
             level,
             Some(LevelFilter::OFF),
-            "a comma-only LARP_LOG must not silence every line"
+            "a comma-only VI_LOG must not silence every line"
         );
     }
 
@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn the_warning_names_the_variable_and_truncates_the_value() {
         let (_, warning) = read_warning(Some("vi_sp_gpu=trac"), None);
-        assert!(warning.contains("LARP_LOG"), "{warning}");
+        assert!(warning.contains("VI_LOG"), "{warning}");
         assert!(warning.contains("error parsing"), "{warning}");
         let (_, warning) = read_warning(None, Some("vi_sp_gpu=trac"));
         assert!(warning.contains("RUST_LOG"), "{warning}");

@@ -14,15 +14,22 @@ commit `12419e16` (937 upstream commits merged, VI-SP changes kept). VI-SP is no
 - A loading screen drawn by the runner over every frame while shaders compile (picture,
   progress bar, time left, music), the intro video kept after it, and the title's first
   screens confirmed for the player (`crates/vi-sp-hle/src/modules/vi_loading.rs`, `bink.rs`).
-- `VI_*` environment variables accepted for the `LARP_*` ones (`apps/vi-sp/src/main.rs`).
+- Environment switches renamed `VI_*` (upstream `LARP_*`) in code, docs and messages. The old
+  `LARP_*` spellings are still accepted (`apps/vi-sp/src/main.rs`).
 - F9 performance panel and F10 menu turned off.
+- Texture streaming stall fixes (upload arenas, heap creation, asynchronous texture
+  residency, placed textures off the flip thread, `clzero` loops called natively, upload
+  heap retention) adapted from iPixzl's larp branch `pr/texture-residency-hitch`
+  (https://github.com/iPixzl/larp, commits `f312685`..`ba78cbc`, GPL-3.0), as used in
+  VODKA 0.6.1 (https://github.com/skuza-oss/vodka, GPL-3.0). A CPU fence wait no longer
+  starts GPU device initialization (adapted from VODKA `88d765f`).
 
 ## What deliberately still says "larp"
 
-- **`LARP_*` switches** (environment variables and option names): they are read from
-  players' settings and some are part of the shader cache key. Renaming them would make
-  every player recompile all shaders and lose their settings. VI's launcher sets them
-  through `VI_*` names.
+- **The internal `LARP_*` copy of each `VI_*` switch**: at start `VI-SP.exe` copies every
+  `VI_<NAME>` to `LARP_<NAME>`, because the shader translator (below) and the warm pipeline
+  manifest's fingerprint (`crates/vi-sp-gpu/src/pipeline/manifest.rs`) read that spelling.
+  Reading `VI_*` there would make every player recompile all shaders and pipelines.
 - **`crates/vi-sp-shader/src/`** keeps its upstream text (`larp_tracy`, comments): those
   source files are hashed into the shader cache key (`sources()`), so any edit there forces
   a full shader recompile for every player. For the same reason

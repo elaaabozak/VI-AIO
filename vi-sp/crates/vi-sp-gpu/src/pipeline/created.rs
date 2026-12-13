@@ -37,7 +37,7 @@
 //! and works out every record's key, on the saving thread. A file's
 //! reading ends at the first record that does not read (one a kill cut
 //! short), and the next append writes over it. The files are read through
-//! a read-only mapping of their length at open (`LARP_CATALOG_MMAP=0`
+//! a read-only mapping of their length at open (`VI_CATALOG_MMAP=0`
 //! copies them instead), so a start keeps only the keys and hashes, not
 //! the catalogs' bytes, in private memory.
 
@@ -1465,7 +1465,7 @@ mod tests {
         warm_file(&recipes_path);
         // A fresh process per mode gives each its own peak counters; unset
         // measures both in one process, in this order.
-        let modes = match std::env::var("LARP_SYNTHETIC_CATALOG_MMAP").ok().as_deref() {
+        let modes = match std::env::var("VI_SYNTHETIC_CATALOG_MMAP").ok().as_deref() {
             Some("1") => vec![true],
             Some("0") => vec![false],
             _ => vec![true, false],
@@ -1536,9 +1536,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "offline timing: LARP_LIST_BENCH_DIR is a private, populated pipeline cache"]
+    #[ignore = "offline timing: VI_LIST_BENCH_DIR is a private, populated pipeline cache"]
     fn compare_catalog_peak() {
-        let Some(dir) = std::env::var_os("LARP_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("VI_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
         let bytes = std::fs::read(dir.join(FILE)).unwrap();
         fn run_mode<'a>(
             bytes: &'a [u8],
@@ -1606,15 +1606,15 @@ mod tests {
     }
 
     /// Every listed pixel program with a kill whose killed lanes go on with their quad, in
-    /// both forms (`LARP_NO_LIVE_QUADS`): as the translator makes it by default, where the
+    /// both forms (`VI_NO_LIVE_QUADS`): as the translator makes it by default, where the
     /// kill asks the quad's four lanes (`isHelperLane`, `QuadReadLaneAt`) or every lane
     /// goes on, and with the lanes leaving at the kill, where no kill does either and the
     /// program still translates. Names the two programs of issue #353 if the list has them.
     #[test]
-    #[ignore = "offline: LARP_LIST_BENCH_DIR is a private, populated pipeline cache"]
+    #[ignore = "offline: VI_LIST_BENCH_DIR is a private, populated pipeline cache"]
     fn listed_pixel_programs_translate_without_live_quads() {
         use vi_sp_shader::emit::{live_quad_kills, live_quads_lowered, translate, translate_leaving_at_kills};
-        let Some(dir) = std::env::var_os("LARP_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("VI_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
         let bytes = std::fs::read(dir.join(SHADERS_FILE)).unwrap();
         let (stored, _) = ListedShaders::new(&bytes);
         let [mut programs, mut kills, mut asked, mut went_on, mut changed, mut failed] = [0usize; 6];
@@ -1665,9 +1665,9 @@ mod tests {
     /// lanes (AMD), and which: a program that does not translate is not drawn or dispatched
     /// with. Run alone (it sets the host's wave size for the process).
     #[test]
-    #[ignore = "offline: LARP_LIST_BENCH_DIR is a private, populated pipeline cache"]
+    #[ignore = "offline: VI_LIST_BENCH_DIR is a private, populated pipeline cache"]
     fn listed_programs_translate_for_a_wave64_host() {
-        let Some(dir) = std::env::var_os("LARP_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("VI_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
         let bytes = std::fs::read(dir.join(SHADERS_FILE)).unwrap();
         let (stored, _) = ListedShaders::new(&bytes);
         vi_sp_shader::emit::set_host_max_wave(64);
@@ -1683,7 +1683,7 @@ mod tests {
         for (short, why) in &failed {
             println!("  {short}: {why}");
         }
-        let limit: usize = std::env::var("LARP_LIST_BENCH_MAX_FAILED").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
+        let limit: usize = std::env::var("VI_LIST_BENCH_MAX_FAILED").ok().and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
         assert!(failed.len() <= limit, "{} programs do not translate for a 64-lane host", failed.len());
     }
 
@@ -1879,7 +1879,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "offline timing: LARP_LIST_BENCH_DIR is a private, populated pipeline cache; LARP_LIST_BENCH_MODE=parse_only|full"]
+    #[ignore = "offline timing: VI_LIST_BENCH_DIR is a private, populated pipeline cache; VI_LIST_BENCH_MODE=parse_only|full"]
     fn bench_listed_startup_separate_process() {
         use std::collections::HashMap;
         use std::time::Instant;
@@ -1900,8 +1900,8 @@ mod tests {
             (pmc.PrivateUsage as f64 / (1024.0 * 1024.0), pmc.PeakWorkingSetSize as f64 / (1024.0 * 1024.0))
         }
 
-        let Some(dir) = std::env::var_os("LARP_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
-        let mode = std::env::var("LARP_LIST_BENCH_MODE").unwrap_or_else(|_| "full".to_owned());
+        let Some(dir) = std::env::var_os("VI_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
+        let mode = std::env::var("VI_LIST_BENCH_MODE").unwrap_or_else(|_| "full".to_owned());
         let share_states = mode != "parse_only";
         let io_start = Instant::now();
         let shader_bytes = std::fs::read(dir.join(SHADERS_FILE)).unwrap();
@@ -1947,10 +1947,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "offline timing: LARP_LIST_BENCH_DIR is a private, populated pipeline cache"]
+    #[ignore = "offline timing: VI_LIST_BENCH_DIR is a private, populated pipeline cache"]
     fn compare_listed_shader_resolution() {
         use std::time::Instant;
-        let Some(dir) = std::env::var_os("LARP_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("VI_LIST_BENCH_DIR").map(std::path::PathBuf::from) else { return };
         let list_bytes = std::fs::read(dir.join(FILE)).unwrap();
         let recipes = parse(&list_bytes).0;
         let bytes = std::fs::read(dir.join(SHADERS_FILE)).unwrap();

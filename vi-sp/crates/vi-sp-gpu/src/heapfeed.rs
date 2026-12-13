@@ -24,7 +24,7 @@
 //! was made for is worked out again under the lock before it is cut
 //! (`Feed`).
 //!
-//! Diagnostics builds, `LARP_HEAP_CHECK=1`: the feed keeps a model in
+//! Diagnostics builds, `VI_HEAP_CHECK=1`: the feed keeps a model in
 //! the PC's memory of every byte it queued, the first fill's included, and
 //! at each flip ([`flipped`]) compares title memory with it over the heap's
 //! range but the transient pool ([`transient_pool`]), whose pages of
@@ -230,7 +230,7 @@ const MAX_BRIDGED_GAP_BYTES: u64 = 512 << 10;
 fn coalesce_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        !std::env::var("LARP_HEAP_COALESCE")
+        !std::env::var("VI_HEAP_COALESCE")
             .ok()
             .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
     })
@@ -541,12 +541,12 @@ pub fn transient_pool(range: (usize, usize)) {
     TRANSIENT[1].store(range.1 as u64, Ordering::Relaxed);
 }
 
-/// `LARP_HEAP_CHECK=1` (diagnostics builds): the check of what went up
+/// `VI_HEAP_CHECK=1` (diagnostics builds): the check of what went up
 /// against title memory, at each flip and at each list's submission.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn check_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LARP_HEAP_CHECK").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("VI_HEAP_CHECK").is_some_and(|v| v == "1"))
 }
 
 fn feed() -> std::sync::MutexGuard<'static, Feed> {
@@ -680,7 +680,7 @@ impl Feed {
             }
         };
         // Keep gap bridging disabled while `cards_own` is empty (before the first
-        // frame-heap flip registers GPU-written heaps 4 & 5) or when LARP_HEAP_CHECK=1
+        // frame-heap flip registers GPU-written heaps 4 & 5) or when VI_HEAP_CHECK=1
         // is active, so CPU-side gap reads can never overwrite GPU-owned ranges.
         let max_gap = if self.cards_own.is_empty() || check_active { 0 } else { COALESCE_GAP };
         let mut writes = std::mem::take(&mut self.pending_small);
@@ -907,7 +907,7 @@ pub(crate) fn fill(shadow: &Arc<Shadow>) -> bool {
         #[cfg(feature = "diagnostics")]
         if check_on() {
             tracing::debug!(
-                "the fed graphics heap's check (LARP_HEAP_CHECK=1): title memory against what went up, at each flip and at \
+                "the fed graphics heap's check (VI_HEAP_CHECK=1): title memory against what went up, at each flip and at \
                  each list's submission over the ranges its binds read"
             );
         }
@@ -2182,7 +2182,7 @@ fn lie_line(frames: f64) {
         return;
     }
     tracing::info!(
-        "the fed graphics heap's copies by where they lie (LARP_CARD_TIMES), per frame: {:.1} sends of {:.1} copies; sorted by where they go in their send, each against the furthest byte those before it reach: {:.1} begin          before it, {:.1} at it ({:.1} of them with their upload pieces touching too), {:.1} within {LIE_NEAR} bytes          behind it ({:.0} bytes between), {:.1} within {LIE_CLOSE} ({:.1} KB between), {:.1} further; the first of          each send and those further make {:.1} blocks",
+        "the fed graphics heap's copies by where they lie (VI_CARD_TIMES), per frame: {:.1} sends of {:.1} copies; sorted by where they go in their send, each against the furthest byte those before it reach: {:.1} begin          before it, {:.1} at it ({:.1} of them with their upload pieces touching too), {:.1} within {LIE_NEAR} bytes          behind it ({:.0} bytes between), {:.1} within {LIE_CLOSE} ({:.1} KB between), {:.1} further; the first of          each send and those further make {:.1} blocks",
         c[0],
         c[1],
         c[2],

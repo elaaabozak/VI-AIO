@@ -14,7 +14,7 @@ static WAKE_HITS: AtomicU64 = AtomicU64::new(0);
 static TIMEOUT_HITS: AtomicU64 = AtomicU64::new(0);
 static TIMEOUTS: AtomicU64 = AtomicU64::new(0);
 
-/// Installs the native fence wait on the supported retail build unless disabled via LARP_OPT_FENCE_WAIT=0.
+/// Installs the native fence wait on the supported retail build unless disabled via VI_OPT_FENCE_WAIT=0.
 pub fn fence_wait(blake3_hex: &str, base: usize) {
     if !vi_sp_hle::opt_fence_wait() {
         return;
@@ -163,6 +163,48 @@ pub fn constant_uploads(blake3_hex: &str, base: usize) {
     tracing::debug!(
         "hook: {placed} of {} constant buffer uploads allocate on 256 bytes of the transient pool (bound in place)",
         hooks.constant_alignments.len()
+    );
+}
+
+/// The switch that leaves the title's known `clzero` loops to the emulation.
+const CLZERO_PATCH: &str = "VI_CLZERO_PATCH";
+
+/// Makes the title's known `clzero` loops (`vi_sp_game::hooks::Hooks::zero_loops`)
+/// calls to native code (`vi_sp_loader::patch_zero_loop`), on a processor
+/// without `clzero`, unless `VI_CLZERO_PATCH=0`. Each was an
+/// illegal-instruction exception and a question to Windows about the memory
+/// every time it ran, on the title's render thread. Call before the title
+/// runs.
+pub fn zero_loops(blake3_hex: &str, base: usize) {
+    let Some(hooks) = vi_sp_game::hooks::hooks(blake3_hex).filter(|h| !h.zero_loops.is_empty()) else {
+        tracing::debug!("hook: none for this build (clzero loops): they are emulated");
+        return;
+    };
+    if vi_sp_loader::host_has_clzero() {
+        tracing::debug!("hook: the processor has clzero: the title's zeroing loops run as they are");
+        return;
+    }
+    if std::env::var_os(CLZERO_PATCH).is_some() && !vi_sp_core::switch::on(CLZERO_PATCH) {
+        tracing::info!("hook: clzero loops emulated at every run ({CLZERO_PATCH}=0)");
+        return;
+    }
+    let placed = hooks
+        .zero_loops
+        .iter()
+        // SAFETY: the table is for this exact image (its hash), mapped at
+        // `base`, and no title code runs yet; each loop's bytes are checked
+        // and no branch enters them but at their first.
+        .filter(|z| match unsafe { vi_sp_loader::patch_zero_loop(base + z.rva, &z.bytes) } {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!("hook: clzero loop at title+{:#x} left to the emulation: {e}", z.rva);
+                false
+            }
+        })
+        .count();
+    tracing::info!(
+        "hook: {placed} of {} clzero loops call native code ({CLZERO_PATCH}=0 emulates them)",
+        hooks.zero_loops.len()
     );
 }
 
@@ -1355,7 +1397,7 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     result
 }
 
-/// In a build that is a profiler's client or when `LARP_CARD_TIMES=1` sums
+/// In a build that is a profiler's client or when `VI_CARD_TIMES=1` sums
 /// GPU time by render phase: detours the title's call of a render phase in
 /// the image at `base`, if it is a build we have it for, so the zones of
 /// the card's time are grouped by the phase whose work they are. Call
@@ -2151,7 +2193,7 @@ extern "system" fn fsr_render_size(fsr: usize, width: *mut i32, height: *mut i32
 
 /// Detours only `frame_upscaler_pick_mode` in the image at `base` so that
 /// Series S falls back from FidelityFX (7) to the title's own TAA2 (6)
-/// when no PC upscaler is active (`LARP_UPSCALER=off` or none ready).
+/// when no PC upscaler is active (`VI_UPSCALER=off` or none ready).
 pub fn upscaler_mode_pick_only(base: usize, mode: &vi_sp_game::hooks::UpscalerMode) -> bool {
     if PICK_MODE.load(Ordering::Acquire) != 0 {
         return true;
@@ -2177,7 +2219,7 @@ pub fn upscaler_mode_pick_only(base: usize, mode: &vi_sp_game::hooks::UpscalerMo
 }
 
 /// Detours the title's upscaler pick in the image at `base` so that the
-/// FidelityFX path is taken (`LARP_UPSCALER`), and that path's render size;
+/// FidelityFX path is taken (`VI_UPSCALER`), and that path's render size;
 /// false if not placed, which leaves the pick as it was. Call before the
 /// title runs.
 pub fn upscaler_mode(base: usize, mode: &vi_sp_game::hooks::UpscalerMode) -> bool {
@@ -2189,7 +2231,7 @@ pub fn upscaler_mode(base: usize, mode: &vi_sp_game::hooks::UpscalerMode) -> boo
     // `base`, and no title code runs yet.
     match unsafe { vi_sp_loader::detour(base + f.rva, f.entry, f.rip_relative, entry, &FSR_RENDER_SIZE) } {
         Ok(()) => tracing::debug!(
-            "hook: frame_upscaler_fsr_render_size at title+{:#x} (LARP_UPSCALER): the settings' part of the output size",
+            "hook: frame_upscaler_fsr_render_size at title+{:#x} (VI_UPSCALER): the settings' part of the output size",
             f.rva
         ),
         Err(e) => {
@@ -2205,7 +2247,7 @@ pub fn upscaler_mode(base: usize, mode: &vi_sp_game::hooks::UpscalerMode) -> boo
     match unsafe { vi_sp_loader::detour(base + f.rva, f.entry, f.rip_relative, entry, &PICK_MODE) } {
         Ok(()) => {
             tracing::debug!(
-                "hook: frame_upscaler_pick_mode at title+{:#x} (LARP_UPSCALER): the FidelityFX path, answered by DLSS or FSR",
+                "hook: frame_upscaler_pick_mode at title+{:#x} (VI_UPSCALER): the FidelityFX path, answered by DLSS or FSR",
                 f.rva
             );
             // The frame reset last: a change of the settings while the
@@ -2217,7 +2259,7 @@ pub fn upscaler_mode(base: usize, mode: &vi_sp_game::hooks::UpscalerMode) -> boo
                 Ok(()) => {
                     vi_sp_hle::dlss::reset_hooked(base + mode.reset_request);
                     tracing::debug!(
-                        "hook: frame_reset_cb_output_render_size at title+{:#x} (LARP_UPSCALER): the settings' \
+                        "hook: frame_reset_cb_output_render_size at title+{:#x} (VI_UPSCALER): the settings' \
                          upscaler and render size taken at the title's frame reset",
                         f.rva
                     );
@@ -2520,7 +2562,7 @@ pub fn rain_height_range(blake3_hex: &str, base: usize) {
 /// Detours the title's settings apply and its settings manager's update
 /// in the image at `base`, if it is a build we have them for: the layer's
 /// settings (the settings file and the menu, `vi_sp_hle::settings`,
-/// among them the frame-rate cap of `LARP_FRAME_RATE`) reach the title
+/// among them the frame-rate cap of `VI_FRAME_RATE`) reach the title
 /// at its own points. Call before the title runs, after the settings are
 /// loaded.
 pub fn settings(blake3_hex: &str, base: usize) {

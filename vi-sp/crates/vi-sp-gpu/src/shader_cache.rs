@@ -46,7 +46,7 @@ pub(crate) fn counts() -> (u64, u64) {
 /// program's key takes its own, [`cached`]), of this file (the entries' encoding), of
 /// and of the translation settings it runs with (the loop limit, the view heap's null slot and the
 /// end of the title's slots there, the clean-up passes, and every
-/// `LARP_` switch a translation reads, `vi_sp_shader::SWITCHES`).
+/// `VI_` switch a translation reads, `vi_sp_shader::SWITCHES`).
 fn build() -> &'static [u8; 32] {
     static BUILD: OnceLock<[u8; 32]> = OnceLock::new();
     BUILD.get_or_init(|| {
@@ -54,7 +54,7 @@ fn build() -> &'static [u8; 32] {
         if limit != vi_sp_shader::emit::DEFAULT_LOOP_LIMIT {
             tracing::info!(
                 limit,
-                "LARP_SHADER_LOOP_LIMIT: translated loops stop sooner"
+                "VI_SHADER_LOOP_LIMIT: translated loops stop sooner"
             );
         }
         let mut hash = blake3::Hasher::new();
@@ -72,11 +72,11 @@ fn build() -> &'static [u8; 32] {
         hash.update(&vi_sp_shader::emit::view_title_limit().to_le_bytes());
         // And whether the host runs waves of 32 (wave64 programs are made
         // for them then), whether AMD BVH atomic fences are active, and the
-        // switches whose default depends on the host (`LARP_HEAP_FIRST_LANE`,
-        // `LARP_COHERENT_VIEWS`, `LARP_LOOP_EXIT`, `LARP_JOIN_EDGES`) as this
-        // host takes them, and `LARP_DEFER_DISCARDS` as read: their names in
+        // switches whose default depends on the host (`VI_HEAP_FIRST_LANE`,
+        // `VI_COHERENT_VIEWS`, `VI_LOOP_EXIT`, `VI_JOIN_EDGES`) as this
+        // host takes them, and `VI_DEFER_DISCARDS` as read: their names in
         // `SWITCHES` below see only what the environment says. And the
-        // NVIDIA float forms (`LARP_HOST_FLOAT`), which are 0 on any other
+        // NVIDIA float forms (`VI_HOST_FLOAT`), which are 0 on any other
         // host.
         hash.update(&[
             u8::from(vi_sp_shader::emit::host_uses_wave32()),
@@ -95,8 +95,8 @@ fn build() -> &'static [u8; 32] {
         hash.update(&[u8::from(vi_sp_shader::emit::host_nvidia())]);
         // And whether pixel shaders keep the console's own waterfall loops (Windows RDNA 1),
         // separating enabled vs. disabled translations within the same build (even when
-        // `LARP_PS_KEEP_WATERFALL` is unset and resolved from the host default). Adding
-        // `LARP_PS_KEEP_WATERFALL` to `SWITCHES` and modifying `vi-sp-shader` sources already
+        // `VI_PS_KEEP_WATERFALL` is unset and resolved from the host default). Adding
+        // `VI_PS_KEEP_WATERFALL` to `SWITCHES` and modifying `vi-sp-shader` sources already
         // gives every host a fresh cache identity once.
         if vi_sp_shader::emit::ps_keep_waterfall_enabled() {
             hash.update(b"ps_keep_waterfall");
@@ -115,10 +115,11 @@ fn build() -> &'static [u8; 32] {
             }
             hash.update(&[0]);
         }
-        // And `LARP_NO_LIVE_QUADS` as it comes out on this host, an AMD card's default
+        // And `VI_NO_LIVE_QUADS` as it comes out on this host, an AMD card's default
         // included (the host device is made by now, as for the fences above): nothing when
         // it takes no program, so the keys of other hosts stay as they were.
         if let Some(value) = vi_sp_shader::emit::no_live_quads_key() {
+            // The internal spelling of `VI_NO_LIVE_QUADS`, kept: it is part of the key.
             hash.update(b"LARP_NO_LIVE_QUADS=");
             hash.update(value.as_bytes());
             hash.update(&[0]);

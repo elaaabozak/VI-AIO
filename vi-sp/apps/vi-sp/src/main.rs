@@ -91,7 +91,7 @@ enum Command {
     },
     /// Aggregate the imports of every PE image under the given paths and
     /// show which ones our runtime covers. Defaults to the game directory
-    /// (`LARP_GAME_DIR`).
+    /// (`VI_GAME_DIR`).
     Census {
         paths: Vec<PathBuf>,
         /// Do not count host pass-through as covered.
@@ -123,7 +123,7 @@ enum Command {
     /// translator and report what it cannot handle yet.
     Translate {
         paths: Vec<PathBuf>,
-        /// Check emitted DXIL with dxil.dll's validator (`LARP_DXIL`,
+        /// Check emitted DXIL with dxil.dll's validator (`VI_DXIL`,
         /// else the newest Windows SDK's).
         #[arg(long)]
         validate: bool,
@@ -169,14 +169,14 @@ enum Command {
         #[arg(last = true)]
         title_args: Vec<String>,
     },
-    /// Show the paths the environment gives (`LARP_GAME_DIR`,
-    /// `LARP_CACHE_DIR`, `LARP_DATA_DIR`) and check them.
+    /// Show the paths the environment gives (`VI_GAME_DIR`,
+    /// `VI_CACHE_DIR`, `VI_DATA_DIR`) and check them.
     Config,
     /// Show the settings that work best on this PC (card, memory, processor,
     /// display) beside what is set now, each with its reason. Changes nothing
     /// unless `--apply` is given.
     Recommend {
-        /// The title's executable or folder (default: `LARP_GAME_DIR`).
+        /// The title's executable or folder (default: `VI_GAME_DIR`).
         exe: Option<PathBuf>,
         /// Write the recommended lines to `settings.ini` and the menu's file.
         #[arg(long)]
@@ -259,16 +259,31 @@ fn parse_budget_mb(value: &str) -> Result<u64, String> {
     }
 }
 
-/// VI-SP: the project's own variables, `VI_<NAME>`, are the runner's `LARP_<NAME>` (a
-/// `LARP_` one set too wins, for the upstream docs). Done first, before any thread.
+/// VI-SP: the runner's switches are `VI_<NAME>`. Done first, before any thread.
+///
+/// - An old upstream spelling `LARP_<NAME>` (scripts, saved launch options) still works:
+///   it is copied to `VI_<NAME>` when that is unset.
+/// - Every `VI_<NAME>` is then copied to `LARP_<NAME>` (the `VI_` value wins). That
+///   spelling is only internal: the shader translator (`crates/vi-sp-shader/src`, kept
+///   byte for byte as upstream because it is the shader cache key) and the warm pipeline
+///   manifest's fingerprint read it, so existing shader and pipeline caches stay valid.
 fn vi_environment() {
-    for (key, value) in std::env::vars() {
-        if let Some(name) = key.strip_prefix("VI_") {
-            let vi_sp = format!("LARP_{name}");
-            if std::env::var_os(&vi_sp).is_none() {
+    const OLD: &str = "LARP_";
+    let vars: Vec<_> = std::env::vars_os().collect();
+    for (key, value) in &vars {
+        if let Some(name) = key.to_str().and_then(|k| k.strip_prefix(OLD)) {
+            let vi = format!("VI_{name}");
+            if std::env::var_os(&vi).is_none() {
                 // SAFETY: at the start of `main`, before any other thread exists.
-                unsafe { std::env::set_var(vi_sp, value) };
+                unsafe { std::env::set_var(vi, value) };
             }
+        }
+    }
+    let vars: Vec<_> = std::env::vars_os().collect();
+    for (key, value) in &vars {
+        if let Some(name) = key.to_str().and_then(|k| k.strip_prefix("VI_")) {
+            // SAFETY: as above.
+            unsafe { std::env::set_var(format!("{OLD}{name}"), value) };
         }
     }
 }
@@ -305,9 +320,9 @@ fn main() -> Result<()> {
             list,
             jobs,
         } => {
-            // `LARP_VIEW_LIMIT=<null slot>`: translate as on a host whose view heap is capped
+            // `VI_VIEW_LIMIT=<null slot>`: translate as on a host whose view heap is capped
             // there, with the end of the title's slots that follows from it.
-            if let Some(n) = view_limit_from_env(std::env::var("LARP_VIEW_LIMIT").ok().as_deref()) {
+            if let Some(n) = view_limit_from_env(std::env::var("VI_VIEW_LIMIT").ok().as_deref()) {
                 vi_sp_hle::translate_as_host(n);
             }
             translate::run(paths, validate, pipelines, list, jobs.map(std::num::NonZeroUsize::get))
@@ -328,7 +343,7 @@ fn main() -> Result<()> {
             // querying the driver. Loading `nvapi64.dll` can pull in a
             // `winmm.dll` proxy beside VI-SP.exe as its own dependency.
             // A proxy or mod reads the process' name once, in its
-            // `DllMain`, so `LARP_HOST_NAME` (see `host_name::apply`) has to
+            // `DllMain`, so `VI_HOST_NAME` (see `host_name::apply`) has to
             // be in place by then, or a patch gated on that name stays off.
             #[cfg(windows)]
             let own = nvprofile::own_path();
@@ -711,7 +726,7 @@ fn show_config() -> Result<()> {
         println!("storage_dir : {}", storage.display());
     } else {
         println!(
-            "save_paths  : (unresolved; LARP_GAME_DIR must contain MicrosoftGame.config with Game/TitleId)"
+            "save_paths  : (unresolved; VI_GAME_DIR must contain MicrosoftGame.config with Game/TitleId)"
         );
     }
     // The pipeline folder as `vi_sp run` picks it (`run::pipelines_dir`),
@@ -723,7 +738,7 @@ fn show_config() -> Result<()> {
         Some(cfg.data_dir.join(format!("{:08X}", title.id)).join("settings.ini"))
     });
     let setting = settings.as_deref().and_then(|s| vi_sp_hle::settings::layer_value(s, "pipeline_cache_dir"));
-    let env = std::env::var_os("LARP_PIPELINE_CACHE_DIR");
+    let env = std::env::var_os("VI_PIPELINE_CACHE_DIR");
     let (pipelines, from) = pipelines_shown(&cfg.cache_dir, env.as_deref(), setting.as_deref(), settings.as_deref());
     println!("pipelines   : {}  ({from})", pipelines.display());
     for p in cfg.game_dir.iter().chain([&cfg.cache_dir, &cfg.data_dir, &pipelines]) {
@@ -747,7 +762,7 @@ fn pipelines_shown(
 ) -> (std::path::PathBuf, String) {
     use vi_sp_core::config::{PipelinesFrom, pipelines_override};
     match pipelines_override(env, setting) {
-        Some((dir, PipelinesFrom::Env)) => (dir, "from LARP_PIPELINE_CACHE_DIR".to_owned()),
+        Some((dir, PipelinesFrom::Env)) => (dir, "from VI_PIPELINE_CACHE_DIR".to_owned()),
         Some((dir, PipelinesFrom::Settings)) => (
             dir,
             format!("from pipeline_cache_dir in {}", settings.map_or("settings.ini".into(), |s| s.display().to_string())),
@@ -764,7 +779,7 @@ fn config_shows_the_pipeline_folder_run_uses() {
     let cache = Path::new(r"D:\cache");
     let ini = Path::new(r"D:\data\7952987A\settings.ini");
     let (dir, from) = pipelines_shown(cache, Some(OsStr::new(r"E:\pc")), Some(r"F:\pc"), Some(ini));
-    assert_eq!((dir.as_path(), from.as_str()), (Path::new(r"E:\pc"), "from LARP_PIPELINE_CACHE_DIR"));
+    assert_eq!((dir.as_path(), from.as_str()), (Path::new(r"E:\pc"), "from VI_PIPELINE_CACHE_DIR"));
     let (dir, from) = pipelines_shown(cache, Some(OsStr::new("")), Some(r"F:\pc"), Some(ini));
     assert_eq!(dir, Path::new(r"F:\pc"));
     assert_eq!(from, r"from pipeline_cache_dir in D:\data\7952987A\settings.ini");
@@ -781,12 +796,12 @@ fn translate_requires_a_positive_worker_count() {
     assert!(Cli::try_parse_from(["VI-SP", "translate"]).is_ok());
 }
 
-/// Paths given on the command line, or the game directory (`LARP_GAME_DIR`).
+/// Paths given on the command line, or the game directory (`VI_GAME_DIR`).
 pub(crate) fn default_paths(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     use anyhow::Context;
 
     let paths = if paths.is_empty() {
-        vec![vi_sp_core::Config::load()?.game_dir.context("no paths given and LARP_GAME_DIR is not set")?]
+        vec![vi_sp_core::Config::load()?.game_dir.context("no paths given and VI_GAME_DIR is not set")?]
     } else {
         paths
     };

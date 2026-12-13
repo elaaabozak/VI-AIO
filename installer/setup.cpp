@@ -749,8 +749,17 @@ namespace
                 moved.push_back(Widen(l.substr(7)));
                 continue;
             }
+            bool link = false;
             if (l.rfind("#link ", 0) == 0)
-                p = Widen(l.substr(6));
+            {
+                // Only the two shortcuts the setup itself makes (security review, finding 14): a path
+                // of anything else written in the list is left alone.
+                const std::wstring named = Widen(l.substr(6));
+                if (_wcsicmp(named.c_str(), DesktopLink().c_str()) != 0 && _wcsicmp(named.c_str(), StartLink().c_str()) != 0)
+                    continue;
+                p = named;
+                link = true;
+            }
             else
             {
                 const fs::path rel = Widen(l);
@@ -763,6 +772,11 @@ namespace
             if (fs::equivalent(p, self, ec))
                 continue;   // removed after this exits
             fs::remove(p, ec);
+            if (link)
+            {
+                ++g_done;
+                continue;   // a shortcut: its folder (Desktop, Start menu) stays
+            }
             // Empty folders the setup made (Content\bin\dlss...), never Content or the game folder.
             for (fs::path d = p.parent_path(); d != g_dir && d != g_dir / L"Content" && d.wstring().size() > g_dir.wstring().size(); d = d.parent_path())
                 if (!fs::is_empty(d, ec) || !fs::remove(d, ec))
@@ -861,7 +875,11 @@ namespace
             PostMessageW(g_hwnd, kProgress, 0, 0);
             const BYTE* data = nullptr;
             DWORD size = 0;
+#ifdef VI_SETUP_TESTS
             const bool simulateFailure = GetEnvironmentVariableW(L"VI_UPDATE_TEST_FAIL", nullptr, 0) && it.path.find(L"VI-MP.exe") != std::wstring::npos;
+#else
+            constexpr bool simulateFailure = false;   // the test hook only exists in test builds (security review, finding 14)
+#endif
             if (simulateFailure || !Resource(it.id, data, size) || !WriteFileData(g_dir / it.path, data, size))
             {
                 rollback();
@@ -878,9 +896,12 @@ namespace
             if (fs::exists(g_dir / VI_SP_EXE, ec))
                 fs::remove(g_dir / old, ec);
         // 1.2.0: VI-MP's menus are Content\bin\VI-MP-App.exe; the older VI-MP.exe beside VI Launcher goes.
-        if (fs::exists(g_dir / L"Content\\App\\VI-MP-App.exe", ec))
+        if (fs::exists(g_dir / L"Content\\App\\VI-MP-App.exe", ec) || fs::exists(g_dir / L"Content\\App\\VI-Browser.exe", ec))
             for (const wchar_t* old : { L"VI-MP.exe", L"discord_partner_sdk.dll" })
                 fs::remove(g_dir / old, ec);
+        // 1.3.0: VI-MP's menus were renamed VI-Browser.exe; the old VI-MP-App.exe goes.
+        if (fs::exists(g_dir / L"Content\\App\\VI-Browser.exe", ec))
+            fs::remove(g_dir / L"Content\\App\\VI-MP-App.exe", ec);
         fs::remove_all(backup, ec);
         // The uninstaller's list: the new files too.
         {
@@ -1043,7 +1064,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     g_text = CreateFontW(-17, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     g_small = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
 
-    // Command line: --dir "<folder>" picks the folder (tests); the uninstaller works where it is.
+    // Command line (test builds only, -DVI_SETUP_TESTS; security review, finding 20): --dir "<folder>"
+    // picks the folder, --silent (no window), --no-shortcuts, --keep-content. The uninstaller works where it is.
+#ifdef VI_SETUP_TESTS
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; i + 1 < argc; ++i)
@@ -1055,6 +1078,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show)
     if (wcsstr(GetCommandLineW(), L"--keep-content"))
         g_moveBack = false;
     LocalFree(argv);
+#else
+    constexpr bool silent = false;
+#endif
     // An install already there (Apps & features): the setup updates it, as the update installer did.
     if constexpr (!kUninstaller && !kPatcher)
         if (g_dir.empty())

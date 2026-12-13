@@ -69,3 +69,12 @@ vendor/larp-main/
 VI-MP.ini
 settings-mp.ini
 friends.json
+
+# Local only: server resources, map tiles and backups (too big for GitHub)
+/VI-MP-Resources/
+/VI-MPMaps/
+/backup/
+*.pmtiles
+**/VI-MPMaps/tiles/
+**/VI-MPMaps/map*.jpg
+**/VI-MPMaps/map*.png

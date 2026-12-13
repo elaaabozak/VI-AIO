@@ -23,11 +23,11 @@
 //! whole, to a temporary name renamed over it, by whoever saves the list of
 //! creations (`super::blobs::save_created`), when something changed.
 //!
-//! `LARP_WARM_MANIFEST` (read as `vi_sp_core::switch::word_in` reads a word):
+//! `VI_WARM_MANIFEST` (read as `vi_sp_core::switch::word_in` reads a word):
 //! unset, empty, `1`, `on`, `true` or `yes` on; `0`, `off`, `false` or `no`
 //! off; `verify` makes each pipeline the manifest would pass over anyway and
 //! warns of an entry whose name differs. Any other value warns and is on. Off
-//! with the blobs off (`LARP_PIPELINE_BLOBS=0`) or kept in process.
+//! with the blobs off (`VI_PIPELINE_BLOBS=0`) or kept in process.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -126,7 +126,7 @@ const PLACES: [&str; 11] = [
     "LARP_MFG_UNLOCKER_DLL",
 ];
 
-/// `LARP_WARM_MANIFEST`.
+/// `VI_WARM_MANIFEST`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     Off,
@@ -134,13 +134,13 @@ pub(crate) enum Mode {
     Verify,
 }
 
-/// The words `LARP_WARM_MANIFEST` takes.
+/// The words `VI_WARM_MANIFEST` takes.
 const WORDS: [&str; 9] = ["0", "off", "false", "no", "1", "on", "true", "yes", "verify"];
 
-/// `LARP_WARM_MANIFEST`'s mode: on unless an off word or `verify`; a value
+/// `VI_WARM_MANIFEST`'s mode: on unless an off word or `verify`; a value
 /// that is none of [`WORDS`] warns (`vi_sp_core::switch::word_in`) and is on.
 fn parse_mode(value: Option<&OsStr>) -> Mode {
-    match vi_sp_core::switch::word_in("LARP_WARM_MANIFEST", value, &WORDS) {
+    match vi_sp_core::switch::word_in("VI_WARM_MANIFEST", value, &WORDS) {
         Some("0" | "off" | "false" | "no") => Mode::Off,
         Some("verify") => Mode::Verify,
         _ => Mode::On,
@@ -206,9 +206,9 @@ pub(crate) fn load() {
     if MANIFEST.get().is_some() {
         return;
     }
-    let mode = parse_mode(std::env::var_os("LARP_WARM_MANIFEST").as_deref());
+    let mode = parse_mode(std::env::var_os("VI_WARM_MANIFEST").as_deref());
     if mode == Mode::Off {
-        tracing::info!("pipeline warm manifest: off (LARP_WARM_MANIFEST)");
+        tracing::info!("pipeline warm manifest: off (VI_WARM_MANIFEST)");
         return;
     }
     let Some(dir) = super::blobs::entries_dir() else {
@@ -312,7 +312,7 @@ pub(crate) fn verified(key: &str, expected: &str, actual: Option<&str>) -> bool 
             pipeline = key,
             expected,
             actual = actual.unwrap_or("none"),
-            "pipeline warm manifest: an entry names another blob than the pipeline's (LARP_WARM_MANIFEST=verify), it is replaced"
+            "pipeline warm manifest: an entry names another blob than the pipeline's (VI_WARM_MANIFEST=verify), it is replaced"
         );
     }
     false
@@ -619,6 +619,11 @@ fn module_bytes(path: &Path) -> std::io::Result<[u8; 32]> {
 }
 
 /// Whether the variable `key` may change what a pipeline is described as.
+///
+/// VI-SP: the switches are `VI_*`, and `VI-SP.exe` copies each to its internal `LARP_*`
+/// spelling at start (`apps/vi-sp/src/main.rs`). The fingerprint and the lists above keep
+/// that spelling on purpose: the same settings give the same manifest as before the
+/// rename, so no player's manifest is thrown away.
 fn affects_blobs(key: &OsStr) -> bool {
     let key = key.to_string_lossy().to_ascii_uppercase();
     (key.starts_with("LARP_") || key.starts_with("VKD3D_"))

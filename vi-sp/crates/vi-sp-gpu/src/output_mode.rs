@@ -7,7 +7,7 @@ static SELECTED: OnceLock<Size> = OnceLock::new();
 static MAX_IMPLICIT: OnceLock<Size> = OnceLock::new();
 
 /// The output sizes the title's resolution setting offers (its choices,
-/// `LARP_RESOLUTION`'s and the F10 row's), set once at launch by the
+/// `VI_RESOLUTION`'s and the F10 row's), set once at launch by the
 /// settings: what a message may tell a player to pick.
 static OFFERED: OnceLock<Vec<Size>> = OnceLock::new();
 

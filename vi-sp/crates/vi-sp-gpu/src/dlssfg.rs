@@ -492,14 +492,14 @@ fn available_dlss() -> Result<u32, String> {
 }
 
 /// Where NGX looks for the model `nvngx_dlssg.dll`, as a message says it:
-/// `folder_named` is whether `LARP_DLSS_PATH` names a model folder
+/// `folder_named` is whether `VI_DLSS_PATH` names a model folder
 /// (`crate::dlss::model_folder`); without one NGX has the program's own.
 fn models_place(folder_named: bool) -> &'static str {
     let named = folder_named;
     if named {
-        "the model folder LARP_DLSS_PATH"
+        "the model folder VI_DLSS_PATH"
     } else {
-        "VI-SP.exe's folder, as LARP_DLSS_PATH names no model folder"
+        "VI-SP.exe's folder, as VI_DLSS_PATH names no model folder"
     }
 }
 
@@ -616,7 +616,7 @@ fn version_mismatch_warning(
     }
     let place = match model_folder {
         Some(folder) => format!("the DLSS model folder ({folder}) or VI-SP.exe's folder"),
-        None => "VI-SP.exe's folder (or a folder named by LARP_DLSS_PATH)".to_owned(),
+        None => "VI-SP.exe's folder (or a folder named by VI_DLSS_PATH)".to_owned(),
     };
     let wine_note = if on_wine {
         "; under Wine/Proton, the host NVIDIA driver's Wine copy of nvngx_dlssg.dll can shadow or mismatch a bundled nvngx_dlss.dll"
@@ -859,7 +859,7 @@ mod dlssg_version_tests {
         );
         assert!(
             note.ends_with(
-                "in the model folder LARP_DLSS_PATH; the nvngx_dlssg.dll loaded is version 310.2.1.0"
+                "in the model folder VI_DLSS_PATH; the nvngx_dlssg.dll loaded is version 310.2.1.0"
             ),
             "{note}"
         );
@@ -871,19 +871,19 @@ mod dlssg_version_tests {
             count_note(None, false, || "its version is not known".to_owned()).expect("a note");
         assert!(
             note.ends_with(
-                "nvngx_dlssg.dll in VI-SP.exe's folder, as LARP_DLSS_PATH names no model folder; its version is not known"
+                "nvngx_dlssg.dll in VI-SP.exe's folder, as VI_DLSS_PATH names no model folder; its version is not known"
             ),
             "{note}"
         );
-        assert!(!note.contains("the model folder LARP_DLSS_PATH"), "{note}");
+        assert!(!note.contains("the model folder VI_DLSS_PATH"), "{note}");
     }
 
     #[test]
     fn the_models_place_is_the_folder_named_or_the_programs_own() {
-        assert_eq!(models_place(true), "the model folder LARP_DLSS_PATH");
+        assert_eq!(models_place(true), "the model folder VI_DLSS_PATH");
         assert_eq!(
             models_place(false),
-            "VI-SP.exe's folder, as LARP_DLSS_PATH names no model folder"
+            "VI-SP.exe's folder, as VI_DLSS_PATH names no model folder"
         );
     }
 
@@ -955,7 +955,7 @@ mod dlssg_version_tests {
         let warned_win = version_mismatch_warning(&sr, &fg_old, None, false)
             .expect("mismatch warning on native Windows");
         assert!(warned_win.contains("VI-SP.exe's folder"), "{warned_win}");
-        assert!(warned_win.contains("LARP_DLSS_PATH"), "{warned_win}");
+        assert!(warned_win.contains("VI_DLSS_PATH"), "{warned_win}");
         assert!(!warned_win.contains("Wine/Proton"), "{warned_win}");
     }
 
@@ -1710,7 +1710,7 @@ struct Presenting {
     /// ready long before its time, would otherwise follow it by that much
     /// less than a step (short and long steps in turn).
     anchor: Option<(u64, Instant)>,
-    /// Closed-loop GPU-work-midpoint pacer for single-queue 2x FG (`LARP_FG_MIDFRAME`).
+    /// Closed-loop GPU-work-midpoint pacer for single-queue 2x FG (`VI_FG_MIDFRAME`).
     mid: Midframe,
     /// Every picture [`Self::show`] presents, from the title's present (the first generated
     /// one, and the title's own when generation fails) and from [`pacer`] (the rest).
@@ -1721,12 +1721,12 @@ static MIDFRAME_LISTS: AtomicUsize = AtomicUsize::new(0);
 static MIDFRAME_TARGET: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether single-queue GPU-work-midpoint pacing is enabled for 2x FG
-/// (`LARP_FG_MIDFRAME`: `1` enables anywhere, `0` disables anywhere;
+/// (`VI_FG_MIDFRAME`: `1` enables anywhere, `0` disables anywhere;
 /// unset defaults to on under Wine/Proton where drivers such as RADV expose a
 /// single graphics queue, and off on native Windows).
 fn midframe_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| match std::env::var("LARP_FG_MIDFRAME").ok().as_deref().map(str::trim) {
+    *ON.get_or_init(|| match std::env::var("VI_FG_MIDFRAME").ok().as_deref().map(str::trim) {
         Some("1") => true,
         Some("0") => false,
         _ => crate::host::on_wine(),
@@ -1825,7 +1825,7 @@ impl Midframe {
 
 /// Called on the graphics submission thread right after a batch of `n_lists`
 /// command lists has been sent to `GRAPHICS` (with no `Host` lock held).
-/// When `LARP_FG_MIDFRAME` is active and `Kept(N)` is still waiting while Frame N+1
+/// When `VI_FG_MIDFRAME` is active and `Kept(N)` is still waiting while Frame N+1
 /// crosses the self-calibrated GPU-work midpoint, injects `Kept(N)` directly
 /// onto `GRAPHICS` so `Gen(N) -> Kept(N)` and `Kept(N) -> Gen(N+1)` split the
 /// GPU frame evenly on a single graphics queue.
@@ -2589,7 +2589,7 @@ fn to_try(
     (generator == Generator::Dlss).then(|| {
         format!(
             "another version of nvngx_dlssg.dll in {} ({}), or another generator: \
-             LARP_FRAME_GENERATOR=fsr, mvfg or ditto, or the layer's menu (with none named, FSR takes over where it \
+             VI_FRAME_GENERATOR=fsr, mvfg or ditto, or the layer's menu (with none named, FSR takes over where it \
              can)",
             models_place(folder_named),
             dlssg_version()
@@ -2647,7 +2647,7 @@ mod give_up_tests {
         .expect("advice");
         assert!(
             said.starts_with(
-                "another version of nvngx_dlssg.dll in the model folder LARP_DLSS_PATH (the nvngx_dlssg.dll loaded \
+                "another version of nvngx_dlssg.dll in the model folder VI_DLSS_PATH (the nvngx_dlssg.dll loaded \
                  is version 310.2.1.0), or another generator"
             ),
             "{said}"
@@ -2657,7 +2657,7 @@ mod give_up_tests {
             "{said}"
         );
         assert!(
-            said.contains("LARP_FRAME_GENERATOR=fsr, mvfg or ditto"),
+            said.contains("VI_FRAME_GENERATOR=fsr, mvfg or ditto"),
             "{said}"
         );
     }
@@ -2670,7 +2670,7 @@ mod give_up_tests {
         .expect("advice");
         assert!(
             said.starts_with(
-                "another version of nvngx_dlssg.dll in VI-SP.exe's folder, as LARP_DLSS_PATH names no model folder (its \
+                "another version of nvngx_dlssg.dll in VI-SP.exe's folder, as VI_DLSS_PATH names no model folder (its \
                  version is not known), or another generator"
             ),
             "{said}"
@@ -3172,11 +3172,11 @@ pub(crate) fn before_resize() {
 }
 
 /// Whether the steps between shown pictures start when the card has made
-/// the first generated one (`LARP_FG_PACE_MADE`, on unless `0`) or at the
+/// the first generated one (`VI_FG_PACE_MADE`, on unless `0`) or at the
 /// title's present, as before.
 fn pace_from_made() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LARP_FG_PACE_MADE").map_or(true, |v| v.trim() != "0"))
+    *ON.get_or_init(|| std::env::var("VI_FG_PACE_MADE").map_or(true, |v| v.trim() != "0"))
 }
 
 /// Whole-millisecond timeout for the event-driven pacer wait, capped at 250 ms.
@@ -3745,15 +3745,15 @@ struct StreamlineCamera {
 /// before had no usable frame, `Some(None)` when its frame had no camera.
 static SL_EARLIER: Mutex<Option<Option<View>>> = Mutex::new(None);
 
-/// `LARP_SLFG_NO_CAMERA=1`: Streamline's frame generation is given identity
+/// `VI_SLFG_NO_CAMERA=1`: Streamline's frame generation is given identity
 /// clip-to-clip transforms and a camera at the origin, as from #590 to
 /// v1.3.0-rc.1, whatever the title's camera is.
 fn streamline_without_camera() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = vi_sp_core::switch::on("LARP_SLFG_NO_CAMERA");
+        let on = vi_sp_core::switch::on("VI_SLFG_NO_CAMERA");
         if on {
-            tracing::info!("Streamline: the title's camera is not given to frame generation (LARP_SLFG_NO_CAMERA)");
+            tracing::info!("Streamline: the title's camera is not given to frame generation (VI_SLFG_NO_CAMERA)");
         }
         on
     })

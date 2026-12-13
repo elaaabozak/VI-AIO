@@ -1,5 +1,5 @@
-# VI Launcher ("VI Launcher.exe") and VI-MP ("VI-MP.exe"), built into <build>\out (copy them next to Content\).
-# Both come from src/launcher/launcher.cpp; VI-MP.exe is built with VI_MP defined.
+# VI Launcher ("VI Launcher.exe") and VI-Browser ("VI-Browser.exe", VI-MP's menus), built into <build>\out.
+# Both come from src/launcher/launcher.cpp; VI-Browser.exe is built with VI_MP defined (installed as Content\App\VI-Browser.exe).
 cmake_minimum_required(VERSION 3.21)
 project(VILauncher LANGUAGES C CXX)
 
@@ -16,8 +16,17 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # icon (1), splash music (RCDATA 2), loading image (3), menu background (4),
 # tile pictures continue|updates|vimp|settings .png/.jpg (10..13). Without them the
 # launcher shows plain colours and plays no music.
+# Hardening for every exe and DLL (security review, finding 24): Control Flow Guard, and the compiler's
+# security checks (/sdl: stricter stack cookies, pointers cleared after delete, uninitialised-use checks).
+# /wd4996 /wd4146: those two warnings stay warnings (the CRT's "unsafe function" notes, unsigned negation in
+# the hash code), so /sdl does not turn them into build errors.
+if(MSVC)
+    add_compile_options(/guard:cf /sdl /wd4996 /wd4146)
+    add_link_options(/guard:cf)
+endif()
 option(VI_PUBLIC "Public build: no pictures built in (only the music, assets/SplashAudio.mp3, our own), exes in <build>/out" OFF)
 if(VI_PUBLIC)
+    add_compile_definitions(VI_PUBLIC_BUILD)   # no developer switches (--snapshot) in public builds
     set(VI_ASSETS ${CMAKE_CURRENT_BINARY_DIR}/no-assets)
 else()
     set(VI_ASSETS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
@@ -66,8 +75,8 @@ foreach(card "20;vimp_play;mp_play" "21;vimp_host;mp_host")
     endif()
 endforeach()
 set(VI_GENERATED ${CMAKE_CURRENT_BINARY_DIR}/generated)
-# Each exe its own icon (branding/, made by branding/make_logos.py): VI Launcher's neon palm "VI",
-# VI-MP's online one (cyan); assets/bozak.ico when branding/ has none.
+# Each exe its own icon (branding/): VI Launcher's neon palm "VI"; VI-Browser and Launch Server: the neon
+# palm "VI-MP" (branding/vi-mp.ico, 1.3.0); assets/bozak.ico when branding/ has none.
 set(VI_LAUNCHER_ICON ${CMAKE_CURRENT_SOURCE_DIR}/branding/vi-launcher.ico)
 if(NOT EXISTS ${VI_LAUNCHER_ICON})
     set(VI_LAUNCHER_ICON ${VI_ASSETS}/bozak.ico)
@@ -87,6 +96,9 @@ if(EXISTS ${VI_MP_ICON})
 endif()
 # VI-MP's menus background (src/launcher/art/vimp_bg.jpg, made by make_mp_bg.py).
 string(APPEND VI_MP_RC "23 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_bg.jpg\"\n")
+# The server browser's default server banner (the neon VI-MP logo, src/launcher/art/vimp_banner.jpg).
+string(APPEND VI_MP_RC "25 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_banner.jpg\"\n")
+string(APPEND VI_MP_RC "26 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/src/launcher/art/vimp_worldmap.jpg\"\n")   # Home's neon world map (make_worldmap.py)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets/vimp_music.bin)
     string(APPEND VI_MP_RC "22 RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/assets/vimp_music.bin\"\n")
 endif()
@@ -117,7 +129,7 @@ function(vi_exe target output rc)
 endfunction()
 
 vi_exe(vi_launcher "VI Launcher" vi.rc)
-vi_exe(vi_mp "VI-MP" vi_mp.rc VI_MP)
+vi_exe(vi_mp "VI-Browser" vi_mp.rc VI_MP)
 
 # VI-MP and Discord's Social SDK (friends, Rich Presence, global chat): only when the SDK, from
 # Discord's developer portal, is in assets\DiscordSocialSdk-<version>\ (it is not in the repository).
@@ -153,7 +165,7 @@ set_target_properties(vi_mp_server PROPERTIES
     OUTPUT_NAME "Launch Server"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_CURRENT_BINARY_DIR}/out/Server
 )
-# The example resources beside it: out\Server\resources\basic ...
+# The example resources beside it: out\Server\resources\VI-MPServer ...
 add_custom_command(TARGET vi_mp_server POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/vi-mp/server/resources $<TARGET_FILE_DIR:vi_mp_server>/resources)
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT vi_launcher)
@@ -164,8 +176,8 @@ add_library(vi_shvi SHARED vi-mp/shvi/src/core.cpp src/common/version.rc)
 target_compile_definitions(vi_shvi PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(vi_shvi PRIVATE user32)
 add_library(vi_mp_mod SHARED vi-mp/plugin/vimp_sync.cpp src/common/version.rc)
-target_include_directories(vi_mp_mod PRIVATE vi-mp/shvi/sdk)
-target_link_libraries(vi_mp_mod PRIVATE vi_shvi ws2_32)
+target_include_directories(vi_mp_mod PRIVATE vi-mp/shvi/sdk vi-mp/server/lua)   # client scripts: Lua 5.4
+target_link_libraries(vi_mp_mod PRIVATE vi_shvi ws2_32 vi_lua)
 if(MSVC)
     target_compile_options(vi_shvi PRIVATE /utf-8 /EHa /std:c++17 $<$<CONFIG:Release>:/O2>)
     target_compile_options(vi_mp_mod PRIVATE /utf-8 /EHa $<$<CONFIG:Release>:/O2>)

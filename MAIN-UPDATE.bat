@@ -9,20 +9,19 @@ cd /d "%~dp0"
 set "LOG=%~dp0main-update.log"
 echo ===== MAIN UPDATE %DATE% %TIME% ===== > "%LOG%"
 set "MSG=%TEMP%\main-msg.txt"
->"%MSG%" echo VI-AIO 1.2.1 (testing): VI-MP vehicles, fights, world rules, public server list
+>"%MSG%" echo VI-AIO 1.3.0 / VI-MP 0.1.3 (testing): vehicle sync after reconnect, clean arrival, no map icons, money or slow motion online
 >>"%MSG%" echo.
->>"%MSG%" echo The branch mp-sync brought to main: vehicle sync, player vs player, server world rules,
->>"%MSG%" echo public server list, version check, admin tools F1 / F2, new menus, 6 languages, engine tuning.
+>>"%MSG%" echo Vehicles kept where they were left (server tracks them), made only near the player and put on the ground;
+>>"%MSG%" echo loading screen until the world is clean; ScriptHookVI native blocks for map icons, slow motion and the money HUD; client Lua.
 >>"%MSG%" echo.
 >>"%MSG%" echo Co-Authored-By: Claude Opus 5.5 ^<noreply@anthropic.com^>
->>"%MSG%" echo Claude-Session: https://claude.ai/code/session_01XYVjNb67u2JsQE1M6M7KJo
 
 rem --- VI-MP: merge mp-sync into main (detached: no local branch moved) ---
 git -C vi-mp fetch origin >> "%LOG%" 2>&1 || goto failed
 git -C vi-mp checkout --detach origin/main >> "%LOG%" 2>&1 || goto failed
-rem On a conflict (a README edited on GitHub and here), mp-sync's version wins: edits made on
-rem GitHub must be brought into mp-sync first.
-git -C vi-mp merge --no-edit -X theirs -F "%MSG%" mp-sync >> "%LOG%" 2>&1 || goto vimpfail
+rem On a conflict (a README edited on GitHub and here) the merge STOPS (no side is chosen for you):
+rem bring the GitHub edits into mp-sync first, then run this again.
+git -C vi-mp merge --no-edit -F "%MSG%" mp-sync >> "%LOG%" 2>&1 || goto vimpfail
 git -C vi-mp push origin HEAD:main >> "%LOG%" 2>&1 || goto vimpfail
 for /f %%s in ('git -C vi-mp rev-parse HEAD') do set "VIMP=%%s"
 git -C vi-mp checkout mp-sync >> "%LOG%" 2>&1
@@ -32,7 +31,7 @@ rem --- VI-SP: one commit on main with mp-sync's files ---
 git fetch origin >> "%LOG%" 2>&1 || goto failed
 set "GIT_INDEX_FILE=%TEMP%\vi-main.index"
 if exist "%GIT_INDEX_FILE%" del "%GIT_INDEX_FILE%"
-git read-tree mp-sync >> "%LOG%" 2>&1 || goto failed
+git read-tree origin/mp-sync >> "%LOG%" 2>&1 || goto failed
 git update-index --cacheinfo 160000,%VIMP%,vi-mp >> "%LOG%" 2>&1 || goto failed
 rem main keeps its own CI file (edited on GitHub; this PC's copy may be older).
 for /f %%w in ('git rev-parse origin/main:.github/workflows/windows-release.yml') do set "WF=%%w"

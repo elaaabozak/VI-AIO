@@ -11,7 +11,6 @@ set "MSGFILE=%TEMP%\push-msg.txt"
 if exist "%~dp0push-message.txt" (copy /y "%~dp0push-message.txt" "%MSGFILE%" >nul) else (>"%MSGFILE%" echo Update)
 >>"%MSGFILE%" echo.
 >>"%MSGFILE%" echo Co-Authored-By: Claude Opus 5.5 ^<noreply@anthropic.com^>
->>"%MSGFILE%" echo Claude-Session: https://claude.ai/code/session_01XYVjNb67u2JsQE1M6M7KJo
 
 for /f %%b in ('git rev-parse --abbrev-ref HEAD') do set "B1=%%b"
 for /f %%b in ('git -C vi-mp rev-parse --abbrev-ref HEAD') do set "B2=%%b"

@@ -108,7 +108,7 @@ float4 texel(Corner c) : SV_Target {
 }
 "#;
 
-/// Live exposure offset in EV (`LARP_EXPOSURE`, -2.0 to +2.0, 0.0 = off), stored as f32 bits.
+/// Live exposure offset in EV (`VI_EXPOSURE`, -2.0 to +2.0, 0.0 = off), stored as f32 bits.
 static EXPOSURE_EV: AtomicU32 = AtomicU32::new(0);
 
 /// Sets the live exposure offset in EV (clamped to `-2.0..=2.0`, 0.0 = off).
@@ -322,7 +322,7 @@ impl Pass {
 /// client size `win` (`[win_w, win_h]`) so DWM's stretch onto 16:10 (`1920x1200`),
 /// 21:9 (`3440x1440`), or 32:9 (`5120x1440`) monitors produces unstretched square pixels
 /// with black letterbox/pillarbox bars (Issue #22). Returns `None` when the aspect ratio
-/// already matches within 1% (all 16:9 monitors) or when `LARP_STRETCH=1` is set.
+/// already matches within 1% (all 16:9 monitors) or when `VI_STRETCH=1` is set.
 fn aspect_viewport_for(buf: [u32; 2], win: [u32; 2]) -> Option<D3D12_VIEWPORT> {
     if buf[0] == 0 || buf[1] == 0 || win[0] == 0 || win[1] == 0 {
         return None;
@@ -354,7 +354,7 @@ fn aspect_viewport_for(buf: [u32; 2], win: [u32; 2]) -> Option<D3D12_VIEWPORT> {
 
 fn stretch() -> bool {
     static STRETCH: OnceLock<bool> = OnceLock::new();
-    *STRETCH.get_or_init(|| std::env::var("LARP_STRETCH").is_ok_and(|v| v.trim() == "1"))
+    *STRETCH.get_or_init(|| std::env::var("VI_STRETCH").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// Where a picture of size `buf` shows in a window of client size `client`, as
@@ -425,7 +425,7 @@ fn interface_u_scale(size: [u32; 2], plane: [u64; 2]) -> f32 {
 
 /// Whether the interface plane is mapped with [`interface_u_scale`]: a
 /// blended (interface) plane, no HUD layout of the user's, and the back
-/// buffer at the native output size vi_sp chose (`LARP_RESOLUTION`).
+/// buffer at the native output size vi_sp chose (`VI_RESOLUTION`).
 fn maps_interface(blend: bool, hud_layout: bool, native: Option<(u32, u32)>, size: [u32; 2]) -> bool {
     blend && !hud_layout && native == Some((size[0], size[1]))
 }

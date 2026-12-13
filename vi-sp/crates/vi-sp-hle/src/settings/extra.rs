@@ -59,19 +59,19 @@ pub(super) const STARTS: &[Start] = &[
         key: "controls",
         store: Store::Menu,
         values: &[("auto", "menu.choice.auto"), ("mnk", "look.controls.mnk"), ("pad", "look.controls.pad")],
-        first: Some("LARP_CONTROLS"),
+        first: Some("VI_CONTROLS"),
     },
     Start {
         key: "prompts",
         store: Store::Menu,
         values: &[("auto", "menu.choice.auto"), ("xbox", "Xbox"), ("playstation", "PlayStation"), ("nintendo", "Nintendo"), ("keys", "look.prompts.keys")],
-        first: Some("LARP_PROMPTS"),
+        first: Some("VI_PROMPTS"),
     },
     Start {
         key: "ds_triggers",
         store: Store::Menu,
         values: &[("auto", "menu.choice.auto"), ("1", "menu.choice.on"), ("0", "menu.choice.off")],
-        first: Some("LARP_DS_TRIGGERS"),
+        first: Some("VI_DS_TRIGGERS"),
     },
     Start {
         key: "ds_trigger_strength",
@@ -82,7 +82,7 @@ pub(super) const STARTS: &[Start] = &[
             ("weak", "look.intensity.weak"),
             ("off", "menu.choice.off"),
         ],
-        first: Some("LARP_DS_TRIGGER_STRENGTH"),
+        first: Some("VI_DS_TRIGGER_STRENGTH"),
     },
     Start {
         key: "ds_lightbar",
@@ -96,13 +96,13 @@ pub(super) const STARTS: &[Start] = &[
             ("magenta", "look.lightbar.magenta"),
             ("white", "look.lightbar.white"),
         ],
-        first: Some("LARP_DS_LIGHTBAR"),
+        first: Some("VI_DS_LIGHTBAR"),
     },
     Start {
         key: "ds_haptics",
         store: Store::Menu,
         values: &[("auto", "menu.choice.auto"), ("1", "menu.choice.on"), ("0", "menu.choice.off")],
-        first: Some("LARP_DS_HAPTICS"),
+        first: Some("VI_DS_HAPTICS"),
     },
     Start {
         key: "haptics_gain",
@@ -116,22 +116,22 @@ pub(super) const STARTS: &[Start] = &[
             ("12", "+12 dB"),
             ("14", "+14 dB"),
         ],
-        first: Some("LARP_HAPTICS_GAIN_DB"),
+        first: Some("VI_HAPTICS_GAIN_DB"),
     },
-    Start { key: "mfg_unlocker", store: Store::Menu, values: OFF_ON, first: Some("LARP_MFG_UNLOCKER") },
+    Start { key: "mfg_unlocker", store: Store::Menu, values: OFF_ON, first: Some("VI_MFG_UNLOCKER") },
     Start {
         key: "fg_backend",
         store: Store::Menu,
         values: &[("ngx", "look.fg_backend.vi_sp"), ("streamline", "Streamline")],
-        first: Some("LARP_FG_BACKEND"),
+        first: Some("VI_FG_BACKEND"),
     },
     Start {
         key: "perf_overlay",
         store: Store::Menu,
         values: &[("0", "menu.choice.off"), ("mini", "look.perf.small"), ("1", "look.perf.medium")],
-        first: Some("LARP_PERF_OVERLAY"),
+        first: Some("VI_PERF_OVERLAY"),
     },
-    Start { key: "advisor", store: Store::Menu, values: ON_OFF, first: Some("LARP_NO_ADVISOR") },
+    Start { key: "advisor", store: Store::Menu, values: ON_OFF, first: Some("VI_NO_ADVISOR") },
     Start {
         key: "panel_shown",
         store: Store::Menu,
@@ -142,7 +142,7 @@ pub(super) const STARTS: &[Start] = &[
         key: "panel_scale",
         store: Store::Menu,
         values: &[("50", "50%"), ("60", "60%"), ("70", "70%"), ("80", "80%"), ("90", "90%"), ("100", "100%"), ("110", "110%"), ("120", "120%"), ("130", "130%"), ("140", "140%"), ("150", "150%")],
-        first: Some("LARP_PANEL_SCALE"),
+        first: Some("VI_PANEL_SCALE"),
     },
     Start {
         key: "panel_corner",
@@ -153,28 +153,28 @@ pub(super) const STARTS: &[Start] = &[
             ("bottom-left", "look.corner.bottom_left"),
             ("bottom-right", "look.corner.bottom_right"),
         ],
-        first: Some("LARP_PANEL_CORNER"),
+        first: Some("VI_PANEL_CORNER"),
     },
     Start {
         key: "panel_opacity",
         store: Store::Menu,
         values: &[("50", "50%"), ("0", "0%"), ("25", "25%"), ("75", "75%"), ("100", "100%")],
-        first: Some("LARP_PANEL_OPACITY"),
+        first: Some("VI_PANEL_OPACITY"),
     },
     Start {
         key: "panel_color",
         store: Store::Menu,
         values: &[("black", "look.color.black"), ("plum", "look.color.plum"), ("graphite", "look.color.graphite"), ("navy", "look.color.navy"), ("petrol", "look.color.petrol"), ("forest", "look.color.forest"), ("wine", "look.color.wine"), ("violet", "look.color.violet"), ("brown", "look.color.brown"), ("midnight", "look.color.midnight")],
-        first: Some("LARP_PANEL_COLOR"),
+        first: Some("VI_PANEL_COLOR"),
     },
-    Start { key: "panel_small_detail", store: Store::Menu, values: ON_OFF, first: Some("LARP_PANEL_SMALL_DETAIL") },
+    Start { key: "panel_small_detail", store: Store::Menu, values: ON_OFF, first: Some("VI_PANEL_SMALL_DETAIL") },
     Start {
         key: "display_mode",
         store: Store::Menu,
         values: &[("windowed", "look.display.windowed"), ("borderless", "look.display.borderless")],
-        first: Some("LARP_DISPLAY_MODE"),
+        first: Some("VI_DISPLAY_MODE"),
     },
-    Start { key: "stretch", store: Store::Menu, values: OFF_ON, first: Some("LARP_STRETCH") },
+    Start { key: "stretch", store: Store::Menu, values: OFF_ON, first: Some("VI_STRETCH") },
     Start {
         key: "stream_budget",
         store: Store::Menu,
@@ -304,7 +304,7 @@ fn match_first_value(o: &Start, raw: &str) -> Option<usize> {
     let lower = trimmed.to_ascii_lowercase();
     let find = |needle: &str| o.values.iter().position(|(v, _)| v.eq_ignore_ascii_case(needle));
 
-    // `LARP_NO_ADVISOR` is inverted relative to the `advisor` on/off row.
+    // `VI_NO_ADVISOR` is inverted relative to the `advisor` on/off row.
     if o.key == "advisor" {
         return match lower.as_str() {
             "1" | "true" | "on" | "yes" => find("0"),
@@ -373,12 +373,12 @@ pub(super) fn fixed(i: usize) -> bool {
 
 /// Whether a start option's variable, of the value `value`, chooses for it:
 /// set and not blank. Every reader of these variables takes a blank value
-/// (cmd keeps the space of `set LARP_CONTROLS= && ...`) as unset, so it
+/// (cmd keeps the space of `set VI_CONTROLS= && ...`) as unset, so it
 /// neither fixes the option here nor keeps `vi_sp run` from taking the
 /// menu's choice. A value that is not text (`to_str` fails: invalid UTF-8,
 /// or on Windows unpaired surrogates) chooses nothing either, as the
 /// `env::var` readers take it as unset -- lossily decoding it would fix the
-/// row from junk (e.g. `LARP_FG_BACKEND=\xFF`) the runtime never reads.
+/// row from junk (e.g. `VI_FG_BACKEND=\xFF`) the runtime never reads.
 pub fn env_chooses(value: Option<&std::ffi::OsStr>) -> bool {
     value.and_then(|v| v.to_str()).is_some_and(|v| !v.trim().is_empty())
 }
@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn alt_enter_keeps_the_display_mode_for_the_next_start() {
         if fixed(STARTS.iter().position(|o| o.key == "display_mode").expect("display_mode")) {
-            return; // LARP_DISPLAY_MODE set where the tests run: the option is fixed
+            return; // VI_DISPLAY_MODE set where the tests run: the option is fixed
         }
         let dir = std::env::temp_dir().join(format!("vi-sp-extra-alt-enter-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a scratch folder");
@@ -859,14 +859,14 @@ mod tests {
             applied: false,
         };
 
-        let prev = std::env::var_os("LARP_FG_BACKEND");
+        let prev = std::env::var_os("VI_FG_BACKEND");
         // SAFETY: isolated single-var test, restored before returning.
-        unsafe { std::env::set_var("LARP_FG_BACKEND", "streamline") };
+        unsafe { std::env::set_var("VI_FG_BACKEND", "streamline") };
         let shown = STARTS[fg_idx].values[current(&s, fg_idx)].0;
         let is_fixed = fixed(fg_idx);
         match prev {
-            Some(v) => unsafe { std::env::set_var("LARP_FG_BACKEND", v) },
-            None => unsafe { std::env::remove_var("LARP_FG_BACKEND") },
+            Some(v) => unsafe { std::env::set_var("VI_FG_BACKEND", v) },
+            None => unsafe { std::env::remove_var("VI_FG_BACKEND") },
         }
         let _ = std::fs::remove_dir_all(&dir);
 

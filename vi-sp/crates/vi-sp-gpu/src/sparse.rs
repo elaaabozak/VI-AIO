@@ -197,10 +197,10 @@ static REFUSED: [AtomicU64; CLASSES] = [const { AtomicU64::new(0) }; CLASSES];
 static MAPS: [AtomicU64; CLASSES] = [const { AtomicU64::new(0) }; CLASSES];
 static UNMAPS: [AtomicU64; CLASSES] = [const { AtomicU64::new(0) }; CLASSES];
 
-/// Whether `LARP_WINE_NO_SPARSE`'s value `value` asks for no reserved
+/// Whether `VI_WINE_NO_SPARSE`'s value `value` asks for no reserved
 /// buffers: any value other than `0` (the only off word this variable
 /// documents) once its surrounding whitespace is gone -- which cmd keeps,
-/// so `set LARP_WINE_NO_SPARSE=0 && ...` stores `"0 "` and must still undo
+/// so `set VI_WINE_NO_SPARSE=0 && ...` stores `"0 "` and must still undo
 /// the workaround. `None` -- unset, or not text, which `env::var` reports
 /// as `Err` too and the caller folds into `None` -- is the caller's
 /// `default` (on Wine, except on an AMD card), as before: trimming touches
@@ -224,29 +224,29 @@ fn tier(device: &ID3D12Device) -> i32 {
         device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, (&raw mut options).cast(), size_of_val(&options) as u32)
     };
     let mut tier = if asked.is_ok() { options.TiledResourcesTier.0 } else { 0 };
-    // `LARP_RT_WHOLE`: the buffers are made whole whatever the device has, for a frame
+    // `VI_RT_WHOLE`: the buffers are made whole whatever the device has, for a frame
     // capture: a replay builds the structures again in buffers it maps itself, and one of a
     // capture with reserved buffers stopped the card in a structure build (NVIDIA Nsight
     // Graphics 2026.4 under Proton; whether the mappings are why is not shown).
-    // `LARP_WINE_NO_SPARSE` (on by default under Wine; `=0` turns it off): no reserved
+    // `VI_WINE_NO_SPARSE` (on by default under Wine; `=0` turns it off): no reserved
     // buffers. A session on an RTX 5070 Ti (driver 620.73, Proton + vkd3d) ended with the
     // whole PC down, the kernel saying `intermapRegisterDmaMapping: Failed to insert new
     // mapping node` and `gpu_vaspace.c:1846/4155` asserts: the GPU virtual address space
     // map/unmap paths that vkd3d's sparse binding (UpdateTileMappings -> vkQueueBindSparse)
     // drives at every chunk map/unmap. Whole buffers take no such path.
     let no_sparse = wine_no_sparse(
-        std::env::var("LARP_WINE_NO_SPARSE").ok().as_deref(),
+        std::env::var("VI_WINE_NO_SPARSE").ok().as_deref(),
         crate::host::on_wine() && !crate::host::host().is_some_and(|h| h.is_amd()),
     );
-    // Read `LARP_RT_WHOLE` before either early return below: behind them
+    // Read `VI_RT_WHOLE` before either early return below: behind them
     // it was never read (and never warned on an unknown word) when the
     // tier was below 1.0 or `no_sparse` already made the buffers whole.
-    let rt_whole = vi_sp_core::switch::on("LARP_RT_WHOLE");
+    let rt_whole = vi_sp_core::switch::on("VI_RT_WHOLE");
     if tier >= D3D12_TILED_RESOURCES_TIER_1.0 && no_sparse {
         tracing::warn!(
             tier,
-            "LARP_WINE_NO_SPARSE: no reserved buffers (NVIDIA GPU VA mapping crash under Wine); ray tracing's \
-             structure memory, positions' pool and streamed geometry's buffers are made whole (LARP_WINE_NO_SPARSE=0 to undo)"
+            "VI_WINE_NO_SPARSE: no reserved buffers (NVIDIA GPU VA mapping crash under Wine); ray tracing's \
+             structure memory, positions' pool and streamed geometry's buffers are made whole (VI_WINE_NO_SPARSE=0 to undo)"
         );
         tier = 0;
         TIER.store(tier, Ordering::Relaxed);
@@ -255,7 +255,7 @@ fn tier(device: &ID3D12Device) -> i32 {
     if tier >= D3D12_TILED_RESOURCES_TIER_1.0 && rt_whole {
         tracing::info!(
             tier,
-            "LARP_RT_WHOLE: ray tracing's structure memory and positions' pool are made whole although the host \
+            "VI_RT_WHOLE: ray tracing's structure memory and positions' pool are made whole although the host \
              device has tiled resources"
         );
         tier = 0;
@@ -728,7 +728,7 @@ mod span_tests {
         assert!(wine_no_sparse(None, true), "unset on Wine");
         assert!(!wine_no_sparse(None, false), "unset off Wine");
         // The literal `0` -- with the trailing space cmd keeps
-        // (`set LARP_WINE_NO_SPARSE=0 && ...` stores `"0 "`) gone --
+        // (`set VI_WINE_NO_SPARSE=0 && ...` stores `"0 "`) gone --
         // undoes the workaround on either default.
         for value in ["0", "0 ", " 0", " 0\r"] {
             assert!(!wine_no_sparse(Some(value), true), "{value:?} on Wine");

@@ -516,7 +516,7 @@ fn write_zip_unique_with(
     }
 }
 /// The controls file vi_sp reads, the first of its places that is a file,
-/// in the order `gameinput::mouse` tries them: `LARP_CONTROLS_INI`
+/// in the order `gameinput::mouse` tries them: `VI_CONTROLS_INI`
 /// (`explicit`, trimmed), `<root>\controls.ini`,
 /// `<root>\data\7952987A\controls.ini`, `<bin>\controls.ini`, the working
 /// folder's (`cwd`), then the folder of the title's `settings.ini`
@@ -543,7 +543,7 @@ fn controls_file(
 
 /// The data folders to take each title's `crashes.log` and `settings.ini`
 /// from, with the folder name they get in the zip: the one vi_sp uses
-/// (`configured`, `vi_sp_core::Config`'s: `LARP_DATA_DIR`, else the user's
+/// (`configured`, `vi_sp_core::Config`'s: `VI_DATA_DIR`, else the user's
 /// folder) as `data`, and without the variable (`env_set`) the folder beside
 /// vi_sp as well, which the launchers point the variable at.
 fn data_dirs(configured: Option<PathBuf>, env_set: bool, root: &Path) -> Vec<(&'static str, PathBuf)> {
@@ -575,7 +575,7 @@ const PIPELINE_NOTES: [&str; 3] = ["static-samplers.txt", "quad-pipelines.txt", 
 const PIPELINE_NOTE_MAX: u64 = 8 << 20;
 
 /// The pipelines folders to look in, the one in use first: the folder
-/// `vi_sp run` takes, `LARP_PIPELINE_CACHE_DIR` (`env`) else
+/// `vi_sp run` takes, `VI_PIPELINE_CACHE_DIR` (`env`) else
 /// `pipeline_cache_dir` of the title's settings file (`setting`), read as
 /// run reads them (`vi_sp_core::config::pipelines_override`); then
 /// `pipelines` under the cache vi_sp uses (`cache`), and under the `cache`
@@ -647,11 +647,11 @@ pub fn run() -> Result<()> {
             add_file(name.to_owned(), &path);
         }
     }
-    // The data folder vi_sp uses, and whether `LARP_DATA_DIR` names it, read
+    // The data folder vi_sp uses, and whether `VI_DATA_DIR` names it, read
     // as vi_sp reads the variable (spaces and quotes trimmed, empty = unset).
     let configured = vi_sp_core::Config::load().ok().map(|c| c.data_dir);
-    let env_set = vi_sp_core::config::env_path("LARP_DATA_DIR").is_some();
-    let explicit = std::env::var("LARP_CONTROLS_INI").ok();
+    let env_set = vi_sp_core::config::env_path("VI_DATA_DIR").is_some();
+    let explicit = std::env::var("VI_CONTROLS_INI").ok();
     let cwd = std::env::current_dir().ok();
     let settings_dir = configured.as_ref().map(|d| d.join("7952987A"));
     if let Some(controls) =
@@ -680,7 +680,7 @@ pub fn run() -> Result<()> {
 
     // 4. the text files beside the compiled pipelines
     let cache = vi_sp_core::Config::load().ok().map(|c| c.cache_dir);
-    let env = std::env::var_os("LARP_PIPELINE_CACHE_DIR");
+    let env = std::env::var_os("VI_PIPELINE_CACHE_DIR");
     let setting = settings_dir
         .as_ref()
         .and_then(|d| vi_sp_hle::settings::layer_value(&d.join("settings.ini"), "pipeline_cache_dir"));
@@ -1084,7 +1084,7 @@ mod place_tests {
         dir
     }
 
-    /// The controls file vi_sp loads, in vi_sp's order: `LARP_CONTROLS_INI`,
+    /// The controls file vi_sp loads, in vi_sp's order: `VI_CONTROLS_INI`,
     /// beside the folder of `bin`, the title's data folder there, then `bin`.
     #[test]
     fn the_controls_file_is_the_one_vi_sp_reads() {
@@ -1110,7 +1110,7 @@ mod place_tests {
         std::fs::write(&elsewhere, "d").unwrap();
         let given = format!(" {} ", elsewhere.display());
         assert_eq!(controls_file(Some(&given), &root, &bin, None, None), Some(elsewhere.clone()));
-        // cmd keeps the quotes of `set LARP_CONTROLS_INI="D:\my keys\controls.ini"`.
+        // cmd keeps the quotes of `set VI_CONTROLS_INI="D:\my keys\controls.ini"`.
         let quoted = format!("\"{}\" ", elsewhere.display());
         assert_eq!(controls_file(Some(&quoted), &root, &bin, None, None), Some(elsewhere.clone()));
         // A path given that is not there: vi_sp goes on to its own places.
@@ -1142,7 +1142,7 @@ mod place_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Without `LARP_DATA_DIR` vi_sp keeps its data in the user's folder
+    /// Without `VI_DATA_DIR` vi_sp keeps its data in the user's folder
     /// (`vi_sp_core::Config`): that one is taken, and the folder beside vi_sp
     /// too, as the launchers use it. With the variable, that folder only.
     #[test]
@@ -1213,7 +1213,7 @@ mod contents_tests {
 
     /// The folder `vi_sp run` keeps pipelines in comes first however it was
     /// named: a quoted variable (cmd keeps the quotes of
-    /// `set LARP_PIPELINE_CACHE_DIR="D:\my pso"`), or the settings file's
+    /// `set VI_PIPELINE_CACHE_DIR="D:\my pso"`), or the settings file's
     /// `pipeline_cache_dir` when the variable is
     /// unset or blank; the variable wins over the file, `default` names none.
     #[test]

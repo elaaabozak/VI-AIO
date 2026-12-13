@@ -15,7 +15,7 @@ Installation
 
 Contenu
 - VI Launcher.exe : le menu (Continuer / Nouvelle partie, Mises à jour, VI-MP, Paramètres).
-- VI-MP.exe : la liste des serveurs (multijoueur en développement).
+- Content\App\VI-Browser.exe : les menus de VI-MP et la liste des serveurs (multijoueur).
 - Content\App\VI-SP.exe : le lanceur du jeu (LarpCity modifié), sous licence GPL-3.0
   (Content\App\VI-SP-LICENSE.txt). Le code source est ici : https://github.com/elaaabozak/VI-SP
 - Content\App\msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll : runtime Microsoft Visual C++ (redistribuable).
@@ -35,7 +35,7 @@ Install
 
 Contents
 - VI Launcher.exe: the menu (Continue / New game, Updates, VI-MP, Settings).
-- VI-MP.exe: the server browser (multiplayer in development).
+- Content\App\VI-Browser.exe: VI-MP's menus and server browser (multiplayer).
 - Content\App\VI-SP.exe: the game runner (LarpCity, modified), GPL-3.0
   (Content\App\VI-SP-LICENSE.txt). Source code: https://github.com/elaaabozak/VI-SP
 - Content\App\msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll: Microsoft Visual C++ runtime (redistributable).

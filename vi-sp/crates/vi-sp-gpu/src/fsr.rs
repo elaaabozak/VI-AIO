@@ -132,7 +132,7 @@ fn parse_without_auto_exposure(value: Option<&str>) -> bool {
 
 fn without_auto_exposure() -> bool {
     *WITHOUT_AUTO_EXPOSURE.get_or_init(|| {
-        parse_without_auto_exposure(std::env::var("LARP_FSR_AUTO_EXPOSURE").ok().as_deref())
+        parse_without_auto_exposure(std::env::var("VI_FSR_AUTO_EXPOSURE").ok().as_deref())
     })
 }
 
@@ -146,7 +146,7 @@ fn parse_pre_exposure(value: Option<&str>) -> Option<f32> {
 
 fn pre_exposure_override() -> Option<f32> {
     *PRE_EXPOSURE
-        .get_or_init(|| parse_pre_exposure(std::env::var("LARP_FSR_PRE_EXPOSURE").ok().as_deref()))
+        .get_or_init(|| parse_pre_exposure(std::env::var("VI_FSR_PRE_EXPOSURE").ok().as_deref()))
 }
 
 /// Each runtime's answer ([`ffx::Library`]), at the first ask.
@@ -289,7 +289,7 @@ pub(crate) fn create(library: ffx::Library, desc: *const u8) -> (Context, u32) {
     let Some(mut backend) = ffx::backend() else { return refused("no host device", ffx::ERROR) };
     let version = title_version(desc);
     let mut version_desc = UpscaleVersion { header: Header::new(ffx::CREATE_UPSCALE_VERSION), version: version.unwrap_or(0) };
-    let mut override_desc = std::env::var("LARP_FSR_VERSION")
+    let mut override_desc = std::env::var("VI_FSR_VERSION")
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
@@ -300,13 +300,13 @@ pub(crate) fn create(library: ffx::Library, desc: *const u8) -> (Context, u32) {
                 static SAID: std::sync::Once = std::sync::Once::new();
                 let names: Vec<&str> = offered.iter().map(|(_, name)| name.as_str()).collect();
                 SAID.call_once(|| {
-                    tracing::warn!(requested = %want, ?names, "FSR: LARP_FSR_VERSION names no version the runtime offers; its own pick is made (said once)");
+                    tracing::warn!(requested = %want, ?names, "FSR: VI_FSR_VERSION names no version the runtime offers; its own pick is made (said once)");
                 });
             }
             found
                 .cloned()
                 .map(|(id, name)| {
-                    tracing::info!(requested = %want, selected = %name, id = format_args!("{id:#x}"), "FSR: overriding upscaler version (LARP_FSR_VERSION)");
+                    tracing::info!(requested = %want, selected = %name, id = format_args!("{id:#x}"), "FSR: overriding upscaler version (VI_FSR_VERSION)");
                     ffx::OverrideVersion {
                         header: Header::new(ffx::OVERRIDE_VERSION),
                         version: id,
@@ -450,7 +450,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
     let mut ran = false;
     crate::list::with_state(title_list, |list, state| {
         ran = true;
-        // Time the dispatch as its own zone in the `LARP_CARD_TIMES` sums.
+        // Time the dispatch as its own zone in the `VI_CARD_TIMES` sums.
         crate::cardzones::own(list, "layer: upscaler (FSR)");
         let named = title.resources.map(|r| r.resource as This);
         // Each resource stated as the title states it, where that holds

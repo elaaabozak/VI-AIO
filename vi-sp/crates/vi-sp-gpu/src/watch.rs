@@ -568,11 +568,11 @@ struct Guards {
 }
 
 /// Smoothed time between the title's presents in microseconds (`note_frame_us`), for
-/// `LARP_GUARD_HOT=adaptive`.
+/// `VI_GUARD_HOT=adaptive`.
 static RECENT_FRAME_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(16_667);
 
 /// Takes the time in microseconds between two of the title's presents, for
-/// `LARP_GUARD_HOT=adaptive`.
+/// `VI_GUARD_HOT=adaptive`.
 pub(crate) fn note_frame_us(us: u64) {
     let sample = us.clamp(1_000, 250_000);
     let _ = RECENT_FRAME_US.fetch_update(
@@ -582,7 +582,7 @@ pub(crate) fn note_frame_us(us: u64) {
     );
 }
 
-/// `LARP_GUARD_HOT=adaptive`: the rest is this many times the time between
+/// `VI_GUARD_HOT=adaptive`: the rest is this many times the time between
 /// the title's presents, from [`ADAPTIVE_MIN_MS`] to [`ADAPTIVE_MAX_MS`].
 const ADAPTIVE_FRAMES: f64 = 1.75;
 const ADAPTIVE_MIN_MS: f64 = 20.0;
@@ -601,10 +601,10 @@ enum HotPolicy {
     Adaptive,
 }
 
-/// The rest under Wine when `LARP_GUARD_HOT` is unset: 20 ms.
+/// The rest under Wine when `VI_GUARD_HOT` is unset: 20 ms.
 const WINE_HOT: std::time::Duration = std::time::Duration::from_millis(20);
 
-/// The policy `LARP_GUARD_HOT=<text>` asks for: `0` (or a time that rounds
+/// The policy `VI_GUARD_HOT=<text>` asks for: `0` (or a time that rounds
 /// to no nanoseconds) is off, a positive number of milliseconds is that
 /// fixed time, capped at 10 s, and `adaptive` follows the time between the
 /// title's presents. `None` for any other text, negative, infinite and
@@ -626,7 +626,7 @@ fn given_hot(text: &str) -> Option<HotPolicy> {
     })
 }
 
-/// The policy for `LARP_GUARD_HOT`'s value `text`: [`given_hot`]'s, else
+/// The policy for `VI_GUARD_HOT`'s value `text`: [`given_hot`]'s, else
 /// [`WINE_HOT`] under Wine and off elsewhere.
 fn hot_policy_for(text: Option<&str>, wine: bool) -> HotPolicy {
     match text.and_then(given_hot) {
@@ -639,14 +639,14 @@ fn hot_policy_for(text: Option<&str>, wine: bool) -> HotPolicy {
 fn hot_policy() -> &'static HotPolicy {
     static POLICY: OnceLock<HotPolicy> = OnceLock::new();
     POLICY.get_or_init(|| {
-        let text = std::env::var("LARP_GUARD_HOT").ok();
+        let text = std::env::var("VI_GUARD_HOT").ok();
         let policy = hot_policy_for(text.as_deref(), crate::host::on_wine());
         if let Some(text) = text
             .as_deref()
             .filter(|t| !t.trim().is_empty() && given_hot(t).is_none())
         {
             tracing::warn!(
-                "LARP_GUARD_HOT: {text:?} is not 0, a positive number of milliseconds or adaptive, \
+                "VI_GUARD_HOT: {text:?} is not 0, a positive number of milliseconds or adaptive, \
                  its default is kept"
             );
         }
@@ -670,7 +670,7 @@ fn hot_policy() -> &'static HotPolicy {
 }
 
 /// How long a block the title writes again soon after it was guarded is
-/// left open (`LARP_GUARD_HOT=<ms>`; 20 under Wine unless set, off
+/// left open (`VI_GUARD_HOT=<ms>`; 20 under Wine unless set, off
 /// elsewhere; `0`: off; `adaptive`: 1.75 times the time between the
 /// title's presents, from 20 to 200 ms). Ported from the Darner fork
 /// (`DARNER_GUARD_HOT`, commit de5c6f678): a write fault that opens a block
