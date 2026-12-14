@@ -6,31 +6,15 @@
 **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
 No game files are included or linked here: you need your own, legally obtained copy of the game.
 
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/YNVrER9hCG)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RwxdJ8BHn7)
 ![Version](https://img.shields.io/badge/version-1.3.1-e91e8c)
 ![VI-MP](https://img.shields.io/badge/VI--MP-0.1.4-8e44ad)
 ![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
 
 <img width="1202" height="708" alt="Screenshot 2026-12-13 032817" src="https://github.com/user-attachments/assets/9cb9d7b1-7ffa-4be8-8ba0-df2dacae1dc1" />
 <img width="1206" height="709" alt="Screenshot 2026-12-13 032822" src="https://github.com/user-attachments/assets/e3807ac1-dd3a-4f72-8ca5-7e76223b56e8" />
-<img width="1210" height="713" alt="Screenshot 2026-12-13 124955" src="https://github.com/user-attachments/assets/a80782cd-41cb-4ea9-9f44-e78b697040a6" />
-<img width="1206" height="709" alt="Screenshot 2026-12-13 124949" src="https://github.com/user-attachments/assets/4fe30c2e-cac6-427d-a3d1-c4a16b506b82" />
-<img width="1201" height="711" alt="Screenshot 2026-12-13 124939" src="https://github.com/user-attachments/assets/aa7a80b7-58bc-4ee6-a20c-fbff2acd651b" />
-
-<img width="1205" height="709" alt="image" src="https://github.com/user-attachments/assets/cd12a010-8499-4f70-af22-0571d4b85ede" />
-<img width="1919" height="1079" alt="Screenshot 2026-12-13 124913" src="https://github.com/user-attachments/assets/104b5136-1dff-472c-bd11-091398cc1b51" />
-
-<img width="1919" height="1079" alt="Screenshot 2026-12-13 124658" src="https://github.com/user-attachments/assets/022edc34-660c-4e9d-b604-d7dc34adc0e7" />
-
 <img width="2557" height="1439" alt="Screenshot 2026-12-13 032807" src="https://github.com/user-attachments/assets/c9c7b0b6-a8b7-43da-9c93-b13bee3fd5ee" />
-<img width="2559" height="1439" alt="Screenshot 2026-12-14 163854" src="https://github.com/user-attachments/assets/6e0dbeea-a4fc-4d43-b5e9-1e5359f8600b" />
-
-
-<img width="2559" height="1439" alt="Screenshot 2026-12-13 101443" src="https://github.com/user-attachments/assets/1e5419e5-ee7c-4e56-8928-408c726658a7" />
-
-
-## Video 1.3.1 
-[![Watch the video](https://img.youtube.com/vi/5Fr6UyjvBZU/maxresdefault.jpg)](https://www.youtube.com/watch?v=5Fr6UyjvBZU)
+<img width="2556" height="1439" alt="Screenshot 2026-12-13 033043" src="https://github.com/user-attachments/assets/5d2e5213-9721-4d49-aac2-65747f12c1e5" />
 
 
 ## What it is
