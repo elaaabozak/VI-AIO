@@ -20,7 +20,7 @@ if not "%B2%"=="mp-sync" goto failed
 
 git -C vi-mp add -u >> "%LOG%" 2>&1 || goto failed
 rem New files of the code folders too (.gitignore keeps builds, logs and secrets out).
-git -C vi-mp add client plugin server shvi docs >> "%LOG%" 2>&1
+git -C vi-mp add client common plugin server shvi docs >> "%LOG%" 2>&1
 git -C vi-mp diff --cached --quiet || git -C vi-mp commit -F "%MSGFILE%" >> "%LOG%" 2>&1
 git -C vi-mp push origin mp-sync >> "%LOG%" 2>&1 || goto failed
 
