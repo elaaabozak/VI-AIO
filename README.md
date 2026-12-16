@@ -1,259 +1,154 @@
-# VI-AIO
+# VI-Engine
 
-<img width="1408" height="704" alt="Gemini_Generated_Image_l69xudl69xudl69x (2)" src="https://github.com/user-attachments/assets/59d80a2f-25ec-410b-a9eb-3c57a2052481" />
+<p align="center"><img src="docs/images/banner.png" alt="VI-Engine" width="900"></p>
 
-
-**Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
-No game files are included or linked here: you need your own, legally obtained copy of the game.
+**The engine that runs Story Mode on your Windows PC.**
 
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/YNVrER9hCG)
-![Version](https://img.shields.io/badge/version-1.3.1-e91e8c)
-![VI-MP](https://img.shields.io/badge/VI--MP-0.1.4-8e44ad)
-![Status](https://img.shields.io/badge/multiplayer-testing-8e44ad)
+[![Release](https://img.shields.io/badge/version-1.4-e91e8c)](../../releases)
+![Status](https://img.shields.io/badge/status-performance%20test-22d3ee)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-8e44ad)
+[![License](https://img.shields.io/badge/license-GPL--3.0-555)](LICENSE)
 
-<img width="1202" height="708" alt="Screenshot 2026-12-13 032817" src="https://github.com/user-attachments/assets/9cb9d7b1-7ffa-4be8-8ba0-df2dacae1dc1" />
-<img width="1206" height="709" alt="Screenshot 2026-12-13 032822" src="https://github.com/user-attachments/assets/e3807ac1-dd3a-4f72-8ca5-7e76223b56e8" />
-<img width="2557" height="1439" alt="Screenshot 2026-12-13 032807" src="https://github.com/user-attachments/assets/c9c7b0b6-a8b7-43da-9c93-b13bee3fd5ee" />
-<img width="1210" height="713" alt="Screenshot 2026-12-13 124955" src="https://github.com/user-attachments/assets/a80782cd-41cb-4ea9-9f44-e78b697040a6" />
-<img width="1206" height="709" alt="Screenshot 2026-12-13 124949" src="https://github.com/user-attachments/assets/4fe30c2e-cac6-427d-a3d1-c4a16b506b82" />
-<img width="1201" height="711" alt="Screenshot 2026-12-13 124939" src="https://github.com/user-attachments/assets/aa7a80b7-58bc-4ee6-a20c-fbff2acd651b" />
+> **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
+> No game files are included or linked here: you need your own, legally obtained copy of the game.
 
-<img width="1205" height="709" alt="image" src="https://github.com/user-attachments/assets/cd12a010-8499-4f70-af22-0571d4b85ede" />
-<img width="1919" height="1079" alt="Screenshot 2026-12-13 124913" src="https://github.com/user-attachments/assets/104b5136-1dff-472c-bd11-091398cc1b51" />
+<p align="center"><img src="docs/images/menu.png" alt="VI Launcher: main menu" width="900"></p>
 
-<img width="1919" height="1079" alt="Screenshot 2026-12-13 124658" src="https://github.com/user-attachments/assets/022edc34-660c-4e9d-b604-d7dc34adc0e7" />
-<img width="2559" height="1439" alt="Screenshot 2026-12-14 163854" src="https://github.com/user-attachments/assets/6e0dbeea-a4fc-4d43-b5e9-1e5359f8600b" />
+## What is VI-Engine?
 
+The game was made for consoles. **VI-Engine lets your own copy of the console version run on a Windows PC.** It loads the game's program, stands in for the console's system, and translates its graphics to DirectX 12 for your graphics card.
 
-<img width="2559" height="1439" alt="Screenshot 2026-12-13 101443" src="https://github.com/user-attachments/assets/1e5419e5-ee7c-4e56-8928-408c726658a7" />
+On top of that, it adds what a PC player expects: upscaling, frame generation, HDR, keyboard and controller support, full graphics settings, a benchmark and mods. VI Launcher gives you all of it in simple menus.
 
+*VI-Engine was called VI-AIO (and VI-SP) up to version 1.3.1.*
 
-## Video 1.3.1 
-[![Watch the video](https://img.youtube.com/vi/5Fr6UyjvBZU/maxresdefault.jpg)](https://www.youtube.com/watch?v=5Fr6UyjvBZU)
+## Version 1.4: Performance Test
 
+This version is a public test of the new engine in Story Mode. We want to know how it runs on **your** PC.
 
-## What it is
+1. Download it from [Releases](../../releases) and install it.
+2. Run **Settings > Benchmark**.
+3. Share the result with your graphics card, RAM and resolution on [Discord](https://discord.gg/YNVrER9hCG) or in an [issue](../../issues).
 
-**VI-AIO** is the all-in-one package: one setup for solo **and** multiplayer, with its full source code in this repository.
+What's new: [release notes](docs/releases/1.4.0-performance-test.md).
 
-| Program | Where | What it does |
-|---|---|---|
-| **VI Launcher** | `VI Launcher.exe` | The main menu: Continue / New game, Settings, Benchmark, Mods, updates, and the door to VI-MP. 6 languages: English, French, Russian, Italian, Spanish, German. |
-| **VI-SP** (solo) | `Content\App\VI-SP.exe` | The game runner, a modified [LarpCity](https://github.com/larpcity/larp) (`vi-sp/`): its own loading screen while shaders compile (progress, time left, music), the intro, then straight into the game. Less stutter than the original (see *Engine*). |
-| **VI-Browser** (multiplayer menus) | `Content\App\VI-Browser.exe` | VI-MP's menus: Discord sign-in, server browser, friends, profile, settings. Joining a server starts the game. (Called `VI-MP-App.exe` before 1.3.0.) |
-| **VI-MP** (multiplayer in game, *testing*) | `Content\App\VI-MP.exe` + `Content\App\mp\` | The same game program as VI-SP with the multiplayer module: player, vehicle and combat sync, chat, menus, Lua client scripts. Source: [elaaabozak/VI-MP](https://github.com/elaaabozak/VI-MP) (`vi-mp/`). |
-| **Launch Server** | `Server\Launch Server.exe` | The VI-MP server: on your PC, or on any Windows machine without the game (dedicated server zip). Runs the server's Lua resources. |
-| **VI-MP-Resources** | separate repository | The ready-made server resources (chat, spawn, free roam, health, weapons, maps, vehicle menu...), to copy into a server's `resources` folder. |
+## Features
 
-Each program has its own icon: the neon palm **VI-SP** for solo, the neon palm **VI-MP** for VI-Browser, the multiplayer game and the server.
+### Engine
+- **Shaders decoded from your own game files.** 94,999 pipelines are rebuilt with no cache to download, and the menu and the world are prepared before you press Play.
+- **Less stutter.** Textures are prepared and loaded in the background, and graphics memory grows ahead of time.
+- **Automatic profile for smaller PCs.** The heaviest options you left at default are lowered to suit your graphics memory:
 
-## VI Launcher (solo)
+| Graphics memory | What happens |
+|---|---|
+| 8 GB or less | Light profile: ray-traced shadows, tessellation, hair, water and soft shadows lowered |
+| 10 to 12 GB | Medium profile: a few heavy options one step down |
+| 16 GB or more | Nothing changes |
 
-- **Continue / New game**, the game's own intro, then the world. The loading screen shows the shader compilation's progress and time left, with music.
-- **Updates**: "Update available" appears when a new **Release** is out (it only reads the latest release tag on GitHub, nothing is sent).
-- **Controller and mouse everywhere**: Xbox and PlayStation controllers (LB/RB or L1/R1 change tabs), keyboard (PgUp / PgDn), mouse. The hints at the bottom show the keys of what you use.
-- **Look**: the game's own settings style, pink and purple with palm trees: tabs with their key caps, see-through cards with a title and a pink line, the chosen row in white, a description on the right.
+With 16 GB of RAM or less, textures are also limited to high. Your own settings always win.
 
-### Settings
+### Graphics
+- **Upscaling:** DLSS (NVIDIA RTX) or FSR, with the usual quality modes or a fixed render height from 540p to 1800p. The launcher shows the real sizes, for example `1440p (2560x1440 -> 3840x2160)`. It is off by default.
+- **Frame generation:** DLSS (GeForce RTX 40 and RTX 50 only), FSR, or the launcher's own.
+- **Low latency:** NVIDIA Reflex, and AMD Anti-Lag 2.
+- **HDR**, field of view, shadows, lighting, textures and every other option of the game.
 
-Tabs: **Launcher**, **Keyboard**, **Display**, **Frame generation**, **Gameplay**, **Graphics**, **Advanced**, **Expert**. Every row shows its value, where it is in the list (for example `3 / 5`) and ‹ › arrows; the right side explains what it does in simple words.
-
-- **Plain values**: options read *Normal (default)*, *Low*, *Medium*, *High*, *Very high*, *Ultra*, *Off* / *On* instead of the file's numbers (`-1`, `0.5`, `2/3`...). The render scale is shown in **percent** (50 %, 67 %, 100 %...). The game still gets exactly the same values.
-- **Mode**: **Quality** (the sharpest picture, more detail in the distance, richer effects; it costs a lot of frames per second, for powerful graphics cards) or **Performance** (lighter, smooth and stable, recommended for most PCs).
-- **Frame rate** cap (30, 40, 60), **Display** (full screen, window, borderless), **Show FPS**, **Language** (the launcher and the game), **Music volume**.
-- **Frame generation**: DLSS (NVIDIA GeForce **RTX 40 and RTX 50 only**), FSR (AMD, any recent card) or the launcher's own (any card, up to 4x).
-- **NVIDIA memory access**: for NVIDIA cards on Windows 10 or older drivers with Resizable BAR on; Windows 11 24H2 and newer do it by themselves.
-- **Advanced** keeps what most players need: **Video memory saving** (for cards short on VRAM), **Extra performance** (more FPS on slower PCs), **Mods**, **Debug** and **Logs**. Each group sets several game options at once.
-- **Expert**: every game option one by one. Nothing has to be edited by hand.
-- **Keyboard**: change any game key, mouse buttons included (click the row, press the key, Esc cancels); **Reset all keys** goes back to the default layout. Same `controls.ini` as the **F10** menu in game.
+### VI Launcher
+- **Story Mode** in one click: continue your game or start a new one.
+- **Real values:** every option shows what the game really uses, with a plain explanation beside it.
+- **Two modes:** Quality, or Performance for most PCs.
+- **Controllers:** Xbox, DualShock 4 and DualSense work over USB and Bluetooth, without Steam or DS4Windows.
+- **Keyboard:** change any key or mouse button.
+- **Discord:** shows "VI-Single Player" with your play time. No account to link, and you can turn it off.
+- **6 languages:** English, French, Russian, Italian, Spanish and German.
 
 ### Benchmark
+Start it from the settings and play normally. The game closes by itself, then you get your average, minimum and maximum FPS, 1 % and 0.1 % lows, stutters, and GPU, VRAM, CPU and RAM use. **Copy for Discord** puts the report in your clipboard.
 
-**Settings > Launcher > Benchmark**: the game starts, you play normally, it closes by itself and shows the results: average, minimum and maximum FPS, 1 % and 0.1 % lows, frame times, stutters, GPU / VRAM / CPU / RAM use, your settings and your PC. **Benchmark length** chooses how long it measures: 1, 2, 4 or 8 minutes. **Copy for Discord** puts the report in the clipboard; everything is also saved in `Content\data\benchmark` (text and frame times in CSV).
+### Mods
+The `Content\mods` folder comes with [ScriptHookVI](https://github.com/nanoeray/ScriptHookVI), a readme and an example mod that is switched off.
 
-### Engine (VI-SP)
-
-Much less stutter when you aim, in gunfights and when many textures arrive at once (phone, fast driving, new area). These fixes are **always on**:
-- textures are prepared on a side thread before the game needs them, and loaded on the graphics card in the background;
-- texture upload memory is shared and grown ahead of time, graphics memory pools grow one at a time;
-- the game's memory-clearing loops run as native code (faster loading, fewer stalls);
-- smaller fixes: pooled read buffers, faster allocator, memory sizes asked once.
-
-### Mods (solo)
-
-Put `.asi` / `.dll` mods in `Content\mods\` and turn **Mods** on in Settings. An example mod with its source is in [`mods-example/`](mods-example/). Mods are never loaded in multiplayer.
-
-## VI-MP (multiplayer, testing)
-
-### VI-Browser (the menus)
-
-Home, Profile, Servers, Friends, Settings, in the same style as the launcher.
-- **Server browser**: public list, recent servers, favourites; name, description, country flag, players, ping, mode, the server's resources; filters and sorting; direct connect by address.
-- **Discord**: sign-in when VI-Browser starts (no bot, no secret: each server asks Discord itself who is playing), friends and where they play, **join a friend** from the list or from Discord, Rich Presence.
-- **Profile**: in-game name and picture, your Discord account (read-only), **achievements** (servers joined, hours played, hosting, friends).
-- **Streamer mode**: hides your Discord name, ID and picture.
-- **Settings**: the launcher's tabs, without the options that do not apply online (the game's interface position and size: VI-MP turns that interface off).
-- **Server loading screen**: each server can show its own picture, music and text while its files download.
-- **Version check**: the game and the server must run the same version and sync revision, else the connection is refused with a clear message.
-
-### In the game (VI 1.3.1 / VI-MP 0.1.4)
-
-Like FiveM: the base game is switched off online (story, missions, its own health and HUD), the C++ core only syncs, and the server's Lua resources decide the rules.
-
-✅ works · 🟡 works, being polished · 🧪 new, not confirmed in game yet · ❌ not working yet · 🔜 planned
-
-| Feature | Status |
+| Kind of mod | Where it goes |
 |---|---|
-| **World** | |
-| Players: positions, smooth walking, arrival point | ✅ |
-| Encrypted connections (the server's identity is checked, like HTTPS) | ✅ |
-| Server files downloaded before playing and kept on the PC (like FiveM): map tiles, pictures | 🧪 |
-| Multiplayer save: its own generic save, the story save never touched | ✅ |
-| Empty world: no passers-by, traffic, parked cars, police | ✅ |
-| No missions: the game can no longer start missions, activities or random events online | ✅ |
-| Same time of day for everyone (set by the server) | ✅ |
-| Game HUD and money counter hidden | ✅ |
-| VI-MP's own minimap: turns with the player in real time, only the server's icons (the game's minimap off) | 🧪 |
-| No slow motion online (special ability, crashes, jumps) | 🟡 |
-| No phone, no NPC speech, no voices from players' characters | 🟡 |
-| No interactions (vending machines, shop counters, objects to pick up) | 🧪 |
-| Fall and crash damage sent to the server (passengers too) | ✅ |
-| The game's own icons on the **pause map** hidden | ✅ |
-| VI-MP's full screen pause menu (**Esc** / Start): Resume, Map, Free roam, Admin, Disconnect, Quit, key rebinding | 🟡 |
-| Every menu works with the mouse and Xbox / PlayStation controllers, and stays on the game (Windows key, Alt+Tab, second screen) | 🟡 |
-| Notifications at the top right, chat command suggestions (`/ki` → `/kill`) | ✅ |
-| 2D map of the server (`VI-MPMaps`, **M**): players, icons, sharp zoom (3 tile levels) | 🟡 |
-| No quick-select / landmarks mode (hold D-pad down) and no D-pad left mode; the weapon wheel still works | 🟡 |
-| **Players** | |
-| Character choice (woman / man) seen by everyone | ✅ |
-| Same clothes for everyone | ✅ |
-| Jumps, climbs and falls (ragdoll) | 🧪 |
-| **Vehicles** | |
-| Others' vehicles, parked vehicles, passengers, vehicles kept after a reconnect | ✅ |
-| Smoother cars of others (no teleport every second), getting into a car animated | 🧪 |
-| Same car looks (colours, parts) and damage | 🟡 |
-| **Combat** | |
-| Health 0-100 run by the server (the game's own health off); falls, crashes and drowning count | ✅ |
-| Health and stamina with the minimap, no sprint when out of stamina, `/heal`, `/kill` | ✅ |
-| Weapon in hand, aim, shots, crouch and cover seen by others | 🧪 |
-| Damage per weapon (`VI-MPWeapons`), deaths, respawn, kill feed | 🧪 |
-| **Resources and tools** | |
-| Lua resources (server and client scripts), like FiveM | ✅ |
-| Chat (**T**), free roam menu (**F3**), spawn points, health bar, map icons, minimap on / off | ✅ |
-| Vehicle menu (`VI-MPVehicle`, **F5**): repair, clean, paint and parts | ✅ |
-| Admin menu (**F1**): god mode, invisible, fly, players (teleport, bring, heal, kill, notify, kick, ban), vehicles, weapons, aimed object hash | ✅ |
-| Admin console (**F2**): `/players`, `/tp`, `/car`, `/cars`, `/pos`, `/fly`, `/clear`, `/kick`, `/ban`, `/bans`, `/unban` | ✅ |
-| Connection lost or kicked: a 15 s countdown, then back to the server browser | ✅ |
-| Shared NPCs spawned by the server | 🔜 |
-| Database for servers (inventories, weapons...) | 🔜 |
+| Script mod | `Content\mods\<ModName>\<ModName>.asi` |
+| Native mod | `Content\mods\<file>.dll` or `.asi` |
 
-Every command and key: [`docs/wiki/commands.md`](docs/wiki/commands.md). Everything new in this version: [`docs/releases/1.3.1.md`](docs/releases/1.3.1.md) (before: [`1.3.0.md`](docs/releases/1.3.0.md)).
-
-> Native code is never sent by servers: `.asi` / `.dll` mods work in **solo only**. Servers use Lua resources.
-
-### Server resources
-
-The resources are in their own pack, **VI-MP-Resources** (all named `VI-MP...`): copy them into the server's `resources` folder and add one `ensure` line each (see `server.cfg.example`).
-
-| Resource | What it does |
-|---|---|
-| `VI-MPServer` | The base resource (sprint stamina, server settings). |
-| `VI-MPChat` | Chat on **T**, messages fade after 15 s, command suggestions with their help. |
-| `VI-MPSpawn` | Arrival and respawn points (one or several), editable in its config. |
-| `VI-MPFreeroam` | Spawn menu (character, vehicle, weapon), **F3** opens it again. |
-| `VI-MPHealth` | Health 0-100, health and stamina bars, kill feed, `/heal`, `/kill`, `/stats`. |
-| `VI-MPWeapons` | Damage of each weapon and of the world (falls, crashes, fire, water). |
-| `VI-MPMaps` | The server's own 2D map on **M** and the minimap (tiles at 3 levels of detail, downloaded with the server's files; players, icons). |
-| `VI-MPBlips` | The server owner's icons on the map and minimap, minimap on or off. |
-| `VI-MPVehicle` | Vehicle menu on **F5**: repair, clean, dirt, paint, parts. |
-| `VI-MPIcon` | A small logo at the top right. |
+Turn mods on or off in **Settings > Advanced**. To write your own, start from [`mods-example/`](mods-example/).
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit; an NVIDIA or AMD DirectX 12 graphics card with up-to-date drivers.
-- Your own, legally obtained copy of the game (its files, with `game_scarlett_master.exe`).
-- VI-MP: a Discord account.
+- Windows 10 or 11, 64-bit
+- An NVIDIA or AMD graphics card with DirectX 12 and up-to-date drivers
+- Your own, legally obtained copy of the game
 
-## Install and update
+## Install
 
-1. Download **`VI-AIO-<version>-Release.exe`** (or `-Testing`) from [Releases](../../releases).
-2. Run it. If SmartScreen shows "Windows protected your PC": **More info → Run anyway** (not code-signed).
-3. Choose your game folder. The game files are only **moved** into a `Content` folder (nothing is copied, changed or deleted).
-4. Choose shortcuts, **Install**, **Finish**.
+1. Download the setup from [Releases](../../releases) and run it. If SmartScreen appears, choose **More info**, then **Run anyway**: the setup is not code-signed.
+2. Choose where to install VI-Engine. It has its own folder, away from your game.
+3. Select your game.
+4. Start **VI Launcher**. The first start prepares the shaders and takes longer.
 
-**Updating** uses the same setup: run the new `VI-AIO-<version>` setup, it finds your install and updates it (settings kept). Updating from 1.2 renames `VI-MP-App.exe` to `VI-Browser.exe` by itself.
+**Coming from VI-AIO?** The setup finds the old version in your game's folder, removes it, and moves your saves if you say yes. Your game files are not touched.
+
+**Check your download:** run `Get-FileHash` on the setup in PowerShell and compare it with the SHA-256 file of the release.
+
+### Folders
 
 ```
-<your game folder>\
+VIEngine\
   VI Launcher.exe
-  Content\              your game files
-  Content\App\          VI-SP.exe (solo), VI-MP.exe (multiplayer game), VI-Browser.exe (VI-MP's menus),
-                        mp\ (VI-MP in game), runtimes
-  Content\config\       launcher and VI-MP settings, favourites
-  Content\data\         settings.ini (the game's options), controls.ini (keys), benchmark\
-  Content\mods\         solo mods (.asi / .dll)
-  Content\cache\vi-mp\  files downloaded from servers, one folder per server
-  Content\logs\         logs (when Logs or Debug is on)
-  Server\               Launch Server.exe, server.cfg, resources\, loading\
+  Content\App\       the engine (VIEngine.exe) and its runtimes
+  Content\Config\    launcher settings
+  Content\Data\      saves, game settings, benchmark results
+  Content\cache\     shaders and pipelines
+  Content\mods\      your mods
+  Content\logs\      logs
 ```
 
-> **First launch after an update:** shaders may be compiled again once (the loading screen shows the progress). The next launches are fast.
+### Uninstall
 
-### Versions
-
-- **`-Release`**: stable versions, offered as updates by the launcher.
-- **`-Testing`**: test versions, published as **pre-releases** (never offered by the launcher's update check).
-- Test builds in between are shared on our [Discord](https://discord.gg/RwxdJ8BHn7).
-
-## Host a VI-MP server
-
-- **On your PC**: **Host** in VI-Browser, or run `Server\Launch Server.exe` and answer its questions (name, players, password, port, public or hidden).
-- **On a dedicated machine** (no game needed): unzip `VI-MP-Dedicated-Server-<version>.zip` on any 64-bit Windows PC or Windows Server, then run `Start Server.bat`. Linux works through Wine.
-- Open the server's TCP port (30120 by default) in the firewall (and the router at home). Public servers appear in the server list by themselves.
-- `server.cfg`: name, description, country, password, max players, arrival point (`spawn`), character (`player_model`), time of day (`time_start`, `time_minute_ms`), `ambient_peds`, `story`, staff (`admins`, `moderators`), loading picture / music / text, Discord link, and one `ensure <resource>` line per resource.
-- Console: `help`, `status`, `say`, `kick`, `ban`, `unban`, `bans`, `start` / `stop` / `restart` / `ensure <resource>`, `resources`, `bot` (test players), `quit`. Bans by Discord account, IP and PC. Full list: [`docs/wiki/commands.md`](docs/wiki/commands.md).
-
-## Uninstall
-
-**Windows Settings → Apps → VI Launcher → Uninstall**. It removes only what the setup installed and can move your game files back out of `Content`. Game files and saves are never deleted.
+Go to **Windows Settings > Apps > VI Launcher > Uninstall**. It removes the whole VIEngine folder and asks what to do with your saves: leave them there, or move them where you want. Your game is never deleted.
 
 ## Troubleshooting
 
-- **"Game not found"**: `VI Launcher.exe` must sit next to `Content`, with `Content\game_scarlett_master.exe` inside.
-- **The game does not start**: turn **Logs** (or **Debug**) on in Settings, launch again, then send `Content\logs\` on Discord.
-- **VI-MP**: send `Content\logs\` and `Content\App\mp\mods\ScriptHookVI\ScriptHookVI.log`.
-- **"Version mismatch"**: update VI-AIO (or the server) to the same version.
-- **Low FPS**: try **Mode > Performance**, a lower **Render scale**, or **Advanced > Extra performance**; run the **Benchmark** before and after to compare.
+| Problem | What to do |
+|---|---|
+| The game does not start | Turn on **Settings > Advanced > Logs**, try again, then send the `Content\logs` folder |
+| Low FPS | Choose **Performance** mode, turn on DLSS or FSR, or turn on **Extra performance** |
+| Textures missing or popping | Turn on **Video memory saving** |
+| A mod does not work | Send `Content\mods\ScriptHookVI\ScriptHookVI.log` |
+
+Ask for help on [Discord](https://discord.gg/YNVrER9hCG) or open an [issue](../../issues).
+
+## Multiplayer
+
+Multiplayer is a separate project, **VIMP**. It is still in development and is not part of this version. Follow it on [vimp.fr](https://vimp.fr) and in its [repository](https://github.com/elaaabozak/VIMP).
 
 ## Build from source
 
-- Clone with the VI-MP sources (a submodule): `git clone --recursive https://github.com/elaaabozak/VI-AIO.git`.
-- **VI Launcher, VI-Browser, server, setup**: Visual Studio 2022 ("Desktop development with C++"), run `BUILD.bat` (results in `build\out`). Public build (no pictures): `cmake -S . -B build-public -DVI_PUBLIC=ON` then `cmake --build build-public --config Release`. `make-update.bat [Testing|Release]` builds the setup and the dedicated server zip into `release\`.
-- **VI-SP**: Rust 1.98.1 MSVC (`vi-sp/rust-toolchain.toml`):
-  ```
-  cd vi-sp
-  set VI_BUILD=vi-sp-<version>
-  cargo build --release -p vi-sp
-  ```
-  then copy `target\release\VI-SP.exe` to `Content\App\` (and, with VI-MP's icon, as `Content\App\VI-MP.exe`: `build\tools\mp_icon.exe`).
-- `DEV-INSTALL.bat` does all of it and installs into your game folder (`VI_GAME_DIR`), then takes a picture of every menu screen into `build\snap`.
-- Icons: `branding\vi-sp.ico` and `branding\vi-mp.ico` (VI-Browser, Launch Server), `branding\vi-launcher.ico` (VI Launcher); VI-SP.exe takes its own from `vi-sp\apps\vi-sp\resources\`.
+This repository holds the **engine**, as used by the solo setup. You need Visual Studio 2022 with "Desktop development with C++", and Rust (the version in `VIEngine/rust-toolchain.toml`).
+
+```
+git clone https://github.com/elaaabozak/VI-Engine.git
+cd VI-Engine\VIEngine
+cargo build --release -p viengine
+```
+
+The result is `VIEngine\target\release\VIEngine.exe`. To use it, replace the one in `Content\App`.
+
+| Folder | What it holds |
+|---|---|
+| `VIEngine/apps` | the program: loading, game fixes, mods |
+| `VIEngine/crates` | the engine: graphics, shader translation, audio, input, settings |
+| `VIEngine/shaders` | replacement shaders |
+| `VIEngine/scripthook` | ScriptHookVI, adapted for VI-Engine |
+| `mods-example` | the example mod |
+| `docs` | release notes |
 
 ## Credits and license
 
-- **VI-SP** is a modified version of the [LarpCity runner](https://github.com/larpcity/larp) (GPL-3.0-or-later), forked from commit `df13626`; what changed is listed in [`vi-sp/NOTICE.md`](vi-sp/NOTICE.md). Credit and copyright of the runner belong to the LarpCity authors.
-- VI-MP uses [ScriptHookVI](https://github.com/nanoeray/ScriptHookVI) (nanoeray, MIT) and [Lua 5.4](https://www.lua.org) (MIT). Native ids from nanoeray's ScriptHookVI, [VINet](https://github.com/Kassiter/VINet) and [VISE](https://github.com/letilav0/VISE) (MIT).
-- Third-party runtimes in the release (`THIRD-PARTY.txt`): DirectX 12 Agility SDK, NVIDIA DLSS and Streamline, AMD FidelityFX, Discord Social SDK, Visual C++ runtime, LarpCity replacement shaders.
-- This repository is distributed under the GNU GPL v3 (`LICENSE`).
-
-## Branding
-
-<img width="1024" height="1024" alt="Gemini_Generated_Image_ve56ryve56ryve56" src="https://github.com/user-attachments/assets/568064e5-7689-4aa6-a1bd-297b98ffa22b" />
-<img width="1024" height="1024" alt="Gemini_Generated_Image_1o5znf1o5znf1o5z" src="https://github.com/user-attachments/assets/34102e0d-6e09-482b-a96c-fa4d5ec2e25f" />
-<img width="1024" height="1024" alt="Gemini_Generated_Image_6wgro26wgro26wgr" src="https://github.com/user-attachments/assets/1abb9854-e638-4198-8421-d91bf1825786" />
-<img width="1024" height="1024" alt="Gemini_Generated_Image_42rs3q42rs3q42rs" src="https://github.com/user-attachments/assets/dcfcf71c-23a1-4097-96c2-0dc35ab12294" />
-
-
-## Community
-
-Discord: https://discord.gg/YNVrER9hCG
+- VI-Engine is a modified version of [LarpCity](https://github.com/larpcity/larp) (GPL-3.0-or-later). The changes are listed in [`VIEngine/NOTICE.md`](VIEngine/NOTICE.md). Credit and copyright of the original engine belong to its authors.
+- Script mods run with [ScriptHookVI](https://github.com/nanoeray/ScriptHookVI) by nanoeray and contributors (MIT).
+- The setup also holds runtimes from NVIDIA, AMD, Microsoft and Discord, listed in `THIRD-PARTY.txt`.
+- This repository is distributed under the [GNU GPL v3](LICENSE).

@@ -1,7 +1,7 @@
-VI-SP MODS  /  MODS DE VI-SP
-============================
+VI-ENGINE MODS  /  MODS DE VI-ENGINE
+====================================
 
-EN - Mods run in solo (VI-SP) only, never in VI-MP. Turn them on or off in VI Launcher:
+EN - Mods run in solo only, never in multiplayer (VIMP). Turn them on or off in VI Launcher:
 Settings > Advanced > Mods. "Open the mods folder" opens this folder.
 
   Content\mods\<ModName>\<ModName>.asi   a script mod (ScriptHookVI): calls the game's natives,
@@ -11,10 +11,11 @@ Settings > Advanced > Mods. "Open the mods folder" opens this folder.
 A folder whose name starts with "_" is skipped: _ExampleMod is an example, off. Rename it
 "ExampleMod" to switch it on (F5 saves your position, F6 takes you back there).
 Its source, example_mod.cpp, shows how a mod is made; build it as a DLL named .asi, against
-ScriptHookVI's SDK (main.h, ScriptHookVI.lib: in the VI-AIO sources, vi-mp/shvi).
+ScriptHookVI's SDK (main.h, ScriptHookVI.lib: in the sources, VIEngine/scripthook).
+ScriptHookVI.dll, in this folder, runs the script mods: keep it. Without any mod it does nothing.
 The log of script mods: Content\mods\ScriptHookVI\ScriptHookVI.log.
 
-FR - Les mods fonctionnent uniquement en solo (VI-SP), jamais dans VI-MP. Activez-les ou
+FR - Les mods fonctionnent uniquement en solo, jamais en multijoueur (VIMP). Activez-les ou
 désactivez-les dans VI Launcher : Paramètres > Avancé > Mods. « Ouvrir le dossier des mods »
 ouvre ce dossier.
 
@@ -25,5 +26,6 @@ ouvre ce dossier.
 Un dossier dont le nom commence par « _ » est ignoré : _ExampleMod est un exemple, désactivé.
 Renommez-le « ExampleMod » pour l'activer (F5 enregistre votre position, F6 vous y ramène).
 Son code source, example_mod.cpp, montre comment créer un mod : compilez-le en DLL nommée .asi,
-avec le SDK de ScriptHookVI (main.h, ScriptHookVI.lib : dans les sources de VI-AIO, vi-mp/shvi).
+avec le SDK de ScriptHookVI (main.h, ScriptHookVI.lib : dans les sources, VIEngine/scripthook).
+ScriptHookVI.dll, dans ce dossier, fait tourner les mods script : gardez-le. Sans mod, il ne fait rien.
 Le journal des mods script : Content\mods\ScriptHookVI\ScriptHookVI.log.

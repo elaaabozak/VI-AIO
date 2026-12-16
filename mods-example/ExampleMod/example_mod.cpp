@@ -1,10 +1,10 @@
-// ExampleMod: a VI-SP (solo) mod, to show how a mod is made. F5 saves where the player stands,
-// F6 takes them back there. Built with ScriptHookVI's SDK (vi-mp/shvi/sdk/main.h), as ExampleMod.asi.
+// ExampleMod: a solo mod, to show how a mod is made. F5 saves where the player stands,
+// F6 takes them back there. Built with ScriptHookVI's SDK (VIEngine/scripthook/sdk/main.h), as ExampleMod.asi.
 //
 // How a mod is installed: Content\mods\<ModName>\<ModName>.asi. A folder whose name starts with
 // '_' is skipped: this one ships as Content\mods\_ExampleMod; rename it ExampleMod to switch it on.
-// Mods only run in solo (VI-SP), and only while "Mods" is on in VI Launcher's settings; VI-MP's
-// servers never run them.
+// Mods only run in solo, and only while "Mods" is on in VI Launcher's settings; multiplayer
+// never runs them.
 //
 // A mod's life: DllMain registers ScriptMain; ScriptMain runs as a script (a loop that WAITs,
 // on the game's script thread); keys come from a keyboard handler; the game's natives are called
