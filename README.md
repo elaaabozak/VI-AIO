@@ -8,6 +8,9 @@
 [![Release](https://img.shields.io/badge/version-1.4-e91e8c)](../../releases)
 ![Status](https://img.shields.io/badge/status-performance%20test-22d3ee)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-8e44ad)
+![AMD](https://img.shields.io/badge/AMD-Supported-ED1C24?logo=amd&logoColor=white)
+![Intel](https://img.shields.io/badge/Intel-Supported-0071C5?logo=intel&logoColor=white)
+![NVIDIA](https://img.shields.io/badge/NVIDIA-Supported-76B900?logo=nvidia&logoColor=white)
 [![License](https://img.shields.io/badge/license-GPL--3.0-555)](LICENSE)
 
 > **Unofficial fan project. Not affiliated with, endorsed by or connected to Rockstar Games or Take-Two Interactive.**
