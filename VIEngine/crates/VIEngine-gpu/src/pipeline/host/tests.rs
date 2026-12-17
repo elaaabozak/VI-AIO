@@ -239,6 +239,9 @@ fn root_cost_counts_constants_tables_and_views_per_stage() {
     // Total = 4 + 2 + 6 + 1 + 2 = 15.
     // Max stage = ALL (2) + max(VS=6, PS=7) = 9.
     assert_eq!(super::root_cost(&params), (15, 9));
+    let mut with_geometry = params.to_vec();
+    with_geometry.push(super::user_data_param(8, D3D12_SHADER_VISIBILITY_GEOMETRY));
+    assert_eq!(super::root_cost(&with_geometry), (23, 10));
 }
 
 #[test]

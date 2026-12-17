@@ -89,6 +89,8 @@
 //!   count as `DispatchMesh(x, 1, 1)`. Per-primitive outputs (`PSG1`) are
 //!   the console's, without `SV_PrimitiveID` and `SV_CullPrimitive` (the
 //!   console never exports them).
+//! * **Voxelisation** (gs_6_6): the supported triangle programs use the level
+//!   constant and the scale buffer from the title. Unknown programs are refused.
 //! * **Rectangle lists** ([`rect_list_gs`], `gs_6_6`): the console draws a
 //!   rectangle from three vertices; the host has no such topology. A
 //!   pipeline the title makes for rectangles (topology type 19) gets a
@@ -116,6 +118,7 @@ mod sampler;
 mod shader;
 mod threading;
 pub mod validator;
+mod voxel;
 mod wave;
 
 use crate::dxbc::{Container, FourCC};
@@ -409,7 +412,7 @@ pub struct UserData {
     pub dword: u32,
 }
 
-/// Translates the vertex, pixel, compute or mesh program of a console
+/// Translates the vertex, geometry, pixel, compute or mesh program of a console
 /// shader container.
 pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
     let first = translate_for_host(container);
@@ -432,6 +435,9 @@ fn translate_for_host(container: &[u8]) -> Result<HostShader, ShaderError> {
     let _zone = larp_tracy::zone!("shader: translate");
     let c = Container::parse(container)?;
     let native = translated_program(&c)?;
+    if native.stage == HwStage::Gs {
+        return voxel::translate(&c, &native);
+    }
     let p = crate::spill::build(&native)?;
     // Host ray queries in place of listed structure walks ([`sites`]); as before if that
     // form does not translate.
@@ -496,23 +502,28 @@ pub fn quad_mask_ps(first: &[u8]) -> Result<HostShader, ShaderError> {
     })
 }
 
-/// The program of `c` that [`translate`] translates: its vertex, pixel, compute or mesh
+/// The program of `c` that [`translate`] translates: its vertex, geometry, pixel, compute or mesh
 /// program.
 fn translated_program(c: &Container) -> Result<NativeProgram, ShaderError> {
     let dxil = c
         .part(FourCC::DXIL)
         .ok_or(ShaderError::Malformed("no DXIL part"))?;
-    crate::native_programs(dxil.data)?
+    let programs = crate::native_programs(dxil.data)?;
+    // A hardware GS slot in a multi-program container can belong to
+    // another graphics stage. Only handle standalone geometry programs.
+    // The title has NOBC instead of LLVM bitcode. Only read the program
+    // kind (2 = geometry) from the DXIL header, as the code is in XBCH.
+    if matches!(programs.as_slice(), [p] if p.stage == HwStage::Gs)
+        && crate::dxbc::u32_at(dxil.data, 0)? >> 16 == 2
+    {
+        return Ok(programs.into_iter().next().unwrap());
+    }
+    programs
         .into_iter()
-        .find(|p| {
-            matches!(
-                p.stage,
-                HwStage::Vs | HwStage::Ps | HwStage::Cs | HwStage::Ms
-            )
-        })
+        .find(|p| matches!(p.stage, HwStage::Vs | HwStage::Ps | HwStage::Cs | HwStage::Ms))
         .ok_or(ShaderError::Unsupported {
             offset: 0,
-            what: "a container without a vertex, pixel, compute or mesh program",
+            what: "a container without a supported graphics or compute program",
         })
 }
 

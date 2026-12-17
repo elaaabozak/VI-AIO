@@ -105,7 +105,6 @@ pub fn run(
     // The command line's console, else the one chosen in the settings menu
     // (kept beside the settings file), else Series X.
     let chosen = viengine_hle::settings::chosen_console(&viengine_hle::runtime::title().settings_file());
-    viengine_hle::settings::console_from_command_line(console.is_some());
     let console = console.unwrap_or(if chosen == Some(true) {
         Console::SeriesS
     } else {
@@ -251,11 +250,6 @@ pub fn run(
     viengine_hle::modules::placement::start();
     // The settings file before the hooks that read it.
     viengine_hle::settings::load(viengine_hle::runtime::title().settings_file());
-    // A new install: the recommended settings for this PC are offered once
-    // (asked, never applied unasked).
-    if execute {
-        viengine_hle::settings::recommend::offer();
-    }
     if let Some(res) = viengine_hle::settings::requested_resolution() {
         let series_s = matches!(console, Console::SeriesS);
         if uses_native_ultrawide(res) {
@@ -280,28 +274,30 @@ pub fn run(
     }
     drop(original);
     viengine_loader::report_crashes();
-    // Crash reports go to Content\logs\crash-VIEngine.log (crash-VIMP.log for VIMP's game), beside
-    // the other logs; data\<title> keeps no crash file. Content is found from the program's own folder
-    // (Content\App): the shader preparation keeps its data under cache\, which made a cache\logs.
-    let mp = std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"));
-    let installed = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.parent()?.to_path_buf()))
-        .filter(|c| c.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Content")));
-    let beside_data = || temp.parent()?.parent()?.parent().map(std::path::Path::to_path_buf);
-    let crash_file = match installed.or_else(beside_data) {
-        Some(content) => {
-            let logs = content.join("logs");
-            let _ = std::fs::create_dir_all(&logs);
-            logs.join(if mp {
-                "crash-VIMP.log"
-            } else {
-                "crash-VIEngine.log"
-            })
-        }
-        None => temp.with_file_name("crashes.log"),
-    };
-    viengine_loader::log_crashes_to(crash_file);
+    if viengine_core::logging::enabled() {
+        // Crash reports go to Content\logs\crash-VIEngine.log (crash-VIMP.log for VIMP's game), beside
+        // the other logs; data\<title> keeps no crash file. Content is found from the program's own folder
+        // (Content\App): the shader preparation keeps its data under cache\, which made a cache\logs.
+        let mp = std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp"));
+        let installed = std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.parent()?.to_path_buf()))
+            .filter(|c| c.file_name().is_some_and(|n| n.eq_ignore_ascii_case("Content")));
+        let beside_data = || temp.parent()?.parent()?.parent().map(std::path::Path::to_path_buf);
+        let crash_file = match installed.or_else(beside_data) {
+            Some(content) => {
+                let logs = content.join("logs");
+                let _ = std::fs::create_dir_all(&logs);
+                logs.join(if mp {
+                    "crash-VIMP.log"
+                } else {
+                    "crash-VIEngine.log"
+                })
+            }
+            None => temp.with_file_name("crashes.log"),
+        };
+        viengine_loader::log_crashes_to(crash_file);
+    }
     viengine_hle::modules::kernel::report_host_aborts();
     viengine_hle::runtime::use_console_timers();
     // Every thread's stack when the title stops for good (the stall observer).
@@ -342,10 +338,10 @@ pub fn run(
     crate::hooks::settings(&hash, image.base());
     crate::hooks::lod_scale(&hash, image.base());
     crate::hooks::first_person(&hash, image.base());
-    // The vignette switch (F10), before the title runs.
+    // The vignette switch, before the title runs.
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { viengine_hle::screenfx::install(&hash, image.base()) };
-    // The gameplay camera's field of view (F10), before the title runs.
+    // The gameplay camera's field of view, before the title runs.
     // SAFETY: the mapped title image; no title thread runs yet.
     unsafe { viengine_hle::fov::install(&hash, image.base()) };
     crate::hooks::rain_height_range(&hash, image.base());

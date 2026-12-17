@@ -49,11 +49,14 @@ pub(crate) enum Doing {
     PipelineWait,
     /// Making a pipeline on this thread (a draw or dispatch waits for it).
     PipelineMake,
+    /// Waiting for a texture's residency on the paging queue (WDDM paging;
+    /// argument: the paging fence value) (`crate::residency`).
+    PagingWait,
 }
 
 impl Doing {
     fn from(n: u32) -> Doing {
-        const ALL: [Doing; 12] = [
+        const ALL: [Doing; 13] = [
             Doing::Nothing,
             Doing::Idle,
             Doing::GuardsLock,
@@ -66,6 +69,7 @@ impl Doing {
             Doing::WideWait,
             Doing::PipelineWait,
             Doing::PipelineMake,
+            Doing::PagingWait,
         ];
         ALL.get(n as usize).copied().unwrap_or(Doing::Nothing)
     }
@@ -174,6 +178,7 @@ fn zone(what: Doing) -> viengine_tracy::Zone {
         Doing::WideWait => at!("wait: the other threads' refresh jobs"),
         Doing::PipelineWait => at!("pipeline: wait for another thread's"),
         Doing::PipelineMake => at!("pipeline: make here"),
+        Doing::PagingWait => at!("wait: a texture's paging (WDDM)"),
     })
 }
 
@@ -428,7 +433,9 @@ pub(crate) fn say(why: &str) {
     // Into a file of its own first (`stalls.log` in `VI_DATA_DIR`):
     // if what stopped the title is the log itself (a writer that no
     // longer reads the output), the lines below never come out.
-    if let Some(dir) = viengine_core::config::env_path("VI_DATA_DIR") {
+    if viengine_core::logging::enabled()
+        && let Some(dir) = viengine_core::config::env_path("VI_DATA_DIR")
+    {
         use std::io::Write;
         if let Ok(mut file) =
             std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&dir).join("stalls.log"))

@@ -267,6 +267,23 @@ pub(crate) struct Mesh {
     pub topology: u8,
 }
 
+/// Column `col` of input `id` at vertex `vertex` of the triangle.
+pub(super) fn triangle_input(s: &mut Shader, id: usize, col: u8, vertex: u32) -> V {
+    let (name, ty) = if s.inputs[id].comp == 9 {
+        ("loadInput.f32", s.t.f32)
+    } else {
+        ("loadInput.i32", s.t.i32)
+    };
+    let args = [
+        s.m.i32(id as u32),
+        s.m.i32(0),
+        s.m.i8(col),
+        s.m.i32(vertex),
+    ];
+    let entry = s.entry;
+    s.op(entry, name, Attr::ReadNone, ty, 4, &args)
+}
+
 /// What a geometry shader declares: triangles in, triangle strips out on
 /// stream 0, one instance.
 #[derive(Debug, Clone, Copy)]
@@ -332,7 +349,7 @@ pub(crate) struct Shader {
     pub prims: Vec<SigElement>,
     /// A mesh shader (`threads` is its thread-group size).
     pub mesh: Option<Mesh>,
-    /// A geometry shader (the rectangle stage, `rect.rs`); `pixel` is false.
+    /// A triangle geometry shader; `pixel` is false.
     pub geometry: Option<Geometry>,
     /// Dwords of user data the shader reads (0: no user-data buffer).
     pub user_data: u32,

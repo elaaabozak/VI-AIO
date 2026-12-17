@@ -15,6 +15,10 @@ Content\mods (solo mods):
 - ScriptHookVI.dll  ScriptHookVI by nanoeray and contributors, MIT (https://github.com/nanoeray/ScriptHookVI),
   changed for VIEngine. Its license: Content\mods\ScriptHookVI-LICENSE.txt.
 
+Content\App\mfg (solo only, when present):
+- MFGUnlocker.dll  Universal MFG Unlocker by Michael Robles, MIT License, Copyright (c) 2026 Michael Robles
+  (https://github.com/dashdogy/MFG-Unlocker). Not changed. Never loaded in multiplayer.
+
 Attribution for the historical multiplayer implementation (not shipped):
 - mods\VI-MP\VI-MP.asi  VIMP’s own mod, GPL-3.0. The game's native hashes and argument layouts it
   uses were identified by VIMenu (https://github.com/Geckomacabre/VIMenu), ReVIved-MP

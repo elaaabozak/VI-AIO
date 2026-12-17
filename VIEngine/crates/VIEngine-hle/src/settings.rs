@@ -1,7 +1,7 @@
 //! The layer's settings for the title (`viengine_game::settings`): the
 //! settings file beside the saves, the values it gives put into the
 //! title's settings blocks at the title's own points, and the menu over
-//! the game that changes them (F10, [`input`]).
+//! the launcher and the first-person shortcut.
 //!
 //! How a value reaches the title: at the entry of every
 //! `frame_settings_mgr_apply` ([`applying`]), the block the title is about
@@ -20,12 +20,8 @@
 
 mod extra;
 mod file;
-mod look;
-mod menu;
-pub mod pause;
 pub mod pcprofile;
 pub mod recommend;
-mod share;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -34,12 +30,63 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
 use viengine_game::hooks::SettingsManager;
 use viengine_game::settings::{BLOCK_SIZE, Kind, SETTINGS, Setting, Target, When, size, size_of};
 
-pub use menu::{
-    BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, TOGGLE, UP, from_pad,
-    input_with_state, is_open,
-};
-#[cfg(test)]
-pub(crate) use menu::{SWALLOW_MAX, Swallow};
+pub(crate) fn first_person_key(held: bool, blocked: bool) {
+    static HELD: AtomicBool = AtomicBool::new(false);
+    if HELD.swap(held, Ordering::Relaxed) || !held || blocked { return; }
+    let mut guard = state();
+    if let Some(s) = guard.as_mut()
+        && let Some(o) = s.opts.iter().position(|o| o.def.target == Target::FirstPerson)
+    {
+        change(s, o, Some(usize::from(!crate::firstperson::on())));
+    }
+}
+
+fn change(s: &mut State, o: usize, to: Pick) {
+    let opt = &mut s.opts[o];
+    if opt.wanted == to {
+        return;
+    }
+    let (was, def) = (opt.text(opt.wanted), opt.def);
+    opt.wanted = to;
+    let text = to.map_or("default", |i| def.choices[i].text);
+    s.file.set(def.key, text, def.page);
+    let saved = match save(&s.path, &s.file.text()) {
+        Ok(()) => format!("written to {}", s.path.display()),
+        Err(e) => format!("not written to {} ({e})", s.path.display()),
+    };
+    let opt = &mut s.opts[o];
+    let when = match opt.when(s.live) {
+        w @ (When::Now | When::Reset) if !def.target.in_block() => {
+            opt.running = to;
+            ours(def.target, to.map(|i| def.choices[i].value));
+            if w == When::Now {
+                "at once, by the layer"
+            } else {
+                "at the title's frame reset, which the layer asks for"
+            }
+            .to_owned()
+        }
+        w @ (When::Now | When::Reset) => {
+            opt.queued = Some(to);
+            QUEUED.store(true, std::sync::atomic::Ordering::Release);
+            if w == When::Now {
+                "at once"
+            } else {
+                "at once, by the title's frame reset"
+            }
+            .to_owned()
+        }
+        When::Start(why) => format!("at the next start ({why})"),
+    };
+    println!(
+        "settings       {} {} -> {}, {when}; {saved}",
+        def.key,
+        was,
+        opt.text(to)
+    );
+}
+
+
 
 /// An option's value: one of its choices, or `None`, the title's own (the
 /// layer's, for one of the layer's options).
@@ -107,7 +154,7 @@ impl Opt {
         }
     }
 
-    /// Display text for the F10 overlay menu (localised, unlike [`Self::text`]).
+    #[cfg(test)]
     fn display_text(&self, pick: Pick) -> String {
         match pick {
             Some(i) => display_choice(self.def.target, self.def.choices[i].text),
@@ -155,7 +202,7 @@ struct State {
     path: PathBuf,
     file: file::File,
     opts: Vec<Opt>,
-    menu: menu::Menu,
+
     /// The title's settings manager as the hooks found it, and whether its
     /// update is hooked (changes at once).
     manager: Option<&'static SettingsManager>,
@@ -190,23 +237,20 @@ static LOD_WANT: AtomicU32 = AtomicU32::new(0);
 static LOD_SCALE_AT: AtomicUsize = AtomicUsize::new(0);
 /// Corrections said so far, to the log's sixteen lines a run.
 static LOD_SAID: AtomicU8 = AtomicU8::new(0);
-/// Whether the F10 settings menu overlay is currently open (lock-free read).
+/// Input tests can model a UI consuming controls.
+#[cfg(test)]
 static MENU_OPEN: AtomicBool = AtomicBool::new(false);
-/// [`load`] found no settings file and wrote one: the first start of a new
-/// install ([`recommend::offer`] asks then).
-static FRESH: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn menu_open() -> bool {
-    MENU_OPEN.load(Ordering::Relaxed)
-}
-
-pub(super) fn set_menu_open(open: bool) {
-    MENU_OPEN.store(open, Ordering::Relaxed);
+pub fn is_open() -> bool {
+    #[cfg(test)]
+    return MENU_OPEN.load(Ordering::Relaxed);
+    #[cfg(not(test))]
+    false
 }
 
 #[cfg(test)]
 pub(crate) fn set_menu_open_for_test(open: bool) {
-    set_menu_open(open);
+    MENU_OPEN.store(open, Ordering::Relaxed);
 }
 
 /// The settings of this run, locked.
@@ -521,6 +565,7 @@ fn ours(target: Target, value: Option<f64>) {
     }
 }
 
+#[cfg(test)]
 fn display_choice(target: Target, text: &str) -> String {
     if target == Target::Language {
         return viengine_core::i18n::language_name(text).unwrap_or(text).to_owned();
@@ -552,35 +597,6 @@ fn display_choice(target: Target, text: &str) -> String {
     key.map_or_else(|| text.to_owned(), |k| viengine_core::i18n::text(k).to_owned())
 }
 
-/// How one of the layer's own options stands, where it can say: a line
-/// for the menu, empty with nothing to say.
-fn ours_status(target: Target) -> String {
-    match target {
-        Target::Reflex => viengine_gpu::reflex::status(),
-        Target::AntiLag2 => viengine_gpu::antilag::status(),
-        Target::FrameGeneration => viengine_gpu::dlssfg::status(),
-        Target::Upscaler | Target::UpscalerScale => viengine_gpu::dlss::status(),
-        Target::Sharpening => viengine_gpu::sharpen::status(),
-        Target::Exposure => viengine_gpu::planes::exposure_status(),
-        Target::HudPlacement | Target::HudScale => String::new(),
-        Target::FrameGenerator => viengine_gpu::dlssfg::status(),
-        Target::TextureDetail => viengine_gpu::cardmem::texture_drop_status(),
-        Target::NvapiCvv => viengine_gpu::nvapi::status(),
-        Target::WeatherFix => crate::weather::status(),
-        Target::Language
-        | Target::FirstPerson
-        | Target::Vignette
-        | Target::FilmGrain
-        | Target::LensFlares
-        | Target::HdrOutput
-        | Target::HdrPaperWhite
-        | Target::HdrPeakNits
-        | Target::Fov(_)
-        | Target::Field { .. }
-        | Target::OutputSize { .. } => String::new(),
-    }
-}
-
 pub use extra::{env_chooses, set_by_menu, shader_heap_is};
 
 /// The settings file's name: `settings.ini` for the solo game, `settings-mp.ini` for VI-MP's
@@ -603,7 +619,7 @@ pub fn settings_file_in(dir: &Path) -> PathBuf {
 }
 
 /// The menu's own file, kept out of sight in the title's `temp` folder beside the settings file
-/// (`menu::menu_file`). One left beside the settings file by an older build is moved there.
+/// (`menu_path`). One left beside the settings file by an older build is moved there.
 fn menu_path(settings: &Path) -> PathBuf {
     let path = settings.with_file_name("temp").join("menu_style.ini");
     let old = settings.with_file_name("menu_style.ini");
@@ -756,14 +772,6 @@ pub fn chosen_console(settings: &Path) -> Option<bool> {
     }
 }
 
-static CONSOLE_FROM_COMMAND_LINE: AtomicBool = AtomicBool::new(false);
-
-/// Whether the command line chose the console (the menu's choice is then
-/// not used).
-pub fn console_from_command_line(given: bool) {
-    CONSOLE_FROM_COMMAND_LINE.store(given, Ordering::Relaxed);
-}
-
 /// Writes the file's text, through a new file put in its place.
 fn save(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
@@ -802,7 +810,6 @@ pub fn load(path: PathBuf) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let text = file::default_text();
-            FRESH.store(true, Ordering::Relaxed);
             match save(&path, &text) {
                 Ok(()) => println!(
                     "settings       {} written with its defaults",
@@ -891,7 +898,7 @@ pub fn load(path: PathBuf) {
         let upscaling = opts
             .iter()
             .find(|o| o.def.key == "upscaler")
-            .is_some_and(|o| matches!(o.written(), Some(v) if v == 1.0 || v == 2.0));
+            .is_some_and(|o| matches!(o.written(), Some(v) if v >= 1.0));
         let mut put: Vec<String> = Vec::new();
         for (key, value) in values {
             if key == "antilag2" && upscaling {
@@ -924,6 +931,22 @@ pub fn load(path: PathBuf) {
                 put.join(", ")
             );
         }
+    }
+    // Upscaler off is "None (native game)" (2026-12-17, user): the title
+    // renders at the chosen resolution, its render scale 1/1, where nothing
+    // else set that scale (the file, its variable or the PC profile).
+    let own = opts
+        .iter()
+        .find(|o| o.def.key == "upscaler")
+        .is_none_or(|o| matches!(o.written(), None | Some(0.0)));
+    if own
+        && let Some(o) = opts.iter_mut().find(|o| o.def.key == "scaling_mode")
+        && o.running.is_none()
+        && o.env.is_none()
+        && let Some(Some(i)) = parse(o.def, "1/1")
+    {
+        o.running = Some(i);
+        println!("render scale   1/1: no upscaler, the game at the chosen resolution");
     }
     for o in &mut opts {
         if o.def.target != Target::Language || o.written().is_some() {
@@ -982,7 +1005,7 @@ pub fn load(path: PathBuf) {
         path,
         file,
         opts,
-        menu: menu::Menu::default(),
+
         manager: None,
         live: false,
         applied: false,
@@ -1550,7 +1573,7 @@ mod tests {
 
     use super::{
         LOD_KEY, LOD_SCALE_AT, LOD_WANT, Opt, Pick, QUEUED, State, applying, asking, env,
-        env_values, env_with, file, get, legacy_ui_size, lod_hold, lod_say, menu, parse, put, state,
+        env_values, env_with, file, get, legacy_ui_size, lod_hold, lod_say, parse, put, state,
         test_globals,
     };
 
@@ -1659,7 +1682,7 @@ mod tests {
             path: PathBuf::new(),
             file: file::File::parse(""),
             opts,
-            menu: menu::Menu::default(),
+
             manager,
             live: manager.is_some(),
             applied: false,
@@ -1851,7 +1874,7 @@ mod tests {
                     title: None,
                     env: None,
                 }],
-                menu: menu::Menu::default(),
+
                 manager: None,
                 live: false,
                 applied: false,

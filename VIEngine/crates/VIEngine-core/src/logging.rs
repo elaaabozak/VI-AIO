@@ -124,7 +124,14 @@ impl Drop for RingLine {
     }
 }
 
+pub fn enabled() -> bool {
+    !std::env::var("VI_LOG").is_ok_and(|v| v.trim().eq_ignore_ascii_case("off"))
+}
+
 pub fn init() {
+    if !enabled() {
+        return;
+    }
     let filter = filter(
         std::env::var("VI_LOG").ok(),
         std::env::var("RUST_LOG").ok(),

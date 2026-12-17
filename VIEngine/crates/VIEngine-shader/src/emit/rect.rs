@@ -132,7 +132,7 @@ fn build(mut outputs: Vec<SigElement>, ps_inputs: &[SigElement]) -> Result<Vec<u
     for id in 0..s.inputs.len() {
         let mut columns = Vec::new();
         for col in 0..s.inputs[id].cols {
-            columns.push([0, 1, 2].map(|vertex| load(&mut s, id, col, vertex)));
+            columns.push([0, 1, 2].map(|vertex| super::shader::triangle_input(&mut s, id, col, vertex)));
         }
         corners.push(columns);
     }
@@ -239,23 +239,6 @@ fn build(mut outputs: Vec<SigElement>, ps_inputs: &[SigElement]) -> Result<Vec<u
     }
     s.m.terminate(b, Term::Ret);
     Ok(s.finish())
-}
-
-/// Column `col` of input `id` at vertex `vertex` of the triangle.
-fn load(s: &mut Shader, id: usize, col: u8, vertex: u32) -> V {
-    let (name, ty) = if s.inputs[id].comp == 9 {
-        ("loadInput.f32", s.t.f32)
-    } else {
-        ("loadInput.i32", s.t.i32)
-    };
-    let args = [
-        s.m.i32(id as u32),
-        s.m.i32(0),
-        s.m.i8(col),
-        s.m.i32(vertex),
-    ];
-    let entry = s.entry;
-    s.op(entry, name, Attr::ReadNone, ty, 4, &args)
 }
 
 /// Two floats are equal.

@@ -248,7 +248,8 @@ impl Pending {
         // commit guard as the drawn ones and the quad mask variants.
         let world = !compute && kept_under_commit_guard(self.world.load(Ordering::Relaxed), commit_low);
         let always_keep = compute || keep_graphics_pipelines();
-        let guarded = keep_drawn || keep_quad || world;
+        // Kept for draws to come, but not once the card is six tenths full ([`card_allows_retention`]).
+        let guarded = (keep_drawn || keep_quad || world) && card_allows_retention();
         let keep_resident = always_keep || kept_under_commit_guard(guarded, commit_low);
         let warming = self.needs_blob_only(keep_resident);
         // A pipeline made only for its blob, whose blob the warm manifest
@@ -683,6 +684,61 @@ fn keeps_quad_variant(is_quad_variant: bool, commit_low: bool) -> bool {
 /// [`world_load_may_mark`]).
 fn kept_under_commit_guard(wanted: bool, commit_low: bool) -> bool {
     wanted && !commit_low
+}
+
+/// The card's use, in tenths of its budget, past which no more pipelines are
+/// kept resident ahead of their draws (the drawn ones of earlier runs, the
+/// quad mask variants, the world's load): the rest are made when drawn. Each
+/// kept pipeline's code lies in the card's memory, which the commit guard
+/// above never sees, and `drawn-pipelines.txt` grows with every session: a
+/// warm start after a long session kept thousands, which took the room the
+/// world's copies are placed in (`crate::cardmem`, under four fifths) and
+/// sent them to the PC's memory; with frame generation's context on top, an
+/// 8 to 12 GB card was removed (0x887A0006) on the warm start only. Six
+/// tenths leaves the copies a fifth of the budget under their own cap. From
+/// vodka-rdna f48ed069 (GPL-3.0-or-later).
+const RETAIN_CARD_TENTHS: u64 = 6;
+
+/// Whether the card's `(budget, used)` leaves room to keep another pipeline
+/// resident ([`RETAIN_CARD_TENTHS`]). With no figures, it does.
+fn card_room_for_retention(card: Option<(u64, u64)>) -> bool {
+    match card {
+        Some((budget, used)) => used <= budget / 10 * RETAIN_CARD_TENTHS,
+        None => true,
+    }
+}
+
+/// The card's memory, not the commit, stopped a retention at least once.
+static RETAIN_CARD_STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the card ceiling above is on: `VI_RETAIN_CARD_CAP=1` only. Off by
+/// default: a pipeline not kept is made at its first draw, which can hitch,
+/// and the default must never cost smoothness.
+fn retain_card_cap_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VI_RETAIN_CARD_CAP").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// [`card_room_for_retention`] with the card's figures now; logs the first stop.
+/// Always true unless [`retain_card_cap_on`].
+fn card_allows_retention() -> bool {
+    if !retain_card_cap_on() {
+        return true;
+    }
+    let card = crate::cardmem::figures().map(|f| (f.budget, f.used));
+    if card_room_for_retention(card) {
+        return true;
+    }
+    if !RETAIN_CARD_STOPPED.swap(true, Ordering::Relaxed) {
+        let (budget_mb, used_mb) = card.map_or((0, 0), |(b, u)| (b >> 20, u >> 20));
+        tracing::info!(
+            card_used_mb = used_mb,
+            card_budget_mb = budget_mb,
+            ceiling_mb = budget_mb / 10 * RETAIN_CARD_TENTHS,
+            "pipelines: card memory reached the retention ceiling; the remaining pipelines are made when drawn"
+        );
+    }
+    false
 }
 
 fn keep_drawn_pipeline(key: &str) -> bool {
@@ -1980,7 +2036,7 @@ fn listed() {
         // passed over undescribed (`Pending::make`).
         super::manifest::load();
         let reference = super::created::reference_dir();
-        if reference.is_none() {
+        if reference.is_none() && !preparing_world() {
             tracing::warn!("pipelines: no supplemental catalog (pipeline-catalog beside the exe): \
                 a first start only knows the menu's pipelines, the world's are compiled while it loads");
         }
@@ -3947,8 +4003,8 @@ const MAX_GUARD_REPLACEMENTS: u64 = 4;
 /// it waits at most for the blob writer before leaving.
 // Offsets accelerate the known archive layout. Never trust an offset alone:
 // only accept the stage + content identity requested by an installed recipe.
-fn resolve_archive(shaders: &mut HashMap<[u8; 16], Arc<Shader>>) {
-    let Some(path) = std::env::var_os("VI_SHADER_ARCHIVE") else { return };
+fn resolve_archive(shaders: &mut HashMap<[u8; 16], Arc<Shader>>, keep: bool) -> Option<crate::shader_cache::archive::Input> {
+    let path = std::env::var_os("VI_SHADER_ARCHIVE")?;
     let mut needed = HashSet::<[u8; 16]>::new();
     let mut recipes = include_bytes!("world.recipes").as_slice();
     while !recipes.is_empty() {
@@ -3960,14 +4016,15 @@ fn resolve_archive(shaders: &mut HashMap<[u8; 16], Arc<Shader>>) {
             }
         }
     }
-    if needed.is_empty() { return; }
+    if needed.is_empty() { return None; }
     let path = std::path::PathBuf::from(path);
     let Ok(data) = std::fs::read(&path) else {
         tracing::warn!("shader archive unavailable, using local creations");
-        return;
+        return None;
     };
     let offsets: HashSet<_> = include_bytes!("world.offsets").chunks_exact(4)
         .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).collect();
+    let mut indexed_hashes = std::collections::HashMap::new();
     let before = needed.len();
     let mut accept = |bytes: &[u8], needed: &mut HashSet<[u8; 16]>| {
         let full = blake3::hash(bytes);
@@ -3980,6 +4037,7 @@ fn resolve_archive(shaders: &mut HashMap<[u8; 16], Arc<Shader>>) {
                 break;
             }
         }
+        full
     };
     for indexed in [true, false] {
         if !indexed && !needed.is_empty() {
@@ -4004,17 +4062,25 @@ fn resolve_archive(shaders: &mut HashMap<[u8; 16], Arc<Shader>>) {
             if needed.is_empty() { break; }
             if offsets.contains(&record.offset) != indexed { continue; }
             let Some(bytes) = record.unpack() else { continue };
-            accept(&bytes, &mut needed);
+            let hash = accept(&bytes, &mut needed);
+            if keep && indexed { indexed_hashes.insert(record.offset, hash); }
         }
     }
     tracing::info!(resolved = before - needed.len(), remaining = needed.len(), "local shader archive");
+    keep.then_some(crate::shader_cache::archive::Input { data, indexed_hashes })
 }
 
 // Match recipes against the title's own shaders and graphics states. Check the
 // final driver-independent key before handing any new combination to the GPU.
-fn rebuild_reference(
+#[cfg(test)]
+fn rebuild_reference(local: &[Arc<Pending>], schedule: impl FnMut(Pending)) -> (usize, usize) {
+    rebuild_with_archive(local, schedule, false)
+}
+
+fn rebuild_with_archive(
     local: &[Arc<Pending>],
     mut schedule: impl FnMut(Pending),
+    warm_extras: bool,
 ) -> (usize, usize) {
     let mut shaders = HashMap::<[u8; 16], Arc<Shader>>::new();
     let mut states = HashMap::<[u8; 16], Option<Arc<GraphicsState>>>::new();
@@ -4030,7 +4096,8 @@ fn rebuild_reference(
             shaders.entry(id.as_bytes()[..16].try_into().unwrap()).or_insert_with(|| shader.clone());
         }
     }
-    resolve_archive(&mut shaders);
+    let plan = if warm_extras { crate::shader_cache::archive::plan() } else { None };
+    let archive = resolve_archive(&mut shaders, plan.is_some());
     // Fixed-function state only. The bytecode always comes from the local game.
     let mut settings = include_bytes!("world.states").as_slice();
     while !settings.is_empty() {
@@ -4067,6 +4134,14 @@ fn rebuild_reference(
         }
     }
     debug_assert!(recipes.is_empty());
+    if let Some(plan) = plan {
+        // Reuse the archive read for the recipes. Driver workers are already compiling.
+        drop(shaders);
+        drop(states);
+        if std::panic::catch_unwind(|| crate::shader_cache::archive::warm(plan, archive)).is_err() {
+            tracing::warn!("additional shader preparation interrupted");
+        }
+    }
     (absent_states, absent_shaders)
 }
 
@@ -4074,14 +4149,14 @@ fn complete_reference() {
     let local: Vec<_> = SHARED.lock().unwrap_or_else(|e| e.into_inner())
         .iter().flat_map(|map| map.values().cloned()).collect();
     let mut recovered = 0;
-    let (absent_states, absent_shaders) = rebuild_reference(&local, |pending| {
+    let (absent_states, absent_shaders) = rebuild_with_archive(&local, |pending| {
         let p = shared(pending);
         queue(&p);
         if coverage().quads.contains(p.key()) {
             queue(&shared(Pending::quad_of(&p)));
         }
         recovered += 1;
-    });
+    }, preparing_world());
     tracing::info!(recovered, absent_states, absent_shaders, "world pipeline recipes");
 }
 
@@ -4183,6 +4258,21 @@ fn flushed(queued: u64, waited: Duration, limit: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retention_stops_at_six_tenths_of_the_card_budget() {
+        const GIB: u64 = 1 << 30;
+        // An 8 GB card's budget, as the system gives it.
+        let budget = 71 * GIB / 10;
+        let ceiling = budget / 10 * RETAIN_CARD_TENTHS;
+        assert!(card_room_for_retention(Some((budget, 2 * GIB))));
+        assert!(card_room_for_retention(Some((budget, ceiling))));
+        assert!(!card_room_for_retention(Some((budget, ceiling + 1))));
+        assert!(!card_room_for_retention(Some((budget, budget))));
+        // The world's copies keep a fifth of the budget under their own cap.
+        assert_eq!(budget / 10 * 8 - ceiling, budget / 10 * 2);
+        assert!(card_room_for_retention(None), "no figures: the commit guard alone decides");
+    }
 
     #[test]
     fn a_paused_guard_is_sampled_with_every_retention_setting_off() {

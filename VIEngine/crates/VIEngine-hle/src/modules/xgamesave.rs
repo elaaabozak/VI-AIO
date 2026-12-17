@@ -31,7 +31,7 @@ use super::xasync::{self, AsyncBlock, E_INVALIDARG};
 use super::xgameruntime::{
     Guid, HRESULT, Interface, Methods, Object, S_OK, add_ref, missing, put, text,
 };
-use super::{storage, xuser};
+use super::{storage, title_locale, xuser};
 use crate::runtime;
 
 pub const PROVIDER: Guid = Guid::new(
@@ -872,7 +872,17 @@ fn read(c: &Container, names: Option<Vec<String>>) -> Result<Vec<(String, Vec<u8
         .into_iter()
         .map(|name| {
             let i = version.blobs.iter().position(|b| *b == name).ok_or(BLOB_NOT_FOUND)?;
-            let data = read_blob(&c.dir, &version.blob(i), &name)?;
+            let mut data = read_blob(&c.dir, &version.blob(i), &name)?;
+            if c.name == title_locale::PROFILE {
+                if name == title_locale::DATA {
+                    title_locale::apply_profile(&mut data);
+                } else if name == title_locale::HEADER
+                    && let Some(i) = version.blobs.iter().position(|b| b == title_locale::DATA)
+                {
+                    let signed = read_blob(&c.dir, &version.blob(i), title_locale::DATA)?;
+                    title_locale::apply_header(&mut data, &signed);
+                }
+            }
             Ok((name, data))
         })
         .collect()

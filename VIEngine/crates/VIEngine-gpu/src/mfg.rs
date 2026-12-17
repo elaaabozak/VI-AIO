@@ -78,6 +78,13 @@ pub fn enabled() -> bool {
     parse_enabled(std::env::var("VI_MFG_UNLOCKER").ok().as_deref())
 }
 
+/// Whether the built-in unlocker runs: on by default (2026-12-17, the user: multi frame generation for older
+/// cards), so an RTX 40 offers 3x to 6x with DLSS frame generation once its gate is validated, and holds at 2x
+/// otherwise. `VI_MFG_UNLOCKER=0` (or `false`, `off`, `no`) turns it off.
+pub fn builtin_on() -> bool {
+    enabled() || !explicitly_off()
+}
+
 pub(crate) fn parse_off(value: Option<&str>) -> bool {
     value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"))
 }
@@ -675,7 +682,7 @@ pub(crate) fn is_dlssg_provider_path(full_path: &str, file_name: &str) -> bool {
 }
 
 /// Inspects loaded `nvngx_dlssg*.dll` and NVIDIA OTA DLSS-G `.bin` modules and patches the Ada
-/// `ngx_mfg_gate` check when `enabled() && arch() == Arch::Ada` (never patches on `Blackwell` or
+/// `ngx_mfg_gate` check when `builtin_on() && arch() == Arch::Ada` (never patches on `Blackwell` or
 /// when an external unlocker DLL is loaded).
 pub fn try_unlock_loaded_providers() {
     use windows_sys::Win32::Foundation::HMODULE;
@@ -683,7 +690,7 @@ pub fn try_unlock_loaded_providers() {
     use windows_sys::Win32::System::ProcessStatus::EnumProcessModules;
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-    if !enabled() || external_loaded() || arch() != Arch::Ada {
+    if !builtin_on() || external_loaded() || arch() != Arch::Ada {
         return;
     }
 
@@ -826,7 +833,7 @@ pub fn effective_max_generated(native_most: u32) -> u32 {
     effective_max_generated_with(
         native_most,
         arch(),
-        enabled(),
+        builtin_on(),
         external_loaded(),
         GATE_PATCHED.load(Ordering::Acquire),
         GATE_MISSING.load(Ordering::Acquire),
@@ -885,7 +892,8 @@ pub fn status_note() -> Option<String> {
 fn unlocker_note() -> Option<String> {
     status_note_with(
         arch(),
-        enabled(),
+        // on by default only where it does something (RTX 40); asked for, it says so on any card
+        enabled() || (builtin_on() && arch() == Arch::Ada),
         external_loaded(),
         GATE_PATCHED.load(Ordering::Acquire),
         GATE_MISSING.load(Ordering::Acquire),

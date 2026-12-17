@@ -59,12 +59,6 @@ pub(crate) fn on_controller_gesture() {
     }
 }
 
-pub(crate) fn on_settings_opened() {
-    if let Some(hwnd) = auto_target() {
-        unsafe { wm::PostMessageW(hwnd, SETTINGS_OPENED, 0, 0) };
-    }
-}
-
 fn owns_cursor(hwnd: HWND) -> bool {
     HIDDEN_AT.get().is_some_and(|(owner, ..)| owner == hwnd as usize)
 }

@@ -92,6 +92,9 @@ pub const OWN: u32 = 0;
 pub const DLSS: u32 = 1;
 pub const FSR: u32 = 2;
 pub const DITTO: u32 = 3;
+/// VI-Engine (settings value 4): a fixed render height upscaled on the
+/// FidelityFX path, on any card. Answered as [`FSR`].
+pub const VI_ENGINE: u32 = 4;
 /// Asked for: the default ([`ask_upscaler`]).
 const DEFAULT: u32 = u32::MAX;
 
@@ -169,7 +172,10 @@ fn asked_for() -> u64 {
 /// number) for the default. From any thread, taken at the title's frame
 /// reset (module comment).
 pub fn ask_upscaler(which: Option<u32>) {
-    let which = which.filter(|w| matches!(*w, OWN | DLSS | FSR | DITTO)).unwrap_or(DEFAULT);
+    let which = which
+        .map(|w| if w == VI_ENGINE { FSR } else { w })
+        .filter(|w| matches!(*w, OWN | DLSS | FSR | DITTO))
+        .unwrap_or(DEFAULT);
     ASKED_UPSCALER.store(which, Relaxed);
 }
 

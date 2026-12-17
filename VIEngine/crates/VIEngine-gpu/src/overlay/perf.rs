@@ -4,14 +4,9 @@
 //! thousandth of the last minute's frames and for its longest frame, how busy the card is and what
 //! a frame copies, the process's and the card's memory (use / system budget, the layer's
 //! target and the remaining system budget), what of the card's memory each pool holds
-//! (`crate::hostmem`), and the host pipelines made and being made. F9 (`viengine_hle`'s gameinput)
-//! goes through its sizes: small (one line painted by [`super::painted`]: the rate, the frame time
-//! and the 1 % low), medium (this panel, as text) and off. Shown from the start with
-//! `VI_PERF_OVERLAY` (`mini`, or `1` or `medium`). The settings menu, in the middle, shows
-//! beside it.
-//!
-//! Hidden, a present reads one atomic here (and, at most every 50 ms, F9: [`poll_key`]). Shown, each of the title's frames at the host's present
-//! notes its time ([`frame`]), and four times a second the panel is made anew from counts kept
+//! (`crate::hostmem`), and the host pipelines made and being made.
+//! The launcher selects the FPS line or profiler through VI_PERF_OVERLAY.
+//! While visible, each frame notes its time ([`frame`]), and four times a second the panel is made anew from counts kept
 //! elsewhere: atomics, the frame line's per-second figures ([`second`]) and the system's memory
 //! queries; no lock of the submission path is taken.
 
@@ -35,8 +30,7 @@ impl Size {
     }
 }
 
-/// Presses of F9 so far (the size is this modulo 3, [`Size::of`]), with the environment's start
-/// size; [`UNREAD`] until the environment was read.
+/// Launcher selection, read once on first use.
 static TOGGLES: AtomicU32 = AtomicU32::new(UNREAD);
 const UNREAD: u32 = u32::MAX;
 
@@ -60,72 +54,6 @@ pub fn size() -> Size {
     Size::of(toggles())
 }
 
-/// Whether F9 is held, as last seen.
-/// VI-SP: F9 works only when the launcher asked for the panel (debug mode, or the FPS counter):
-/// `VI_PERF_OVERLAY` set. Otherwise the key does nothing.
-fn visp_no_panel() -> bool {
-    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| {
-        matches!(std::env::var("VI_PERF_OVERLAY").unwrap_or_default().trim().to_ascii_lowercase().as_str(), "" | "0" | "off")
-    })
-}
-
-static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// F9 seen held or not (by the title's input or by [`poll_key`]): a press shows the next size.
-pub fn key(held: bool) {
-    // VI-SP: F9 only in debug mode (or with the FPS counter).
-    if visp_no_panel() {
-        return;
-    }
-    if HELD.swap(held, Ordering::AcqRel) != held && held {
-        toggle();
-    }
-}
-
-/// F9 read while the game's window has the focus, at most every [`POLL_EVERY_MS`]: the title does not
-/// poll its input at every moment (at the start, while it loads), and a press then was lost. (A
-/// press is held for longer than that, and the queries are system calls: not made at each present.)
-fn poll_key() {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    let now = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1;
-    let last = LAST.load(Ordering::Relaxed);
-    if last != 0 && now - last < POLL_EVERY_MS {
-        return;
-    }
-    LAST.store(now, Ordering::Relaxed);
-    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    let mut pid = 0u32;
-    // SAFETY: plain queries of the foreground window and the key's state.
-    let ours = unsafe {
-        let window = GetForegroundWindow();
-        !window.is_invalid() && GetWindowThreadProcessId(window, Some(&mut pid)) != 0 && pid == std::process::id()
-    };
-    if ours {
-        // SAFETY: as above.
-        key(unsafe { GetAsyncKeyState(0x78) } as u16 & 0x8000 != 0);
-    }
-}
-
-/// The time between two readings of F9 by [`poll_key`].
-const POLL_EVERY_MS: u64 = 50;
-
-/// The next size: small, medium, off, and small again.
-pub fn toggle() {
-    toggles();
-    // Under the sampler's lock, so that a panel being made as it is hidden
-    // is not shown after.
-    let _sampler = sampler::lock();
-    let now = Size::of(TOGGLES.fetch_add(1, Ordering::AcqRel).wrapping_add(1));
-    if now == Size::Off {
-        super::hide_corner();
-    }
-    super::painted::sized(now);
-}
-
-/// Shows the panel at `size` from now on (the settings menu): as F9 would after enough presses.
 pub fn set_size(size: Size) {
     let t = toggles();
     let _sampler = sampler::lock();
@@ -198,7 +126,7 @@ pub(crate) fn second(busy_percent: Option<f64>, copied_mb: f64) {
 
 pub(crate) use sampler::frame;
 
-/// Frame times (ms) for the 1% low, 0.1% low, and longest frame. Both F9
+/// Frame times (ms) for the 1% low, 0.1% low, and longest frame. Both the profiler
 /// panels use the mean duration of the slowest fraction of title frames.
 pub(super) fn frame_lows(times: impl ExactSizeIterator<Item = f32>) -> Option<[f32; 3]> {
     let count = times.len();
@@ -288,7 +216,6 @@ mod sampler {
     /// One of the title's frames reached the host's present (on either
     /// path).
     pub(crate) fn frame() {
-        super::poll_key();
         let size = Size::of(toggles());
         if size == Size::Off {
             return;
@@ -508,7 +435,7 @@ mod sampler {
         format!("{:.1} / {:.1} GB", gb(used), gb(total))
     }
 
-    /// Available and total physical RAM, sampled only when the F9 panel refreshes.
+    /// Available and total physical RAM, sampled only when the profiler refreshes.
     fn physical_memory() -> Option<(u64, u64)> {
         use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 

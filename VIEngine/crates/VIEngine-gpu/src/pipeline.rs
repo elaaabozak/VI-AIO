@@ -496,7 +496,6 @@ fn translate(container: &[u8], quad_masked: bool) -> Result<Translated, String> 
 
 /// [`Translated`] of `host` and the console programs of its container.
 fn native_half(host: viengine_shader::emit::HostShader, programs: Vec<viengine_shader::NativeProgram>) -> Translated {
-    use viengine_shader::HwStage;
     let stores = programs.is_empty() || programs.iter().any(stores);
     let stores_by_address = programs.is_empty() || programs.iter().any(stores_by_address);
     let stores_images = programs.is_empty() || programs.iter().any(stores_images);
@@ -506,12 +505,7 @@ fn native_half(host: viengine_shader::emit::HostShader, programs: Vec<viengine_s
     });
     let used = programs
         .into_iter()
-        .find(|p| {
-            matches!(
-                p.stage,
-                HwStage::Vs | HwStage::Ps | HwStage::Ms | HwStage::Cs
-            )
-        })
+        .find(|p| p.stage == host.stage)
         .map(|p| p.used)
         .unwrap_or_default();
     Translated { host, used, stores, stores_by_address, stores_images, threads, replaced: false }
@@ -1087,9 +1081,9 @@ pub fn holding_input() -> bool {
     make::holding_input()
 }
 
-/// VI-SP: `(made, of)` pipelines for the loading screen (`make::loading_progress`).
+/// Combined progress for the loading screen.
 pub fn loading_progress() -> (u64, u64) {
-    make::loading_progress()
+    crate::shader_cache::archive::combined(make::loading_progress())
 }
 
 /// When the title got its input, the hold above over

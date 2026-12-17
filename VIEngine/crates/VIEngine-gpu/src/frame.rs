@@ -24,6 +24,59 @@ const ORIGIN: u32 = 0;
 /// frame early).
 const TOKEN_ON_TIMEOUT: u32 = 2;
 const SIXTIETH: Duration = Duration::from_micros(16_667);
+/// The end of a frame wait is spun, not slept, for this long: a Windows
+/// sleep wakes 0.5 to 1.5 ms late, which made frames begin unevenly at a
+/// 30, 40 or 60 fps cap. The thread is waiting anyway.
+const SPIN_MARGIN: Duration = Duration::from_micros(1500);
+
+/// `VI_FRAME_SPIN=0`: frame waits sleep to the end, as before. On unless set.
+fn spin_tail() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = viengine_core::switch::asked("VI_FRAME_SPIN") != Some(false);
+        if !on {
+            tracing::info!("frame pacing: frame waits sleep to the end (VI_FRAME_SPIN=0)");
+        }
+        on
+    })
+}
+
+/// Splits a wait into the part slept and the tail spun ([`SPIN_MARGIN`]).
+fn sleep_spin_split(wait: Duration) -> (Duration, Duration) {
+    if wait > SPIN_MARGIN { (wait - SPIN_MARGIN, SPIN_MARGIN) } else { (Duration::ZERO, wait) }
+}
+
+/// Blocks until `deadline`: sleeps up to [`SPIN_MARGIN`] before it, then
+/// spins. Returns how long it blocked and how late it ended.
+fn wait_until(deadline: Instant, mut now: impl FnMut() -> Instant, sleep: impl FnOnce(Duration)) -> (Duration, Duration) {
+    let began = now();
+    let (coarse, _) = sleep_spin_split(deadline.saturating_duration_since(began));
+    if !coarse.is_zero() {
+        sleep(coarse);
+    }
+    let mut end = began;
+    if end < deadline {
+        end = now();
+        while end < deadline {
+            std::hint::spin_loop();
+            end = now();
+        }
+    }
+    (end.saturating_duration_since(began), end.saturating_duration_since(deadline))
+}
+
+/// Blocks until `deadline` (at most `wait` from now): spun at the end
+/// ([`wait_until`]) unless `VI_FRAME_SPIN=0`.
+fn block_until(deadline: Instant, wait: Duration) {
+    if wait.is_zero() {
+        return;
+    }
+    if spin_tail() {
+        wait_until(deadline, Instant::now, std::thread::sleep);
+    } else {
+        std::thread::sleep(wait);
+    }
+}
 
 struct Clock {
     start: Instant,
@@ -156,7 +209,7 @@ fn last(kind: u32) -> &'static AtomicU64 {
 /// The next tick after now and after the last one a wait for `kind` ended
 /// on (an event happens once per tick: a wait woken a little early must not
 /// let the next one end on the same tick), and how long until it.
-fn next_tick(kind: u32) -> (u64, Duration, Duration) {
+fn next_tick(kind: u32) -> (u64, Duration, Duration, Instant) {
     let mut clock = clock();
     let c = clock.get_or_insert_with(|| Clock {
         start: Instant::now(),
@@ -169,11 +222,10 @@ fn next_tick(kind: u32) -> (u64, Duration, Duration) {
     let tick =
         (c.first + (elapsed / interval_ns + 1) as u64).max(last(kind).load(Ordering::Relaxed) + 1);
     let at = u128::from(tick - c.first) * interval_ns;
-    (
-        tick,
-        Duration::from_nanos(at.saturating_sub(elapsed) as u64),
-        interval,
-    )
+    let wait = Duration::from_nanos(at.saturating_sub(elapsed) as u64);
+    // The tick's own time, so that a late wake-up does not move it.
+    let deadline = c.start.checked_add(Duration::from_nanos(at as u64)).unwrap_or_else(|| Instant::now() + wait);
+    (tick, wait, interval, deadline)
 }
 /// Device method: blocks until the next tick (or the time-out); an origin
 /// wait then hands out the new frame's token. Other events keep the token
@@ -190,7 +242,7 @@ pub(crate) extern "system" fn wait(
     viengine_tracy::title_thread_name("title: waits for frame events");
     let _zones = crate::submitzones::enter(crate::submitzones::Place::FrameWait);
     let origin = kind == ORIGIN;
-    let (mut tick, mut wait, interval) = next_tick(kind);
+    let (mut tick, mut wait, interval, mut deadline) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
     // A poll: its time is up before the clock's next tick can come.
     let _timed = crate::framewaits::call(if limit < interval {
@@ -212,18 +264,20 @@ pub(crate) extern "system" fn wait(
         let begun = *LAST_BEGIN.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
         wait = begun.map_or(Duration::ZERO, |b| (b + clock_interval()).saturating_duration_since(now));
+        deadline = now + wait;
     } else if limit >= wait
         && tick > last(kind).load(Ordering::Relaxed) + 1
     {
         tick -= 1;
         wait = Duration::ZERO;
+        deadline = Instant::now();
     }
     crate::framewaits::slept(wait.min(limit).as_micros() as u64);
     let hr = if wait > limit {
-        std::thread::sleep(limit);
+        block_until(Instant::now() + limit, limit);
         TIMEOUT
     } else {
-        std::thread::sleep(wait);
+        block_until(deadline, wait);
         last(kind).fetch_max(tick, Ordering::Relaxed);
         if even {
             // The begin kept on the even schedule when on time (the sleep's few hundred
@@ -249,6 +303,7 @@ pub(crate) extern "system" fn wait(
         viengine_tracy::frame_mark_named!("title frame (origin event)");
         crate::host::tick();
         crate::cardmem::pressure_tick(frame);
+        crate::host::trim_idle_scratch(frame);
         crate::stall::start();
         crate::reflex::submit_begin();
         if !token.is_null() {
@@ -288,6 +343,28 @@ pub(crate) extern "system" fn statistics(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_end_on_the_deadline_despite_a_late_sleep() {
+        let epoch = Instant::now();
+        let us = Duration::from_micros;
+        // The sleep wakes 2 ms late: the deadline was 1.5 ms after it was
+        // to end, so the wait ends 0.5 ms late, not 2.
+        let time = std::cell::Cell::new(epoch);
+        assert_eq!(wait_until(epoch + us(8000), || time.get(), |d| time.set(epoch + d + us(2000))), (us(8500), us(500)));
+        // A short wait is spun whole, and ends on time.
+        let time = std::cell::Cell::new(epoch);
+        let (blocked, late) = wait_until(epoch + us(1000), || {
+            let t = time.get();
+            time.set(t + us(1));
+            t
+        }, |_| panic!("no sleep under the margin"));
+        assert_eq!((blocked, late), (us(1000), us(0)));
+        // A deadline passed: no wait.
+        let time = std::cell::Cell::new(epoch + us(50));
+        assert_eq!(wait_until(epoch, || time.get(), |_| panic!("no sleep")), (us(0), us(50)));
+        assert_eq!(sleep_spin_split(us(16_667)), (us(15_167), SPIN_MARGIN));
+    }
 
     #[test]
     fn the_cap_paces_in_place_of_a_stale_interval() {

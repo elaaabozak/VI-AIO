@@ -127,7 +127,7 @@ fn paint(width: u32, height: u32, lines: &[(u8, u64, String)]) -> Option<(u32, u
         let prev = SelectObject(dc, head);
         draw(
             dc,
-            &format!("VI DEBUG  \u{2022}  {errors} errors, {warnings} warnings  \u{2022}  F9: performance panel"),
+            &format!("VI DEBUG  \u{2022}  {errors} errors, {warnings} warnings  \u{2022}  VIEngine"),
             (left, px(4.0), pw - px(10.0), px(26.0)),
             rgb(255, 255, 255),
         );

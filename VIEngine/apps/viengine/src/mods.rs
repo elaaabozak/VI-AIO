@@ -106,11 +106,7 @@ fn mfg_candidates() -> Vec<PathBuf> {
         }
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        dirs.push(local.join("larp").join("mfg"));
-        dirs.push(local.join("larp").join("mfg-unlocker"));
-        dirs.push(local.join("darner").join("mfg"));
-        // Darner's packaged layout uses `mfg-unlocker\` (not only `mfg\`).
-        dirs.push(local.join("darner").join("mfg-unlocker"));
+        dirs.push(local.join("VIEngine").join("mfg"));
     }
     let mut candidates: Vec<PathBuf> = dirs
         .into_iter()
@@ -500,7 +496,7 @@ pub fn load_mods() {
         }
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        dirs.push(local.join("larp").join("mods"));
+        dirs.push(local.join("VIEngine").join("mods"));
     }
 
     let folders: Vec<Vec<PathBuf>> = dirs
@@ -545,10 +541,15 @@ pub fn load_mods() {
 /// called before anything else that can load a mod) is dropped, and the main
 /// module's real name back, when they are loaded.
 pub fn load_all(host: crate::host_name::Guard) {
-    load_mfg();
+    // Multiplayer loads no DLL of the player's: no external MFG Unlocker and no winmm.dll proxy (Windows' own
+    // only). The built-in unlocker (`viengine_hle::mfg`) is part of the engine and stays.
+    let solo = !is_multiplayer();
+    if solo {
+        load_mfg();
+    }
     note_fg_tools();
-    load_winmm(host.shown_as());
-    if is_multiplayer() {
+    load_winmm(host.shown_as(), solo);
+    if !solo {
         // VIMP runs the native transport only.
         tracing::info!("VIMP: the player's mods are not loaded in multiplayer");
     } else {
@@ -582,7 +583,7 @@ fn is_system_path(path: &str, system: &str) -> bool {
 /// `VIEngine.exe`, loaded by its full path, or Windows' own. Skips loading if
 /// an external MFG Unlocker already loaded.
 #[cfg(windows)]
-fn load_winmm(host_name: Option<&str>) {
+fn load_winmm(host_name: Option<&str>, proxy_allowed: bool) {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
@@ -611,7 +612,7 @@ fn load_winmm(host_name: Option<&str>) {
     let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|d| d.join("winmm.dll")))
-        .filter(|p| p.is_file());
+        .filter(|p| proxy_allowed && p.is_file());
     let name = wide("winmm.dll".as_ref());
     // SAFETY: NUL-terminated name.
     let mut module = unsafe { GetModuleHandleW(name.as_ptr()) };
@@ -665,7 +666,7 @@ fn load_winmm(host_name: Option<&str>) {
 }
 
 #[cfg(not(windows))]
-fn load_winmm(_host_name: Option<&str>) {}
+fn load_winmm(_host_name: Option<&str>, _proxy_allowed: bool) {}
 
 /// The longest path Windows supports, in UTF-16 units: the cap for buffer growth.
 const MAX_PATH_UNITS: usize = 32_768;

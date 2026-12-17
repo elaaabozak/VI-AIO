@@ -327,6 +327,17 @@ impl Pressure {
     /// At level 0, with no lowering behind it.
     const NEW: Pressure = Pressure { level: 0, hot: 0, calm: 0, bounces: 0, since_lower: u32::MAX };
 
+    /// A texture waited past a heartbeat for the driver to page it in
+    /// (`crate::residency`): the card is past its budget now, whatever its
+    /// last figures said. The next [`step`](Self::step) under pressure
+    /// raises at once instead of after [`RAISE_FRAMES`]. From vodka-rdna
+    /// #213 (GPL-3.0-or-later).
+    pub(crate) fn paging_stalled(&mut self) {
+        if self.level < MOST_PRESSURE {
+            self.hot = self.hot.max(RAISE_FRAMES - 1);
+        }
+    }
+
     /// Steps by one frame's figures; the new level if it changed.
     pub(crate) fn step(&mut self, s: Sample) -> Option<u32> {
         self.since_lower = self.since_lower.saturating_add(1);
@@ -378,6 +389,17 @@ static PRESSURE_LEVEL: AtomicU64 = AtomicU64::new(0);
 static PRESSURE_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
 /// The pressure and the refusal count at its last step.
 static PRESSURE: Mutex<(Pressure, u64)> = Mutex::new((Pressure::NEW, 0));
+/// [`crate::residency::paging_stalls`] at the last step.
+static PAGING_SEEN: AtomicU64 = AtomicU64::new(0);
+
+/// Whether a new paging stall sheds VRAM now: the switch on
+/// (`VI_PAGING_SHED`) and the card at or past its target. A paging wait
+/// past one beat also happens on a card with room (a burst of new textures
+/// on a loading screen); there it changes nothing, since lowering back
+/// takes hundreds of frames.
+fn sheds_for_stall(new_stall: bool, on: bool, card: Option<Figures>) -> bool {
+    new_stall && on && card.is_some_and(|f| f.used >= f.target())
+}
 
 /// Steps the pressure once for the title's frame `frame`; called as the
 /// frame begins (`crate::frame`). A second call for the same frame does
@@ -392,10 +414,18 @@ pub(crate) fn pressure_tick(frame: u64) {
     let (p, seen) = &mut *g;
     let refused = refused_total.saturating_sub(*seen);
     *seen = refused_total;
+    // Paging waits since the last step (`crate::residency`): shed VRAM now,
+    // here, where no lock is held, and not in the wait.
+    let stalls = crate::residency::paging_stalls();
+    let new_stall = stalls > PAGING_SEEN.swap(stalls, Relaxed);
     let card = figures();
-    let card_over = card.as_ref().is_some_and(|f| f.used > f.target());
+    let paging_stalled = sheds_for_stall(new_stall, crate::perf_flags::paging_shed(), card);
+    if paging_stalled {
+        p.paging_stalled();
+    }
+    let card_over = paging_stalled || card.as_ref().is_some_and(|f| f.used > f.target());
     // A budget of zero says nothing.
-    let over_budget = card.as_ref().is_some_and(|f| f.budget != 0 && f.used > f.budget);
+    let over_budget = paging_stalled || card.as_ref().is_some_and(|f| f.budget != 0 && f.used > f.budget);
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
     if frame % 600 == 0 {
         tracing::debug!(
@@ -541,6 +571,16 @@ fn parse_alias_share_override(value: Option<&std::ffi::OsStr>) -> Option<bool> {
 /// size: a card of 10 GB has about 9.)
 const SHARE_UNDER: u64 = 10 << 30;
 
+/// Whether the card's budget is under [`SHARE_UNDER`] (8 GB cards and the
+/// like), known from the first look at the card on. False until then.
+pub(crate) fn tight_budget() -> bool {
+    static TIGHT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    match TIGHT.get() {
+        Some(&tight) => tight,
+        None => figures().is_some_and(|f| *TIGHT.get_or_init(|| f.budget < SHARE_UNDER)),
+    }
+}
+
 /// The bytes [`may_place`] allowed since the last look at the system.
 static PLACED_SINCE: AtomicU64 = AtomicU64::new(0);
 
@@ -663,6 +703,34 @@ mod tests {
 
     const PRESSED: Sample = Sample { refused: 1000, pool_milli: 1000, card_over: false, over_budget: false };
     const CALM: Sample = Sample { refused: 0, pool_milli: 700, card_over: false, over_budget: false };
+
+    #[test]
+    fn a_paging_stall_sheds_only_with_the_switch_on_and_the_card_at_its_target() {
+        let card = |used: u64| Some(Figures { budget: 8 << 30, system: 8 << 30, used });
+        let target = card(0).unwrap().target();
+        assert!(sheds_for_stall(true, true, card(target)));
+        assert!(sheds_for_stall(true, true, card(8 << 30)));
+        assert!(!sheds_for_stall(true, true, card(target - 1)), "a card with room");
+        assert!(!sheds_for_stall(true, false, card(8 << 30)), "VI_PAGING_SHED=0");
+        assert!(!sheds_for_stall(false, true, card(8 << 30)), "no new stall");
+        assert!(!sheds_for_stall(true, true, None), "no figures");
+    }
+
+    #[test]
+    fn a_paging_stall_raises_the_pressure_at_once() {
+        // As `pressure_tick` steps it: a stall counts as over the budget.
+        const STALLED: Sample = Sample { refused: 0, pool_milli: 500, card_over: true, over_budget: true };
+        let mut p = Pressure::default();
+        p.paging_stalled();
+        assert_eq!(run(&mut p, STALLED, 1), [1], "the first frame after the stall, not the eighth");
+        // Each later stall raises again at once, up to the most.
+        for level in 2..=MOST_PRESSURE {
+            p.paging_stalled();
+            assert_eq!(run(&mut p, STALLED, 1), [level]);
+        }
+        p.paging_stalled();
+        assert!(run(&mut p, STALLED, 1).is_empty(), "held at the most");
+    }
 
     fn run(p: &mut Pressure, s: Sample, frames: u32) -> Vec<u32> {
         (0..frames).filter_map(|_| p.step(s)).collect()

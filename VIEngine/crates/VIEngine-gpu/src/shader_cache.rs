@@ -22,15 +22,19 @@ use viengine_shader::emit::{HostShader, StaticSampler, UserData};
 use viengine_shader::resource::RootIndexedView;
 use viengine_shader::{HwStage, RootType};
 
+pub(crate) mod archive;
+static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 static CACHE: OnceLock<Cache> = OnceLock::new();
 static HITS: AtomicU64 = AtomicU64::new(0);
 static MISSES: AtomicU64 = AtomicU64::new(0);
 
 /// Keeps translated shaders in `dir` from now on.
 pub fn use_shader_cache(dir: PathBuf) {
-    match Cache::open(dir) {
+    match Cache::open(&dir) {
         Ok(cache) => {
-            let _ = CACHE.set(cache);
+            if CACHE.set(cache).is_ok() {
+                let _ = CACHE_DIR.set(dir);
+            }
         }
         Err(e) => tracing::warn!(error = %e, "shader cache: cannot be opened, every shader is translated afresh"),
     }

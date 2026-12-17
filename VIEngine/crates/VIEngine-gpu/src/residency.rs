@@ -419,9 +419,106 @@ pub(crate) fn settle(resource: &ID3D12Resource) {
     if let Some((fence, value)) = wait {
         ASYNC_COUNTS[2].fetch_add(1, Ordering::Relaxed);
         let _zone = viengine_tracy::zone!("residency: a view waits for its texture");
-        // SAFETY: a fence of ours; no event: returns once the value is reached.
-        let _ = unsafe { fence.SetEventOnCompletion(value, windows::Win32::Foundation::HANDLE::default()) };
+        wait_for(&fence, value);
     }
+}
+
+/// How long a paging wait sleeps before it looks again: its heartbeat.
+const BEAT: std::time::Duration = std::time::Duration::from_millis(50);
+/// A paging wait this long is said in the log (at most every [`SAY_EVERY`]).
+const SLOW: std::time::Duration = std::time::Duration::from_secs(1);
+const SAY_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Paging waits that outlived one [`BEAT`]: the driver paging textures
+/// under VRAM pressure (WDDM). `crate::cardmem`'s pressure reads it as each
+/// frame begins and sheds VRAM there, not here: a waiter may hold the
+/// descriptor heap's lock, and sometimes the submissions'.
+static STALLS: AtomicU64 = AtomicU64::new(0);
+
+/// [`STALLS`] so far.
+pub(crate) fn paging_stalls() -> u64 {
+    STALLS.load(Ordering::Relaxed)
+}
+
+/// Waits until the paging queue signals `value` on `fence`, in [`BEAT`]
+/// slices rather than one wait with no end: each beat looks at the fence
+/// again (`u64::MAX` once the device is removed, which ends the wait), the
+/// stall watcher sees what this thread waits for (`crate::stall`), and a
+/// wait past one beat is counted for the pressure ([`STALLS`]). The view
+/// still waits until the texture is resident: reading it before is a page
+/// fault, worse than the wait. From vodka-rdna #213 (GPL-3.0-or-later).
+fn wait_for(fence: &ID3D12Fence, value: u64) {
+    use windows::Win32::System::Threading::WaitForSingleObject;
+    // SAFETY: a plain query.
+    let done = || unsafe { fence.GetCompletedValue() } >= value;
+    if done() {
+        return;
+    }
+    let _noted = crate::stall::doing(crate::stall::Doing::PagingWait, value);
+    let began = std::time::Instant::now();
+    let event = beat_event();
+    // SAFETY: our fence and an event of this thread's, never closed (a late
+    // signal only wakes a later wait early; every wait looks at the fence).
+    let armed = event.is_some_and(|e| unsafe { fence.SetEventOnCompletion(value, e) }.is_ok());
+    beat_wait(
+        done,
+        || match event.filter(|_| armed) {
+            // SAFETY: a live event; a timeout is a beat.
+            Some(e) => unsafe {
+                WaitForSingleObject(e, BEAT.as_millis() as u32);
+            },
+            None => std::thread::sleep(std::time::Duration::from_millis(1)),
+        },
+        || began.elapsed(),
+        || {
+            STALLS.fetch_add(1, Ordering::Relaxed);
+        },
+    );
+    let took = began.elapsed();
+    if took >= SLOW {
+        static SAID: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if said.is_none_or(|at| at.elapsed() >= SAY_EVERY) {
+            *said = Some(std::time::Instant::now());
+            tracing::warn!(
+                ms = took.as_millis() as u64,
+                stalls = paging_stalls(),
+                "residency: a texture waited for the driver to page it into VRAM (the card is likely over its budget); \
+                 far streamed textures are thinned"
+            );
+        }
+    }
+}
+
+/// Sleeps (`sleep`, which may wake early) until `done`; calls `stalled`
+/// once, the first time `elapsed` reaches a [`BEAT`] with the wait not done.
+fn beat_wait(
+    done: impl Fn() -> bool,
+    mut sleep: impl FnMut(),
+    elapsed: impl Fn() -> std::time::Duration,
+    mut stalled: impl FnMut(),
+) {
+    let mut said = false;
+    while !done() {
+        sleep();
+        if !said && elapsed() >= BEAT {
+            said = true;
+            stalled();
+        }
+    }
+}
+
+/// This thread's auto-reset event for paging waits, made once and kept:
+/// closing one with a signal still due could signal a handle reused for
+/// something else. One handle per thread that ever waits here, left open:
+/// those are the long-lived submit, recording and texture threads.
+fn beat_event() -> Option<windows::Win32::Foundation::HANDLE> {
+    thread_local! {
+        static EVENT: Option<windows::Win32::Foundation::HANDLE> =
+            // SAFETY: a plain unnamed auto-reset event.
+            unsafe { windows::Win32::System::Threading::CreateEventW(None, false, false, None) }.ok();
+    }
+    EVENT.with(|e| *e)
 }
 
 /// For the line of `crate::made`: textures made resident asynchronously,
@@ -438,6 +535,50 @@ pub(crate) fn counts() -> [u64; 4] {
         COUNTS[2].load(Ordering::Relaxed),
         COUNTS[3].load(Ordering::Relaxed),
     ]
+}
+
+#[cfg(test)]
+mod beat_tests {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    use super::beat_wait;
+
+    #[test]
+    fn a_wait_past_one_beat_is_counted_once_and_still_waits_to_the_end() {
+        // Done at the 5th look; each sleep is 30 ms of a fake clock.
+        let looks = Cell::new(0);
+        let clock = Cell::new(Duration::ZERO);
+        let stalled = Cell::new(0);
+        beat_wait(
+            || {
+                looks.set(looks.get() + 1);
+                looks.get() >= 5
+            },
+            || clock.set(clock.get() + Duration::from_millis(30)),
+            || clock.get(),
+            || stalled.set(stalled.get() + 1),
+        );
+        assert_eq!(looks.get(), 5, "it waits until done, however long");
+        assert_eq!(stalled.get(), 1, "counted once, at the first beat");
+    }
+
+    #[test]
+    fn a_wait_within_a_beat_is_not_a_stall() {
+        let looks = Cell::new(0);
+        let clock = Cell::new(Duration::ZERO);
+        let stalled = Cell::new(0);
+        beat_wait(
+            || {
+                looks.set(looks.get() + 1);
+                looks.get() >= 2
+            },
+            || clock.set(clock.get() + Duration::from_millis(10)),
+            || clock.get(),
+            || stalled.set(stalled.get() + 1),
+        );
+        assert_eq!(stalled.get(), 0);
+    }
 }
 
 #[cfg(test)]

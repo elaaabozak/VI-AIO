@@ -4793,6 +4793,26 @@ fn table_words_pack_between_aligned_scratch_views() {
 
 /// The most bytes of chunks kept while no list holds them.
 const SPARE_MOST: u64 = 128 << 20;
+/// [`SPARE_MOST`] on a card with a budget under 10 GB
+/// ([`crate::cardmem::tight_budget`]): what an 8 GB card keeps aside for
+/// lists that are not recording is memory the title's textures lack.
+const SPARE_MOST_TIGHT: u64 = 64 << 20;
+
+fn spare_most() -> u64 {
+    if crate::cardmem::tight_budget() { SPARE_MOST_TIGHT } else { SPARE_MOST }
+}
+
+/// Idle chunks are looked at once every this many frames
+/// ([`trim_idle_scratch`]).
+const SPARE_TRIM_EVERY: u64 = 120;
+/// A chunk kept this many frames with no list taking it (about 4 s at
+/// 60 fps) is idle: one taken now and then is never let go, so no list
+/// waits for a chunk to be made again.
+const SPARE_IDLE_FRAMES: u64 = 240;
+/// What one look lets go at most (four full chunks), and the card chunks
+/// it always keeps.
+const SPARE_TRIM_MOST: u64 = 16 << 20;
+const SPARE_TRIM_FLOOR: u64 = 16 << 20;
 
 // Lists share their scratch chunks: a list takes a chunk when it first
 // needs one, a small one first, and gives all of them back when it is
@@ -4838,7 +4858,8 @@ fn scratch_buffer(host: &Host, size: u64) -> Option<(ID3D12Resource, *mut u8, bo
 /// Things of some sizes that nothing holds now, kept for whoever next asks
 /// for one of the same size.
 struct Spare<T> {
-    kept: Vec<(T, u64)>,
+    /// Each with its bytes and the frame it was given back on, oldest first.
+    kept: Vec<(T, u64, u64)>,
     bytes: u64,
 }
 
@@ -4849,20 +4870,80 @@ impl<T> Spare<T> {
 
     /// A kept thing of `size` bytes, the one given last.
     fn take(&mut self, size: u64) -> Option<T> {
-        let at = self.kept.iter().rposition(|(_, s)| *s == size)?;
+        let at = self.kept.iter().rposition(|(_, s, _)| *s == size)?;
         self.bytes -= size;
         Some(self.kept.remove(at).0)
     }
 
-    /// Keeps `thing` (`size` bytes) unless that takes the kept bytes past
-    /// `most`: then it comes back.
-    fn give(&mut self, thing: T, size: u64, most: u64) -> Option<T> {
+    /// Keeps `thing` (`size` bytes, given back on `frame`) unless that takes
+    /// the kept bytes past `most`: then it comes back.
+    fn give(&mut self, thing: T, size: u64, most: u64, frame: u64) -> Option<T> {
         if self.bytes + size > most {
             return Some(thing);
         }
         self.bytes += size;
-        self.kept.push((thing, size));
+        self.kept.push((thing, size, frame));
         None
+    }
+
+    /// Lets go of things `is_card` picks that were kept [`SPARE_IDLE_FRAMES`]
+    /// or more by `now`, oldest first: at most `most` bytes, and never below
+    /// `floor` bytes of such things kept. Returned with their bytes, to be
+    /// freed without the lock.
+    fn trim_idle(&mut self, now: u64, is_card: impl Fn(&T) -> bool, most: u64, floor: u64) -> Vec<(T, u64)> {
+        let mut card: u64 = self.kept.iter().filter(|(t, _, _)| is_card(t)).map(|(_, s, _)| s).sum();
+        let mut budget = most;
+        let mut gone = Vec::new();
+        let mut i = 0;
+        while i < self.kept.len() {
+            let (ref t, size, given) = self.kept[i];
+            let idle = now.saturating_sub(given) >= SPARE_IDLE_FRAMES;
+            if idle && is_card(t) && size <= budget && card.saturating_sub(size) >= floor {
+                let (t, size, _) = self.kept.remove(i);
+                self.bytes -= size;
+                card -= size;
+                budget -= size;
+                gone.push((t, size));
+            } else {
+                i += 1;
+            }
+        }
+        gone
+    }
+}
+
+#[cfg(test)]
+mod spare_trim_tests {
+    use super::*;
+
+    const MB: u64 = 1 << 20;
+
+    #[test]
+    fn only_idle_card_chunks_go_oldest_first_within_the_limits() {
+        let mut spare: Spare<(u32, bool)> = Spare::new();
+        // Four card chunks given on frame 0, one PC chunk, one card chunk
+        // given late (still in use now and then).
+        for i in 0..4 {
+            assert!(spare.give((i, true), 4 * MB, 128 * MB, 0).is_none());
+        }
+        assert!(spare.give((10, false), 4 * MB, 128 * MB, 0).is_none());
+        assert!(spare.give((11, true), 4 * MB, 128 * MB, 300).is_none());
+        // Nothing idle yet.
+        assert!(spare.trim_idle(200, |t| t.1, 16 * MB, 4 * MB).is_empty());
+        // At 400: chunks 0..4 are idle; the floor keeps 8 MiB of card chunks
+        // (chunk 3 and chunk 11), and the PC chunk stays.
+        let gone: Vec<u32> = spare.trim_idle(400, |t| t.1, 16 * MB, 8 * MB).into_iter().map(|(t, _)| t.0).collect();
+        assert_eq!(gone, [0, 1, 2]);
+        assert_eq!(spare.bytes, 12 * MB);
+        assert_eq!(spare.kept.iter().map(|k| k.0.0).collect::<Vec<_>>(), [3, 10, 11]);
+        // One look lets go of no more than its limit.
+        let mut spare: Spare<(u32, bool)> = Spare::new();
+        for i in 0..10 {
+            spare.give((i, true), 4 * MB, 128 * MB, 0);
+        }
+        assert_eq!(spare.trim_idle(1000, |t| t.1, 16 * MB, 0).len(), 4);
+        // Taking still takes the one given last.
+        assert_eq!(spare.take(4 * MB), Some((9, true)));
     }
 }
 
@@ -4900,10 +4981,11 @@ fn give_chunks(chunks: Vec<(Chunk, u64)>) {
         return;
     }
     let mut freed = Vec::new();
+    let (most, frame) = (spare_most(), crate::frame::current());
     {
         let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
         for (chunk, size) in chunks {
-            match spare.give(chunk, size, SPARE_MOST) {
+            match spare.give(chunk, size, most, frame) {
                 None => {
                     ALIVE[3].fetch_add(1, Ordering::Relaxed);
                     ALIVE[4].fetch_add(size, Ordering::Relaxed);
@@ -4919,6 +5001,73 @@ fn give_chunks(chunks: Vec<(Chunk, u64)>) {
     // Freed outside the lock.
     drop(freed);
 }
+
+/// `VI_SCRATCH_TRIM=0`: idle scratch chunks are kept up to [`SPARE_MOST`],
+/// as before. On unless set.
+fn scratch_trim_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = viengine_core::switch::asked("VI_SCRATCH_TRIM") != Some(false);
+        if !on {
+            tracing::info!("scratch memory: idle chunks are kept (VI_SCRATCH_TRIM=0)");
+        }
+        on
+    })
+}
+
+/// Once every [`SPARE_TRIM_EVERY`] frames, while the card's use is past its
+/// target: lets go of scratch chunks in the card's memory that no list took
+/// for [`SPARE_IDLE_FRAMES`] (at most [`SPARE_TRIM_MOST`] a look, keeping
+/// [`SPARE_TRIM_FLOOR`]). The chunks are freed on a thread of their own, so
+/// the title's thread never waits for the driver. Nothing happens while the
+/// card has room, so a card with room never makes a chunk again.
+pub(crate) fn trim_idle_scratch(frame: u64) {
+    if frame == 0 || frame % SPARE_TRIM_EVERY != 0 || !scratch_trim_on() {
+        return;
+    }
+    let over = crate::cardmem::last_figures().is_some_and(|f| f.budget != 0 && f.used > f.target());
+    if !over {
+        return;
+    }
+    let gone = SPARE.lock().unwrap_or_else(|e| e.into_inner()).trim_idle(frame, |c: &Chunk| c.card, SPARE_TRIM_MOST, SPARE_TRIM_FLOOR);
+    if gone.is_empty() {
+        return;
+    }
+    let bytes: u64 = gone.iter().map(|(_, s)| s).sum();
+    ALIVE[1].fetch_sub(gone.len() as u64, Ordering::Relaxed);
+    ALIVE[2].fetch_sub(bytes, Ordering::Relaxed);
+    ALIVE[3].fetch_sub(gone.len() as u64, Ordering::Relaxed);
+    ALIVE[4].fetch_sub(bytes, Ordering::Relaxed);
+    SCRATCH_TRIMMED.fetch_add(bytes, Ordering::Relaxed);
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !SAID.swap(true, Ordering::Relaxed) {
+        tracing::info!(chunks = gone.len(), mib = bytes >> 20, "scratch memory: idle chunks let go, the card being past its target (said once)");
+    }
+    static FREER: OnceLock<Option<std::sync::mpsc::Sender<Vec<(Chunk, u64)>>>> = OnceLock::new();
+    let freer = FREER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<(Chunk, u64)>>();
+        std::thread::Builder::new()
+            .name("vi-scratch-free".into())
+            .spawn(move || {
+                for chunks in rx {
+                    drop(chunks);
+                }
+            })
+            .ok()
+            .map(|_| tx)
+    });
+    match freer {
+        Some(tx) => {
+            if let Err(e) = tx.send(gone) {
+                drop(e.0);
+            }
+        }
+        None => drop(gone),
+    }
+}
+
+/// Bytes of idle scratch chunks let go so far ([`trim_idle_scratch`]).
+pub(crate) static SCRATCH_TRIMMED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// What the host keeps for copies in the card's own memory
 /// ([`crate::shadow::cards`]): three lists of ours and the compare.
@@ -8605,6 +8754,15 @@ impl Host {
 
     /// The card's clock ([`CARD_CLOCK_US`]), made at the first send.
     fn card_clock(&self) -> Option<&'static CardClock> {
+        // These fences and four observers measure queue occupancy only.
+        static MEASURE: OnceLock<bool> = OnceLock::new();
+        if !*MEASURE.get_or_init(|| {
+            viengine_core::logging::enabled()
+                || crate::overlay::perf::size() == crate::overlay::perf::Size::Medium
+                || std::env::var_os("VI_BENCHMARK").is_some()
+        }) {
+            return None;
+        }
         static CLOCK: OnceLock<Option<CardClock>> = OnceLock::new();
         static WATCH: std::sync::Once = std::sync::Once::new();
         let clock = CLOCK

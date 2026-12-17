@@ -290,7 +290,39 @@ fn vi_environment() {
     }
 }
 
+/// VIEngine.exe opened on its own (from Explorer, no arguments): it is started by VI Launcher, which
+/// gives it the game, the settings and the session. Says so instead of a console that closes at once.
+#[cfg(windows)]
+fn not_from_launcher() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let text =
+        wide("VIEngine.exe cannot be started on its own.\n\nOpen VI Launcher and press Play.");
+    let title = wide("VI-Engine");
+    // SAFETY: both strings end with a NUL and outlive the call; no owner window.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        )
+    };
+}
+#[cfg(not(windows))]
+fn not_from_launcher() {
+    eprintln!("VIEngine cannot be started on its own: open VI Launcher and press Play.");
+}
+
 fn main() -> Result<()> {
+    if std::env::args_os().len() <= 1 {
+        not_from_launcher();
+        return Ok(());
+    }
     vi_environment();
     agility::choose();
     viengine_core::logging::init();

@@ -41,19 +41,6 @@ impl Session {
         }
     }
 
-    fn minutes(&self, now: Instant) -> Minutes {
-        let elapsed = now.saturating_duration_since(self.started).as_secs();
-        Minutes {
-            session: elapsed / 60,
-            total: self.known.load(Ordering::Acquire).then(|| {
-                self.previous
-                    .load(Ordering::Relaxed)
-                    .saturating_add(elapsed)
-                    / 60
-            }),
-        }
-    }
-
     fn save(&self, elapsed: u64) -> io::Result<()> {
         // Let two ordinary exits finish their writes, but do not wait for a
         // suspended peer or an in-flight checkpoint during forced shutdown.
@@ -158,16 +145,6 @@ pub(crate) fn checkpoint() {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Minutes {
-    pub session: u64,
-    pub total: Option<u64>,
-}
-
-pub(crate) fn minutes(now: Instant) -> Option<Minutes> {
-    Some(SESSION.get()?.minutes(now))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,14 +235,6 @@ mod tests {
         assert_eq!(next.previous.load(Ordering::Relaxed), 104);
         fs::write(&path, "broken").unwrap();
         let unreadable = Session::open(path.clone());
-        let now = unreadable.started + Duration::from_secs(120);
-        assert_eq!(
-            unreadable.minutes(now),
-            Minutes {
-                session: 2,
-                total: None
-            }
-        );
         assert!(unreadable.save(120).is_err());
         assert!(next.save(10).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "broken");
@@ -274,13 +243,6 @@ mod tests {
         assert_eq!(read_total(&path).unwrap(), 116);
         unreadable.save(120).unwrap();
         assert_eq!(read_total(&path).unwrap(), 236);
-        assert_eq!(
-            unreadable.minutes(now),
-            Minutes {
-                session: 2,
-                total: Some(3)
-            }
-        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

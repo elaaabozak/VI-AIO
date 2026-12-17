@@ -57,6 +57,16 @@ pub(crate) fn opt_release_held() -> bool {
     )
 }
 
+/// A texture's paging wait past one heartbeat on a card at its target
+/// (`crate::residency`, `crate::cardmem`): the streaming pressure raises at
+/// once (`VI_PAGING_SHED`, default on). From vodka-rdna #213
+/// (GPL-3.0-or-later).
+#[inline]
+pub(crate) fn paging_shed() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "VI_PAGING_SHED", "shed VRAM at once after a paging stall")
+}
+
 /// Whether to install the title's native fence wait detour on supported builds.
 pub fn opt_fence_wait() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();

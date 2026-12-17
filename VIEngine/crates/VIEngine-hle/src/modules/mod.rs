@@ -31,6 +31,7 @@ pub mod placement;
 pub mod speech;
 pub mod storage;
 pub mod theme;
+mod title_locale;
 pub mod waits;
 pub mod xasync;
 pub mod xg;
@@ -73,6 +74,7 @@ pub(crate) fn all_with(title_memory: bool) -> Vec<HleModule> {
         xmem::module(),
         xsystem::module(),
     ];
+    all.extend(title_locale::module());
     if title_memory {
         all.push(xmem::release_module());
     }

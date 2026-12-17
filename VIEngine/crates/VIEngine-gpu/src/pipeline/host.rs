@@ -578,7 +578,7 @@ pub(crate) struct HostPipeline {
     pub(crate) mesh: bool,
     pub(crate) pso: ID3D12PipelineState,
     pub(crate) root: ID3D12RootSignature,
-    /// Vertex, then pixel stage, or the compute stage.
+    /// Vertex or mesh, optional pixel, optional geometry, or the compute stage.
     pub(crate) stages: Vec<Stage>,
     /// The vertex buffer slots it reads (bit per slot).
     pub(crate) slots: u32,
@@ -705,19 +705,28 @@ impl HostPipeline {
         if compute.is_none()
             && shaders
                 .iter()
-                .any(|s| !matches!(s.stage, "vertex" | "pixel" | "mesh"))
+                .any(|s| !matches!(s.stage, "vertex" | "pixel" | "mesh" | "geometry"))
         {
             return refuse(
-                "only vertex, mesh, pixel and compute stages are translated",
+                "only vertex, geometry, mesh, pixel and compute stages are translated",
                 shaders,
             );
         }
         let mesh = find("mesh");
+        let geometry = find("geometry");
+        if let Some(gs) = geometry {
+            if mesh.is_some() || shaders.iter().filter(|s| s.stage == "geometry").count() != 1
+                || !g.is_some_and(|state| state.topology == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE)
+                || translation(gs, false)?.host.stage != viengine_shader::HwStage::Gs
+            {
+                return refuse("geometry requires a vertex pipeline with triangle input", shaders);
+            }
+        }
         if quad && compute.is_some() {
             return refuse("a quad mask variant of a compute pipeline", shaders);
         }
         // The variant's pixel stage where the pipeline has none.
-        let quad_stage = match (quad, find("pixel"), mesh.or(find("vertex"))) {
+        let quad_stage = match (quad, find("pixel"), geometry.or(mesh).or(find("vertex"))) {
             (true, None, Some(first)) => Some(super::quad_mask_stage(first, false)?),
             _ => None,
         };
@@ -733,6 +742,7 @@ impl HostPipeline {
             let mut stages = vec![first];
             stages.extend(find("pixel").map(|ps| (ps, D3D12_SHADER_VISIBILITY_PIXEL, quad)));
             stages.extend(quad_stage.as_ref().map(|ps| (ps, D3D12_SHADER_VISIBILITY_PIXEL, false)));
+            stages.extend(geometry.map(|gs| (gs, D3D12_SHADER_VISIBILITY_GEOMETRY, false)));
             stages
         };
         if mesh.is_some() && !mesh_shaders {
@@ -741,8 +751,9 @@ impl HostPipeline {
         for &(s, _, quad) in &stages {
             translation(s, quad)?;
         }
-        // The synthetic pixel stage is last, after the first stage it matches.
-        let quad_stage_index = quad_stage.as_ref().map(|_| stages.len() - 1);
+        // Binding order is vertex/mesh, optional pixel, optional geometry.
+        let quad_stage_index = quad_stage.as_ref().map(|_| 1usize);
+        let producer = if geometry.is_some() { stages.len() - 1 } else { 0 };
         let try_build = |build_stages, fallbacks| {
             Self::build_once(
                 device,
@@ -781,9 +792,9 @@ impl HostPipeline {
                     return None;
                 }
                 // The synthetic pixel stage's input signature came from the
-                // first stage. Rebuild it when that stage uses its fallback.
-                let fallback_quad_stage = if quad_stage_index.is_some() && fallbacks[0] {
-                    Some(super::quad_mask_stage(stages[0].0, true)?)
+                // last pre-raster stage. Rebuild it if that stage changes.
+                let fallback_quad_stage = if quad_stage_index.is_some() && fallbacks[producer] {
+                    Some(super::quad_mask_stage(stages[producer].0, true)?)
                 } else {
                     None
                 };
@@ -1120,6 +1131,7 @@ impl HostPipeline {
         // that completes each one from the three vertices the vertex
         // shader made. Without it (refused here or by the host) the draws
         // fall back on what `draw` does for rectangles.
+        let gs_index = stages.iter().position(|&(_, v, _)| v == D3D12_SHADER_VISIBILITY_GEOMETRY);
         let mut rect_gs = None;
         if g.topology.0 == RECTANGLES {
             let ps = bound.get(1).map(Stage::translated);
@@ -1133,8 +1145,8 @@ impl HostPipeline {
             // SAFETY: a borrowed pointer the description never releases.
             pRootSignature: unsafe { std::mem::transmute_copy(&root) },
             VS: code(0),
-            PS: code(1),
-            GS: rect_gs.as_ref().map_or(D3D12_SHADER_BYTECODE::default(), |gs| {
+            PS: if gs_index == Some(1) { D3D12_SHADER_BYTECODE::default() } else { code(1) },
+            GS: rect_gs.as_ref().map_or_else(|| gs_index.map_or_else(D3D12_SHADER_BYTECODE::default, code), |gs| {
                 D3D12_SHADER_BYTECODE {
                     pShaderBytecode: gs.as_ptr().cast(),
                     BytecodeLength: gs.len(),
@@ -1171,6 +1183,13 @@ impl HostPipeline {
                 &[dxil(0), dxil(1), &gs[..]],
                 &state,
             ),
+            None if gs_index.is_some() => super::blobs::name(
+                "graphics geometry",
+                &root_blob,
+                &places,
+                &[dxil(0), dxil(1), dxil(2)],
+                &state,
+            ),
             None => {
                 super::blobs::name("graphics", &root_blob, &places, &[dxil(0), dxil(1)], &state)
             }
@@ -1195,7 +1214,7 @@ impl HostPipeline {
         let made = with_rect_fallback(
             rect_gs.is_some(),
             |with_gs| {
-                if !with_gs {
+                if !with_gs && gs_index.is_none() {
                     desc.GS = D3D12_SHADER_BYTECODE::default();
                 }
                 make(&desc, &name(rect_gs.as_ref().filter(|_| with_gs)))
@@ -1615,6 +1634,7 @@ pub(crate) fn root_cost(params: &[D3D12_ROOT_PARAMETER1]) -> (u32, u32) {
     let mut vs = 0u32;
     let mut ms = 0u32;
     let mut ps = 0u32;
+    let mut gs = 0u32;
     for p in params {
         // SAFETY: `ParameterType` selects the active union field.
         let cost = unsafe {
@@ -1630,13 +1650,11 @@ pub(crate) fn root_cost(params: &[D3D12_ROOT_PARAMETER1]) -> (u32, u32) {
             D3D12_SHADER_VISIBILITY_VERTEX => vs += cost,
             D3D12_SHADER_VISIBILITY_MESH => ms += cost,
             D3D12_SHADER_VISIBILITY_PIXEL => ps += cost,
-            // Translated pipelines give geometry, hull, domain and
-            // amplification no root parameter of their own, so the
-            // per-stage maximum leaves them out; they still count in `total`.
+            D3D12_SHADER_VISIBILITY_GEOMETRY => gs += cost,
             _ => {}
         }
     }
-    let most = all + vs.max(ms).max(ps);
+    let most = all + vs.max(ms).max(ps).max(gs);
     (total, most)
 }
 
@@ -2007,6 +2025,59 @@ mod replacement_fallback_tests {
             super::super::quad_mask_source(&vertex, true).unwrap().host.dxil,
             fallback_dxil
         );
+    }
+
+    #[test]
+    #[ignore = "requires VI_SHADER_ARCHIVE, dxil.dll and a Shader Model 6.6 device"]
+    fn voxel_geometry_dxil_and_pipelines() {
+        let data = std::fs::read(std::env::var_os("VI_SHADER_ARCHIVE").unwrap()).unwrap();
+        let mut vs = Vec::new();
+        let mut gs = Vec::new();
+        for r in viengine_game::sgd5::records(&data) {
+            let Some(name) = r.name else { continue };
+            if let Some(key) = name.strip_prefix("VS_VoxelizeGeneric_") {
+                vs.push((key, r));
+            } else if let Some(key) = name.strip_prefix("GS_VoxelizeGeneric_") {
+                gs.push((key, r));
+            }
+        }
+        // Names repeat. Use archive order within each stage and verify each pair.
+        assert_eq!((vs.len(), gs.len()), (195, 195));
+        let mut validator = viengine_shader::emit::validator::Validator::load(None).expect("DXIL validator");
+        let mut device: Option<ID3D12Device> = None;
+        // SAFETY: default adapter and a valid device output.
+        unsafe { D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device) }.expect("D3D12 device");
+        let device = device.unwrap();
+        let mut state = GraphicsState::default();
+        state.topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        state.depth.DepthEnable = false.into();
+        state.depth.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        let mut seen = std::collections::HashSet::new();
+        for ((key, vertex), (other, geometry)) in vs.into_iter().zip(gs) {
+            assert_eq!(key, other);
+            let bytes = geometry.unpack().unwrap();
+            assert!(seen.insert(blake3::hash(&bytes)));
+            let vertex = super::super::shader("vertex", &vertex.unpack().unwrap());
+            let geometry = super::super::shader("geometry", &bytes);
+            let t = geometry.translated().expect("geometry translation");
+            assert!(!t.replaced);
+            assert_eq!(t.host.stage, HwStage::Gs);
+            assert_eq!(t.used.len(), 2);
+            let mut dxil = t.host.dxil.clone();
+            validator.validate(&mut dxil).unwrap_or_else(|e| panic!("{key} {}: {e}", geometry.hash));
+            let shaders = [vertex, geometry];
+            for quad in [false, true] {
+                let pso = HostPipeline::make_on(
+                    &device, false, false, false, || {}, &shaders, Some(&state), quad,
+                )
+                .unwrap_or_else(|| panic!("D3D12 refused pair {} ({key}, quad={quad})", seen.len()));
+                assert_eq!(pso.stages.len(), 2 + usize::from(quad));
+                assert_eq!(pso.stages.last().unwrap().translated().host.stage, HwStage::Gs);
+                if quad {
+                    assert_eq!(pso.stages[1].translated().host.stage, HwStage::Ps);
+                }
+            }
+        }
     }
 
     #[test]
