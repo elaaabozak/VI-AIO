@@ -2780,6 +2780,9 @@ fn switch(
             });
         }
     }
+    if generator == Generator::Mvfg {
+        crate::mvfg::prepare_async(&host.device);
+    }
     GENERATED_EACH.store(wanted, Relaxed);
     RUNNING.store(generator.index() as u32 + 1, Relaxed);
     tracing::info!(
@@ -2837,11 +2840,13 @@ pub(crate) fn present(
     TITLE_FRAMES.fetch_add(1, Relaxed);
     let now = Instant::now();
     if let Some(last) = p.last.replace(now) {
+        let previous = p.step;
         p.step = now.duration_since(last);
-        // Half the last step and half the one before: one long frame does
-        // not double the next frame's steps.
-        let step = clamp_step(p.step);
-        p.interval = (p.interval + step) / 2;
+        p.interval = if generator == Generator::Mvfg && each >= 3 && !p.anew {
+            mvfg_interval(p.interval, previous, p.step)
+        } else {
+            (p.interval + clamp_step(p.step)) / 2
+        };
     }
     let inputs = held(&SUBMITTED).take();
     // Why this frame is presented as it is, if it is.
@@ -3248,6 +3253,36 @@ fn anchor_poll(most: Duration, took: Duration) -> Duration {
         Some(left) if !left.is_zero() => left.min(half_ms),
         _ => half_ms,
     }
+}
+
+/// Average adjacent short/long presents before filtering the schedule. Keep the
+/// real step for camera evaluation. Do not feed a long stall into two updates.
+fn mvfg_interval(interval: Duration, previous: Duration, current: Duration) -> Duration {
+    let step = clamp_step(current);
+    let sample = if previous < interval * 2 && current < interval * 2
+        && ((previous < interval && current > interval) || (current < interval && previous > interval))
+    {
+        (clamp_step(previous) + step) / 2
+    } else {
+        step
+    };
+    (interval + sample) / 2
+}
+
+#[cfg(test)]
+#[test]
+fn mvfg_interval_handles_alternation_and_stalls() {
+    let ms = Duration::from_millis;
+    let mut interval = ms(22);
+    for (prev, next) in [(6, 38), (38, 6)].into_iter().cycle().take(100) {
+        interval = mvfg_interval(interval, ms(prev), ms(next));
+        assert_eq!(interval, ms(22));
+    }
+    assert_eq!(mvfg_interval(ms(22), ms(22), ms(22)), ms(22));
+    assert_eq!(mvfg_interval(ms(22), ms(18), ms(14)), ms(18));
+    assert_eq!(mvfg_interval(ms(22), ms(26), ms(32)), ms(27));
+    assert_eq!(mvfg_interval(ms(22), ms(500), ms(16)), ms(19));
+    assert_eq!(mvfg_interval(ms(22), ms(16), ms(500)), ms(91));
 }
 
 /// Clamps a measured title frame step before smoothing into `Presenting::interval`.

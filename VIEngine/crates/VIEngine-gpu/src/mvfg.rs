@@ -143,8 +143,25 @@ unsafe impl Send for Shared {}
 // SAFETY: as above.
 unsafe impl Sync for Shared {}
 
+static SHARED: OnceLock<Result<Shared, String>> = OnceLock::new();
+
+/// Start only after MVFG is selected. The normal first-use path shares this
+/// initializer and still works if the OS cannot start the worker.
+pub(crate) fn prepare_async(device: &ID3D12Device) {
+    static START: std::sync::Once = std::sync::Once::new();
+    START.call_once(|| {
+        if SHARED.get().is_some() {
+            return;
+        }
+        let device = device.clone();
+        let _ = std::thread::Builder::new().name("VIEngine-mvfg-prepare".into()).spawn(move || {
+            // The context reports initialization errors through the normal fallback.
+            let _ = shared(&device);
+        });
+    });
+}
+
 fn shared(device: &ID3D12Device) -> Result<&'static Shared, String> {
-    static SHARED: OnceLock<Result<Shared, String>> = OnceLock::new();
     SHARED.get_or_init(|| Shared::new(device)).as_ref().map_err(Clone::clone)
 }
 
@@ -266,7 +283,6 @@ pub(crate) struct Context {
     dilated: ID3D12Resource,
     keys: ID3D12Resource,
     levels: Vec<ID3D12Resource>,
-    level_size: Vec<[u32; 2]>,
     history: Mutex<History>,
     /// The card memory it took, in bytes.
     pub(crate) memory: u64,
@@ -360,14 +376,12 @@ impl Context {
         };
         let keys = make_resource(&keys_desc, state, "the scatter keys")?;
         let mut levels = Vec::with_capacity(LEVELS + 1);
-        let mut level_size = Vec::with_capacity(LEVELS + 1);
         let mut s = render;
         for l in 0..=LEVELS {
             if l > 0 {
                 s = [s[0].div_ceil(2).max(1), s[1].div_ceil(2).max(1)];
             }
             levels.push(make_resource(&texture_desc(s, DXGI_FORMAT_R16G16B16A16_FLOAT, uav), state, "a motion level")?);
-            level_size.push(s);
         }
         let picture = make_resource(&texture_desc(size, format, D3D12_RESOURCE_FLAG_NONE), HISTORY_REST, "the picture before")?;
         let memory = 8 * u64::from(render[0]) * u64::from(render[1]) * 2 + elements * 4 + 4 * u64::from(size[0]) * u64::from(size[1]);
@@ -378,7 +392,6 @@ impl Context {
             dilated,
             keys,
             levels,
-            level_size,
             history: Mutex::new(History {
                 picture,
                 depth: None,
@@ -417,19 +430,24 @@ impl Context {
             d.Flags &= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
             d
         };
-        let fits = |ours: &Option<ID3D12Resource>, theirs: &ID3D12Resource| {
+        let depth_desc = like(f.depth);
+        let vectors_desc = like(f.vectors);
+        let fits = |ours: &Option<ID3D12Resource>, b: &D3D12_RESOURCE_DESC| {
             ours.as_ref().is_some_and(|o| {
-                // SAFETY: live resources.
-                let (a, b) = unsafe { (o.GetDesc(), theirs.GetDesc()) };
+                // SAFETY: the history lock keeps this resource alive.
+                let a = unsafe { o.GetDesc() };
                 (a.Width, a.Height, a.Format) == (b.Width, b.Height, b.Format)
             })
         };
-        if !fits(&history.depth, f.depth) || !fits(&history.vectors, f.vectors) {
-            history.depth = Some(make_resource(&like(f.depth), HISTORY_REST, "the depth before")?);
-            history.vectors = Some(make_resource(&like(f.vectors), HISTORY_REST, "the motion vectors before")?);
+        if !fits(&history.depth, &depth_desc) || !fits(&history.vectors, &vectors_desc) {
+            // Replace the pair only when both allocations succeeded.
+            let depth = make_resource(&depth_desc, HISTORY_REST, "the depth before")?;
+            let vectors = make_resource(&vectors_desc, HISTORY_REST, "the motion vectors before")?;
+            history.depth = Some(depth);
+            history.vectors = Some(vectors);
             history.valid = false;
         }
-        let (Some(depth_a), Some(vectors_a)) = (history.depth.clone(), history.vectors.clone()) else {
+        let (Some(depth_a), Some(vectors_a)) = (&history.depth, &history.vectors) else {
             return Err("no copies of the frame before".to_owned());
         };
         let show_b = !history.valid || f.reset;
@@ -482,20 +500,17 @@ impl Context {
             // SAFETY: a live resource and a slot of our heap.
             unsafe { device.CreateUnorderedAccessView(resource, None::<&ID3D12Resource>, Some(&desc), at) };
         };
-        let format_of = |r: &ID3D12Resource| {
-            // SAFETY: a live resource.
-            unsafe { r.GetDesc() }.Format
-        };
-        let mut tables = Vec::with_capacity(count);
-        for k in 0..count {
+        let mut tables = [D3D12_GPU_DESCRIPTOR_HANDLE::default(); MOST as usize];
+        let tables = &mut tables[..count];
+        for (k, table) in tables.iter_mut().enumerate() {
             let slot = (first + k as u32) % TABLES * TABLE;
             let cpu = |at: u32| D3D12_CPU_DESCRIPTOR_HANDLE { ptr: shared.cpu + ((slot + at) * shared.step) as usize };
             srv(&history.picture, f.format, cpu(0));
             srv(f.picture, f.format, cpu(1));
-            srv(f.depth, format_of(f.depth), cpu(2));
-            srv(f.vectors, format_of(f.vectors), cpu(3));
-            srv(&depth_a, format_of(&depth_a), cpu(4));
-            srv(&vectors_a, format_of(&vectors_a), cpu(5));
+            srv(f.depth, depth_desc.Format, cpu(2));
+            srv(f.vectors, vectors_desc.Format, cpu(3));
+            srv(depth_a, depth_desc.Format, cpu(4));
+            srv(vectors_a, vectors_desc.Format, cpu(5));
             uav_tex(&self.dilated, DXGI_FORMAT_R16G16B16A16_FLOAT, cpu(6));
             let keys = D3D12_UNORDERED_ACCESS_VIEW_DESC {
                 Format: DXGI_FORMAT_R32_UINT,
@@ -514,9 +529,11 @@ impl Context {
                 uav_tex(level, DXGI_FORMAT_R16G16B16A16_FLOAT, cpu(8 + l as u32));
             }
             uav_tex(&f.outputs[k], write_format(f.format), cpu(15));
-            tables.push(D3D12_GPU_DESCRIPTOR_HANDLE { ptr: shared.gpu + u64::from(slot * shared.step) });
+            table.ptr = shared.gpu + u64::from(slot * shared.step);
         }
 
+        // The context can outlive a change of render size. Match the active HLSL grid.
+        let level_size = |l: usize| base.rsz.map(|size| size.div_ceil(1u32 << l));
         let groups = |s: [u32; 2]| (s[0].div_ceil(8), s[1].div_ceil(8));
         let all_uav = D3D12_RESOURCE_BARRIER {
             Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
@@ -529,16 +546,37 @@ impl Context {
         // resources that live at least as long as the list (the context's, kept by the caller until its lists have
         // run; the caller's inputs and pictures, likewise).
         unsafe {
-            let dispatch = |pass: usize, table: D3D12_GPU_DESCRIPTOR_HANDLE, c: &Constants, size: [u32; 2]| {
-                list.SetPipelineState(&shared.pipelines[pass]);
-                list.SetComputeRoot32BitConstants(0, CONSTANTS, (c as *const Constants).cast(), 0);
-                list.SetComputeRootDescriptorTable(1, table);
+            // Root signature and heap stay fixed throughout this batch.
+            // Only interpolation time and pyramid level vary within the batch.
+            const TIME_WORD: u32 = (std::mem::offset_of!(Constants, t) / 4) as u32;
+            const LEVEL_WORD: u32 = (std::mem::offset_of!(Constants, level) / 4) as u32;
+            let mut active = base;
+            let mut active_pass = None;
+            let mut active_table = None;
+            let mut dispatch = |pass: usize, table: D3D12_GPU_DESCRIPTOR_HANDLE, c: &Constants, size: [u32; 2]| {
+                if active_pass != Some(pass) {
+                    list.SetPipelineState(&shared.pipelines[pass]);
+                    active_pass = Some(pass);
+                }
+                if active.t != c.t {
+                    list.SetComputeRoot32BitConstant(0, c.t.to_bits(), TIME_WORD);
+                    active.t = c.t;
+                }
+                if active.level != c.level {
+                    list.SetComputeRoot32BitConstant(0, c.level, LEVEL_WORD);
+                    active.level = c.level;
+                }
+                if active_table != Some(table.ptr) {
+                    list.SetComputeRootDescriptorTable(1, table);
+                    active_table = Some(table.ptr);
+                }
                 let (x, y) = groups(size);
                 list.Dispatch(x, y, 1);
                 list.ResourceBarrier(std::slice::from_ref(&all_uav));
             };
             list.SetDescriptorHeaps(&[Some(shared.views.clone())]);
             list.SetComputeRootSignature(&shared.root);
+            list.SetComputeRoot32BitConstants(0, CONSTANTS, (&base as *const Constants).cast(), 0);
             if !show_b {
                 dispatch(PREP, tables[0], &base, f.render);
             }
@@ -546,36 +584,41 @@ impl Context {
                 let mut c = base;
                 c.t = (k + 1) as f32 / (count + 1) as f32;
                 if !show_b {
-                    dispatch(CLEAR, table, &c, f.render);
+                    if k != 0 {
+                        dispatch(CLEAR, table, &c, f.render);
+                    }
                     dispatch(KEYS, table, &c, f.render);
                     dispatch(SCATTER, table, &c, f.render);
                     for l in 0..LEVELS {
                         c.level = l as u32;
-                        dispatch(DOWN, table, &c, self.level_size[l + 1]);
+                        dispatch(DOWN, table, &c, level_size(l + 1));
                     }
                     for l in (0..LEVELS).rev() {
                         c.level = l as u32;
-                        dispatch(UP, table, &c, self.level_size[l]);
+                        dispatch(UP, table, &c, level_size(l));
                     }
                     c.level = 0;
                 }
                 dispatch(RESOLVE, table, &c, f.size);
             }
-            // This frame becomes the frame before.
-            let copy = |from: &ID3D12Resource, to: &ID3D12Resource| {
-                list.ResourceBarrier(&[
-                    transition(from, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE),
-                    transition(to, HISTORY_REST, D3D12_RESOURCE_STATE_COPY_DEST),
-                ]);
-                list.CopyResource(to, from);
-                list.ResourceBarrier(&[
-                    transition(from, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
-                    transition(to, D3D12_RESOURCE_STATE_COPY_DEST, HISTORY_REST),
-                ]);
+            // The three independent history copies share the same synchronization points.
+            let copies = [(f.picture, &history.picture), (f.depth, depth_a), (f.vectors, vectors_a)];
+            let barriers = |restore: bool| -> [D3D12_RESOURCE_BARRIER; 6] {
+                std::array::from_fn(|i| {
+                    let (src, dst) = copies[i / 2];
+                    let (resource, rest, copy) = if i % 2 == 0 {
+                        (src, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE)
+                    } else {
+                        (dst, HISTORY_REST, D3D12_RESOURCE_STATE_COPY_DEST)
+                    };
+                    if restore { transition(resource, copy, rest) } else { transition(resource, rest, copy) }
+                })
             };
-            copy(f.picture, &history.picture);
-            copy(f.depth, &depth_a);
-            copy(f.vectors, &vectors_a);
+            list.ResourceBarrier(&barriers(false));
+            for (src, dst) in copies {
+                list.CopyResource(dst, src);
+            }
+            list.ResourceBarrier(&barriers(true));
         }
         history.render = f.render;
         history.vectors_scale = f.vectors_scale;

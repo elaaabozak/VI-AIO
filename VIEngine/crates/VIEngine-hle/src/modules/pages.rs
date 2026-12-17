@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::Foundation::{RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
     ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, CreateFontW, DEFAULT_CHARSET,
-    DIB_RGB_COLORS, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, FW_BOLD, FW_NORMAL,
-    GdiFlush, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    DIB_RGB_COLORS, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW,
+    FW_BOLD, FW_NORMAL, GdiFlush, GetTextExtentPoint32W, HFONT, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +32,42 @@ pub enum Kind {
     Text { text: String, size: f32, bold: bool, align: Align },
 }
 
+/// What a rectangle is, inside its place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shape {
+    #[default]
+    Box,
+    Heart,
+    Bolt,
+    /// A triangle that points down.
+    Caret,
+    Shield,
+}
+
+/// How an element is drawn, past its kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    /// Higher ones are drawn over lower ones, whatever came first.
+    pub layer: i32,
+    /// The colour at its right end, or at its bottom (`down`).
+    pub to: Option<[u8; 4]>,
+    pub down: bool,
+    /// Only its edge, this thick: a part of the output's height.
+    pub line: f32,
+    /// Fades out over this much from its edge: a glow.
+    pub soft: f32,
+    pub shape: Shape,
+    /// A text in the titles' narrow font.
+    pub title: bool,
+    /// A text in the middle of its height, on one line.
+    pub middle: bool,
+    /// A picture turned clockwise by this much (radians) around a point of the output.
+    pub turn: f32,
+    pub pivot: [f32; 2],
+    /// The corners of a picture's clip, a part of the output's height.
+    pub round: f32,
+}
+
 /// Sizes are parts of the output: `place` is x, y, width and height, a
 /// text's size and a rectangle's corners parts of its height.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,13 +76,14 @@ pub struct Element {
     pub place: [f32; 4],
     /// Red, green, blue and how solid.
     pub colour: [u8; 4],
+    pub look: Look,
 }
 
 /// The most elements of one resource, and how often the picture is painted.
 const MOST: usize = 256;
 const EVERY: Duration = Duration::from_millis(50);
 
-/// By resource and name, each with its number: later ones are drawn over earlier ones.
+/// By resource and name, each with its number: in a layer, later ones are drawn over earlier ones.
 static ELEMENTS: Mutex<BTreeMap<(String, String), (u64, Element)>> = Mutex::new(BTreeMap::new());
 static CHANGED: AtomicBool = AtomicBool::new(false);
 static NUMBER: AtomicU64 = AtomicU64::new(0);
@@ -61,9 +98,59 @@ pub fn image_view(resource:&str,id:&str,rect:[f32;4],clip:bool)->bool {
     let mut all=elements();
     let Some((_,e))=all.get_mut(&(resource.into(),id.into())) else{return false};
     let Kind::Image{clip:bounds,..}=&mut e.kind else{return false};
-    if clip {*bounds=Some(rect)} else {e.place=rect}
-    CHANGED.store(true,Ordering::Relaxed);
+    let changed=if clip {bounds.replace(rect)!=Some(rect)} else {std::mem::replace(&mut e.place,rect)!=rect};
+    if changed {CHANGED.store(true,Ordering::Relaxed)}
     true
+}
+
+/// Turns a picture clockwise around a point of the output, and rounds its clip's corners.
+pub fn image_turn(resource: &str, id: &str, turn: f32, pivot: [f32; 2], round: f32) -> bool {
+    let mut all = elements();
+    let Some((_, e)) = all.get_mut(&(resource.into(), id.into())) else { return false };
+    if !matches!(e.kind, Kind::Image { .. }) {
+        return false;
+    }
+    let look = Look { turn, pivot, round, ..e.look };
+    if std::mem::replace(&mut e.look, look) != look {
+        CHANGED.store(true, Ordering::Relaxed);
+    }
+    true
+}
+
+/// The largest side of a picture given as a file, and of all pictures together, in pixels.
+const PICTURE: u32 = 2048;
+const PIXELS: usize = 16 * 1024 * 1024;
+
+/// A .jpg or .png file's pixels, decoded by Windows.
+pub fn decode(file: &[u8]) -> Option<(usize, usize, Vec<[u8; 4]>)> {
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
+        WICDecodeMetadataCacheOnDemand,
+    };
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+    // Only these two: what a server sends is not trusted with Windows' other decoders.
+    if !(file.starts_with(&[0xFF, 0xD8, 0xFF]) || file.starts_with(b"\x89PNG\r\n\x1a\n")) {
+        return None;
+    }
+    // SAFETY: COM objects of this thread, used and released here; the buffers are ours, their sizes given.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = factory.CreateStream().ok()?;
+        stream.InitializeFromMemory(file).ok()?;
+        let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0, 0);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 || w > PICTURE || h > PICTURE {
+            return None;
+        }
+        let pixels = factory.CreateFormatConverter().ok()?;
+        pixels.Initialize(&frame, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
+        let mut out = vec![[0u8; 4]; w as usize * h as usize];
+        pixels.CopyPixels(std::ptr::null(), w * 4, out.as_flattened_mut()).ok()?;
+        Some((w as usize, h as usize, out))
+    }
 }
 
 /// Sets an element, in the order first set. False past [`MOST`].
@@ -75,7 +162,7 @@ pub fn set(resource: &str, id: &str, element: Element) -> bool {
         let used:usize=all.iter().filter(|(k,_)| **k!=key).map(|(_,(_,e))| match &e.kind {
             Kind::Image{rgba,..}=>rgba.len(), _=>0
         }).sum();
-        if used+rgba.len()>4*1024*1024 {return false}
+        if used+rgba.len()>PIXELS {return false}
     }
     if let Some((_, old)) = all.get_mut(&key) {
         if *old != element {
@@ -128,7 +215,7 @@ pub fn show() {
         viengine_gpu::overlay::pages(None);
         return;
     }
-    all.sort_by_key(|(n, _)| *n);
+    all.sort_by_key(|(n, e)| (e.look.layer, *n));
     let size = if output == 0 { (1920, 1080) } else { ((output >> 32) as u32, output as u32) };
     let all: Vec<Element> = all.into_iter().map(|(_, e)| e).collect();
     let Some((at, width, height, pixels)) = paint(&all, size) else {
@@ -154,7 +241,26 @@ fn pixels_of(element: &Element, (w, h): (u32, u32)) -> [i32; 4] {
         x-=match align {Align::Right=>ew,Align::Center=>ew*0.5,_=>0.0};
     }
     let on = |v: f32, size: u32| (v * size as f32).round().clamp(0.0, size as f32) as i32;
-    [on(x, w), on(y, h), on(x + ew.max(0.0), w), on(y + eh.max(0.0), h)]
+    let (mut x1, mut y1) = (x + ew.max(0.0), y + eh.max(0.0));
+    let mut y = y;
+    if let Kind::Image { clip, .. } = &element.kind {
+        if element.look.turn != 0.0 {
+            // The box around its turned corners.
+            let (sw, sh, [px, py]) = (w as f32, h as f32, element.look.pivot);
+            let (s, c) = element.look.turn.sin_cos();
+            let turned = [[x, y], [x1, y], [x, y1], [x1, y1]].map(|[u, v]| {
+                let (dx, dy) = ((u - px) * sw, (v - py) * sh);
+                [px + (dx * c - dy * s) / sw, py + (dx * s + dy * c) / sh]
+            });
+            let least = |i: usize| turned.iter().fold(f32::MAX, |m, p| m.min(p[i]));
+            let most = |i: usize| turned.iter().fold(f32::MIN, |m, p| m.max(p[i]));
+            (x, y, x1, y1) = (least(0), least(1), most(0), most(1));
+        }
+        if let Some([left, top, wide, high]) = *clip {
+            (x, y, x1, y1) = (x.max(left), y.max(top), x1.min(left + wide), y1.min(top + high));
+        }
+    }
+    [on(x, w), on(y, h), on(x1, w), on(y1, h)]
 }
 
 type Painted = ((u32, u32), u32, u32, Vec<[u8; 4]>);
@@ -188,32 +294,71 @@ fn paint(elements: &[Element], size: (u32, u32)) -> Option<Painted> {
                 let (sw,sh)=(size.0 as f32,size.1 as f32);
                 if dw<=0. {dw=dh*sh * *width as f32 / (*height as f32*sw);}
                 x_start-=match align {Align::Right=>dw,Align::Center=>dw*0.5,_=>0.0};
+                let (sin,cos)=e.look.turn.sin_cos();
+                let [px,py]=e.look.pivot;
+                let alpha=e.colour[3] as f32 / 255.;
+                let step=(1./(dw*sw),1./(dh*sh));
+                let round=(e.look.round*sh).min(wide*sw/2.).min(high*sh/2.);
+                // A whole picture made larger (a page's background): its pixels blended, many at a time.
+                if e.look.turn==0. && round<=0. && clip.is_none() && alpha>=1. && step.0*(*width as f32)<1. && step.1*(*height as f32)<1. {
+                    enlarge(rgba,(*width,*height),(&mut out[..],w),(x0,y0),(ew,eh));
+                    continue;
+                }
                 for y in 0..eh {
                     for x in 0..ew {
-                        let u=(r[0] as f32+x as f32+0.5)/sw;
-                        let v=(r[1] as f32+y as f32+0.5)/sh;
+                        let (u,v)=((r[0] as f32+x as f32+0.5)/sw,(r[1] as f32+y as f32+0.5)/sh);
                         if u<left || u>=left+wide || v<top || v>=top+high {continue}
-                        let ix=(((u-x_start)/dw * *width as f32) as usize).min(width-1);
-                        let iy=(((v-y_start)/dh * *height as f32) as usize).min(height-1);
-                        let c=rgba[iy * *width + ix];
-                        over(&mut out[(y0+y)*w+x0+x],c,e.colour[3] as f32 / 255.);
+                        let (iu,iv)=if e.look.turn==0. {(u,v)} else {
+                            let (dx,dy)=((u-px)*sw,(v-py)*sh);
+                            (px+(dx*cos+dy*sin)/sw,py+(dy*cos-dx*sin)/sh)
+                        };
+                        let (iu,iv)=((iu-x_start)/dw,(iv-y_start)/dh);
+                        if !(0. ..1.).contains(&iu) || !(0. ..1.).contains(&iv) {continue}
+                        let mut cover=alpha;
+                        if round>0. {
+                            let ex=(round-((u-left)*sw).min((left+wide-u)*sw)).max(0.);
+                            let ey=(round-((v-top)*sh).min((top+high-v)*sh)).max(0.);
+                            cover*=(round-ex.hypot(ey)+0.5).clamp(0.,1.);
+                        }
+                        over(&mut out[(y0+y)*w+x0+x],sample(rgba,(*width,*height),(iu,iv),step),cover);
                     }
                 }
             }
             Kind::Rect { radius } => {
-                let radius = (radius.max(0.0) * size.1 as f32).min(ew.min(eh) as f32 / 2.0);
+                let look = &e.look;
+                let tall = size.1 as f32;
+                let (half_w, half_h) = (ew as f32 / 2.0, eh as f32 / 2.0);
+                let radius = (radius.max(0.0) * tall).min(half_w.min(half_h));
+                let (line, soft) = ((look.line * tall).max(if look.line > 0.0 { 1.0 } else { 0.0 }), look.soft * tall);
                 for y in 0..eh {
                     let row = &mut out[(y0 + y) * w + x0..][..ew];
-                    let dy = (radius - (y as f32 + 0.5)).max(y as f32 + 0.5 - (eh as f32 - radius)).max(0.0);
+                    let py = y as f32 + 0.5;
+                    let dy = (py - half_h).abs() - (half_h - radius);
                     for (x, p) in row.iter_mut().enumerate() {
-                        let dx = (radius - (x as f32 + 0.5)).max(x as f32 + 0.5 - (ew as f32 - radius)).max(0.0);
-                        let cover = if dx > 0.0 && dy > 0.0 { (radius + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0) } else { 1.0 };
-                        over(p, e.colour, cover);
+                        let px = x as f32 + 0.5;
+                        let dx = (px - half_w).abs() - (half_w - radius);
+                        let cover = if look.shape != Shape::Box {
+                            shape_cover(look.shape, px / ew as f32, py / eh as f32, (0.5 / ew as f32, 0.5 / eh as f32))
+                        } else {
+                            // How far inside the edge, corners included.
+                            let inside = radius - dx.max(0.0).hypot(dy.max(0.0)) - dx.max(dy).min(0.0);
+                            if soft > 0.0 {
+                                let t = (inside / soft).clamp(0.0, 1.0);
+                                t * t
+                            } else {
+                                let edge = if radius > 0.0 { (inside + 0.5).clamp(0.0, 1.0) } else { 1.0 };
+                                if line > 0.0 { edge * (line - inside + 0.5).clamp(0.0, 1.0) } else { edge }
+                            }
+                        };
+                        if cover > 0.0 {
+                            let along = if look.down { py / eh as f32 } else { px / ew as f32 };
+                            over(p, look.to.map_or(e.colour, |to| between(e.colour, to, along)), cover);
+                        }
                     }
                 }
             }
             Kind::Text { text, size: text_size, bold, align } => {
-                let Some(cover) = text_cover(text, (ew, eh), (text_size * size.1 as f32).max(6.0) as i32, *bold, *align) else {
+                let Some(cover) = text_cover(text, (ew, eh), (text_size * size.1 as f32).max(6.0) as i32, Face::of(*bold, e.look.title), *align, e.look.middle) else {
                     continue;
                 };
                 for y in 0..eh {
@@ -230,8 +375,102 @@ fn paint(elements: &[Element], size: (u32, u32)) -> Option<Painted> {
     Some(((all[0] as u32, all[1] as u32), w as u32, h as u32, out))
 }
 
+/// Lays a picture over `w` by `h` pixels of `out` (its rows `out_w` wide) from `x0`, `y0`.
+fn enlarge(rgba: &[[u8; 4]], (iw, ih): (usize, usize), (out, out_w): (&mut [[u8; 4]], usize), (x0, y0): (usize, usize), (w, h): (usize, usize)) {
+    // Where a pixel is in the picture: the two pixels around it and, in 256ths, how near the second is.
+    let at = |i: usize, n: usize, of: usize| {
+        let p = ((i * 2 + 1) * of * 128 / n).saturating_sub(128);
+        let a = (p >> 8).min(of - 1);
+        (a, (a + 1).min(of - 1), (p & 255) as u32)
+    };
+    let columns: Vec<_> = (0..w).map(|x| at(x, w, iw)).collect();
+    for y in 0..h {
+        let (a, b, fy) = at(y, h, ih);
+        let (above, below) = (&rgba[a * iw..][..iw], &rgba[b * iw..][..iw]);
+        for (to, &(l, r, fx)) in out[(y0 + y) * out_w + x0..][..w].iter_mut().zip(&columns) {
+            let colour: [u8; 4] = std::array::from_fn(|c| {
+                let mix = |p: &[[u8; 4]]| u32::from(p[l][c]) * (256 - fx) + u32::from(p[r][c]) * fx;
+                ((mix(above) * (256 - fy) + mix(below) * fy) >> 16) as u8
+            });
+            over(to, colour, 1.0);
+        }
+    }
+}
+
+fn between(a: [u8; 4], b: [u8; 4], t: f32) -> [u8; 4] {
+    std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t.clamp(0.0, 1.0)).round() as u8)
+}
+
+/// A picture's colour at a place (0 to 1), one pixel of the output being `step` of it: the mean
+/// of up to 3 by 3 of its pixels when it is made smaller.
+fn sample(rgba: &[[u8; 4]], (w, h): (usize, usize), (u, v): (f32, f32), step: (f32, f32)) -> [u8; 4] {
+    let taps = |pixels: f32| (pixels.ceil() as usize).clamp(1, 3);
+    let (nx, ny) = (taps(step.0 * w as f32 - 0.01), taps(step.1 * h as f32 - 0.01));
+    let at = |u: f32, v: f32| rgba[((v * h as f32).max(0.0) as usize).min(h - 1) * w + ((u * w as f32).max(0.0) as usize).min(w - 1)];
+    if nx * ny == 1 {
+        return at(u, v);
+    }
+    let (mut sum, mut alpha) = ([0.0f32; 3], 0.0f32);
+    for j in 0..ny {
+        for i in 0..nx {
+            let c = at(u + ((i as f32 + 0.5) / nx as f32 - 0.5) * step.0, v + ((j as f32 + 0.5) / ny as f32 - 0.5) * step.1);
+            let a = f32::from(c[3]);
+            for k in 0..3 {
+                sum[k] += f32::from(c[k]) * a;
+            }
+            alpha += a;
+        }
+    }
+    if alpha <= 0.0 {
+        return [0; 4];
+    }
+    let part = |k: usize| (sum[k] / alpha).round() as u8;
+    [part(0), part(1), part(2), (alpha / (nx * ny) as f32).round() as u8]
+}
+
+/// How much of a pixel at `x`, `y` (0 to 1 of its place, `half` a pixel) the shape covers.
+fn shape_cover(shape: Shape, x: f32, y: f32, half: (f32, f32)) -> f32 {
+    const BOLT: [[f32; 2]; 6] = [[0.62, 0.0], [0.1, 0.58], [0.45, 0.58], [0.36, 1.0], [0.9, 0.4], [0.54, 0.4]];
+    let inside = |x: f32, y: f32| match shape {
+        Shape::Box => true,
+        Shape::Caret => y <= 1.0 - 2.0 * (x - 0.5).abs(),
+        Shape::Shield => {
+            let wide = if y < 0.45 { 0.5 } else { 0.5 * (1.0 - ((y - 0.45) / 0.55).powi(2)).max(0.0).sqrt() };
+            y >= 0.12 - 0.12 * (1.0 - (x - 0.5).abs() * 2.0) && y <= 1.0 && (x - 0.5).abs() <= wide
+        }
+        Shape::Heart => {
+            let (x, y) = ((x - 0.5) * 2.4, (0.54 - y) * 2.4);
+            let d = x * x + y * y - 1.0;
+            d * d * d - x * x * y * y * y <= 0.0
+        }
+        Shape::Bolt => {
+            let (mut odd, mut j) = (false, BOLT.len() - 1);
+            for i in 0..BOLT.len() {
+                let (a, b) = (BOLT[i], BOLT[j]);
+                if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] {
+                    odd = !odd;
+                }
+                j = i;
+            }
+            odd
+        }
+    };
+    let mut n = 0u8;
+    for j in 0..4 {
+        for i in 0..4 {
+            let off = |k: i32, half: f32| (k as f32 + 0.5 - 2.0) / 2.0 * half;
+            n += u8::from(inside(x + off(i, half.0), y + off(j, half.1)));
+        }
+    }
+    f32::from(n) / 16.0
+}
+
 /// `colour`, covering `cover` of the pixel, over what it holds.
 fn over(under: &mut [u8; 4], colour: [u8; 4], cover: f32) {
+    if colour[3] == 255 && cover >= 1.0 {
+        *under = colour;
+        return;
+    }
     let a = f32::from(colour[3]) / 255.0 * cover;
     let b = f32::from(under[3]) / 255.0 * (1.0 - a);
     let alpha = a + b;
@@ -244,14 +483,61 @@ fn over(under: &mut [u8; 4], colour: [u8; 4], cover: f32) {
     under[3] = (alpha * 255.0).round() as u8;
 }
 
-/// How much of each pixel `text` covers, broken into lines in a box of `size`:
-/// GDI gives no alpha, so it writes white on black.
-fn text_cover(text: &str, (w, h): (usize, usize), height: i32, bold: bool, align: Align) -> Option<Vec<u8>> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Face {
+    Normal,
+    Bold,
+    Title,
+}
+impl Face {
+    fn of(bold: bool, title: bool) -> Face {
+        if title { Face::Title } else if bold { Face::Bold } else { Face::Normal }
+    }
+    /// A font `height` pixels high, the caller's to delete. All come with Windows 10.
+    fn font(self, height: i32) -> HFONT {
+        let (name, weight) = match self {
+            Face::Normal => ("Segoe UI\0", FW_NORMAL),
+            Face::Bold => ("Segoe UI\0", FW_BOLD),
+            Face::Title => ("Bahnschrift SemiBold Condensed\0", FW_NORMAL),
+        };
+        let name: Vec<u16> = name.encode_utf16().collect();
+        // SAFETY: the name ends with a zero and outlives the call.
+        unsafe {
+            CreateFontW(-height, 0, 0, 0, weight as i32, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, ANTIALIASED_QUALITY as u32, 0, name.as_ptr())
+        }
+    }
+}
+
+/// A line's width, a part of the output's, for a size that is a part of its height.
+pub fn measure(text: &str, size: f32, bold: bool, title: bool) -> f32 {
+    let output = OUTPUT.load(Ordering::Relaxed);
+    let (w, h) = if output == 0 { (1920.0, 1080.0) } else { ((output >> 32) as f32, output as u32 as f32) };
+    let text: Vec<u16> = text.encode_utf16().take(1000).collect();
+    let mut wide = SIZE { cx: 0, cy: 0 };
+    // SAFETY: a device context and font of ours, each released once.
+    unsafe {
+        let dc = CreateCompatibleDC(std::ptr::null_mut());
+        if dc.is_null() {
+            return 0.0;
+        }
+        let font = Face::of(bold, title).font((size * h).max(6.0) as i32);
+        let old = SelectObject(dc, font);
+        GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut wide);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        DeleteDC(dc);
+    }
+    (wide.cx + 2) as f32 / w
+}
+
+/// How much of each pixel `text` covers, broken into lines in a box of `size`, or on one in the
+/// middle of its height: GDI gives no alpha, so it writes white on black.
+fn text_cover(text: &str, (w, h): (usize, usize), height: i32, face: Face, align: Align, middle: bool) -> Option<Vec<u8>> {
+    let middle = middle && !text.contains('\n');
     let text: Vec<u16> = text.encode_utf16().collect();
     if text.is_empty() || w * h > 1 << 26 {
         return None;
     }
-    let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
     // SAFETY: a bitmap and font of ours, read after the flush, each released once.
     unsafe {
         let mut info: BITMAPINFO = std::mem::zeroed();
@@ -271,9 +557,7 @@ fn text_cover(text: &str, (w, h): (usize, usize), height: i32, bold: bool, align
             DeleteDC(dc);
             return None;
         }
-        let weight = if bold { FW_BOLD } else { FW_NORMAL };
-        let font =
-            CreateFontW(-height, 0, 0, 0, weight as i32, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, ANTIALIASED_QUALITY as u32, 0, face.as_ptr());
+        let font = face.font(height);
         let old = (SelectObject(dc, bitmap), SelectObject(dc, font));
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, 0x00FF_FFFF);
@@ -283,7 +567,7 @@ fn text_cover(text: &str, (w, h): (usize, usize), height: i32, bold: bool, align
             Align::Center => DT_CENTER,
             Align::Right => DT_RIGHT,
         };
-        DrawTextW(dc, text.as_ptr(), text.len() as i32, &mut r, side | DT_WORDBREAK | DT_NOPREFIX);
+        DrawTextW(dc, text.as_ptr(), text.len() as i32, &mut r, side | DT_NOPREFIX | if middle { DT_SINGLELINE | DT_VCENTER } else { DT_WORDBREAK });
         GdiFlush();
         let pixels = std::slice::from_raw_parts(bits.cast::<[u8; 4]>(), w * h);
         let cover = pixels.iter().map(|p| p[0].max(p[1]).max(p[2])).collect();
@@ -301,7 +585,7 @@ mod tests {
     use super::*;
 
     fn rect(place: [f32; 4], colour: [u8; 4]) -> Element {
-        Element { kind: Kind::Rect { radius: 0.0 }, place, colour }
+        Element { kind: Kind::Rect { radius: 0.0 }, place, colour, look: Look::default() }
     }
 
     #[test]
@@ -326,7 +610,33 @@ mod tests {
 
     #[test]
     fn text_covers_some_of_its_box() {
-        let cover = text_cover("VIEngine", (200, 40), 24, true, Align::Center).unwrap();
+        let cover = text_cover("VIEngine", (200, 40), 24, Face::Bold, Align::Center, true).unwrap();
         assert!(cover.iter().any(|&c| c > 200) && cover[0] == 0);
+    }
+
+    #[test]
+    fn edges_glows_gradients_and_shapes() {
+        let at = |p: &[[u8; 4]], x: usize, y: usize| p[y * 100 + x];
+        let drawn = |look: Look, radius: f32| {
+            let e = Element { kind: Kind::Rect { radius }, place: [0.0, 0.0, 1.0, 1.0], colour: [200, 0, 0, 255], look };
+            paint(&[e], (100, 100)).unwrap().3
+        };
+        let edge = drawn(Look { line: 0.02, ..Look::default() }, 0.1);
+        assert_eq!((at(&edge, 50, 0)[3], at(&edge, 50, 50)[3], at(&edge, 0, 0)[3]), (255, 0, 0));
+        let glow = drawn(Look { soft: 0.2, ..Look::default() }, 0.2);
+        assert!(at(&glow, 50, 1)[3] < 10 && at(&glow, 50, 50)[3] == 255);
+        let both = drawn(Look { to: Some([0, 0, 200, 255]), ..Look::default() }, 0.0);
+        assert!(at(&both, 1, 50)[0] > 190 && at(&both, 98, 50)[2] > 190);
+        for shape in [Shape::Heart, Shape::Bolt, Shape::Caret] {
+            let p = drawn(Look { shape, ..Look::default() }, 0.0);
+            assert!(at(&p, 50, 45)[3] == 255 && at(&p, 0, 99)[3] == 0, "{shape:?}");
+        }
+    }
+
+    #[test]
+    fn a_picture_made_smaller_is_the_mean_of_its_pixels() {
+        let four = [[255, 0, 0, 255], [255, 0, 0, 255], [255, 0, 0, 0], [255, 0, 0, 0]];
+        assert_eq!(sample(&four, (2, 2), (0.5, 0.5), (1.0, 1.0)), [255, 0, 0, 128]);
+        assert_eq!(sample(&four, (2, 2), (0.2, 0.2), (0.1, 0.1)), [255, 0, 0, 255]);
     }
 }

@@ -2030,6 +2030,15 @@ mod replacement_fallback_tests {
     #[test]
     #[ignore = "requires VI_SHADER_ARCHIVE, dxil.dll and a Shader Model 6.6 device"]
     fn voxel_geometry_dxil_and_pipelines() {
+        use windows::core::Interface;
+        let mut layer: Option<ID3D12Debug> = None;
+        // SAFETY: this isolated test enables validation before creating its device.
+        unsafe {
+            if D3D12GetDebugInterface(&mut layer).is_ok() {
+                layer.as_ref().unwrap().EnableDebugLayer();
+            }
+        }
+        crate::shader_replace::open().expect("initialize shader replacements before D3D12 translation");
         let data = std::fs::read(std::env::var_os("VI_SHADER_ARCHIVE").unwrap()).unwrap();
         let mut vs = Vec::new();
         let mut gs = Vec::new();
@@ -2065,12 +2074,53 @@ mod replacement_fallback_tests {
             assert_eq!(t.used.len(), 2);
             let mut dxil = t.host.dxil.clone();
             validator.validate(&mut dxil).unwrap_or_else(|e| panic!("{key} {}: {e}", geometry.hash));
+            let vertex_code = vertex.translated().expect("vertex translation");
+            let mut dxil = vertex_code.host.dxil.clone();
+            validator.validate(&mut dxil).unwrap_or_else(|e| panic!("VS {key}: {e}"));
+            // The archive pairs do not carry the title's vertex buffers. Describe
+            // the actual VS inputs for PSO validation, leaving system IDs to D3D.
+            let container = viengine_shader::Container::parse(&dxil).unwrap();
+            let sig = container.part(viengine_shader::FourCC::ISG1).unwrap().data;
+            let word = |at| u32::from_le_bytes(sig[at..at + 4].try_into().unwrap());
+            let mut names = Vec::new();
+            let mut fields = Vec::new();
+            for i in 0..word(0) as usize {
+                let at = word(4) as usize + 32 * i;
+                if word(at + 12) != 0 { continue; }
+                let name = CStr::from_bytes_until_nul(&sig[word(at + 4) as usize..]).unwrap();
+                let format = match word(at + 16) {
+                    1 => DXGI_FORMAT_R32G32B32A32_UINT,
+                    2 => DXGI_FORMAT_R32G32B32A32_SINT,
+                    3 => DXGI_FORMAT_R32G32B32A32_FLOAT,
+                    kind => panic!("unexpected VS component type {kind}"),
+                };
+                names.push(name.to_owned());
+                fields.push([word(at + 8), format.0 as u32, 0, D3D12_APPEND_ALIGNED_ELEMENT, 0, 0]);
+            }
+            state.set_input_layout(names, fields);
             let shaders = [vertex, geometry];
             for quad in [false, true] {
                 let pso = HostPipeline::make_on(
                     &device, false, false, false, || {}, &shaders, Some(&state), quad,
                 )
-                .unwrap_or_else(|| panic!("D3D12 refused pair {} ({key}, quad={quad})", seen.len()));
+                .unwrap_or_else(|| {
+                    if let Ok(q) = device.cast::<ID3D12InfoQueue>() {
+                        // SAFETY: use the size reported by the queue and aligned storage.
+                        unsafe {
+                            for i in 0..q.GetNumStoredMessages() {
+                                let mut size = 0;
+                                if q.GetMessage(i, None, &mut size).is_err() || size == 0 { continue; }
+                                let mut buffer = vec![0u64; size.div_ceil(8)];
+                                let ptr = buffer.as_mut_ptr().cast::<D3D12_MESSAGE>();
+                                if q.GetMessage(i, Some(ptr), &mut size).is_ok() {
+                                    let msg = &*ptr;
+                                    eprintln!("{}", String::from_utf8_lossy(std::slice::from_raw_parts(msg.pDescription, msg.DescriptionByteLength)));
+                                }
+                            }
+                        }
+                    }
+                    panic!("D3D12 refused pair {} ({key}, quad={quad})", seen.len())
+                });
                 assert_eq!(pso.stages.len(), 2 + usize::from(quad));
                 assert_eq!(pso.stages.last().unwrap().translated().host.stage, HwStage::Gs);
                 if quad {

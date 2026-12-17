@@ -68,23 +68,41 @@ float rzA(int2 q) { return rz_of(depthA.Load(int3(clamp(q, int2(0, 0), int2(rszA
 float2 mB(int2 q) { return mv_of(mvB, clamp(q, int2(0, 0), int2(rsz) - 1), vscale); }
 float2 mA(int2 q) { return mv_of(mvA, clamp(q, int2(0, 0), int2(rszA) - 1), vscaleA); }
 
-#if PASS == 1 // ---------------- prep: dilate B's motion by nearest depth ----------------
-[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
+void clear_cell(int2 o)
 {
+    keys[uint(o.y) * rsz.x + uint(o.x)] = 0u;
+    lvl[0][o] = float4(0.0, 0.0, 0.0, 0.0);
+}
+#if PASS == 1 // ---------------- prep: dilate B's motion by nearest depth ----------------
+// One 8x8 group shares the two-texel halo used by both motion searches.
+groupshared float3 neighborhood[144];
+[numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint lane : SV_GroupIndex)
+{
+    const int2 origin = int2(id.xy - local.xy) - 2;
+    for (uint slot = lane; slot < 144u; slot += 64u)
+    {
+        const int2 q = origin + int2(slot % 12u, slot / 12u);
+        neighborhood[slot] = float3(mB(q), rzB(q));
+    }
+    // Partial groups must finish loading the halo before out-of-bounds lanes leave.
+    GroupMemoryBarrierWithGroupSync();
+    const int center = int(local.y) * 12 + int(local.x) + 26;
     const int2 o = int2(id.xy);
     if (o.x >= int(rsz.x) || o.y >= int(rsz.y))
         return;
+    // The first generated frame uses this same grid and descriptor table.
+    clear_cell(o);
     float bd = -1.0;
     float2 bm = float2(0.0, 0.0);
     for (int dy = -1; dy <= 1; ++dy)
         for (int dx = -1; dx <= 1; ++dx)
         {
-            const int2 q = o + int2(dx, dy);
-            const float d = rzB(q);
+            const float3 sampleData = neighborhood[center + dy * 12 + dx];
+            const float d = sampleData.z;
             if (d > bd)
             {
                 bd = d;
-                bm = mB(q);
+                bm = sampleData.xy;
             }
         }
     // An object's edge texels carry a mix of its motion and the background's; they scattered half-way into the gap
@@ -92,20 +110,17 @@ float2 mA(int2 q) { return mv_of(mvA, clamp(q, int2(0, 0), int2(rszA) - 1), vsca
     // texels about as near as the nearest, the one whose motion differs most from that farther thing's.
     if (bd > 0.0 && (flags & F_NOEDGE) == 0u)
     {
-        const int2 DIRS[8] = { int2(1, 0), int2(1, 1), int2(0, 1), int2(-1, 1), int2(-1, 0), int2(-1, -1), int2(0, -1), int2(1, -1) };
-        float2 ms[17];
-        float ds[17];
+        // Same clockwise visit order at radii one and two, preserving tie breaks.
+        const int offsets[17] = { 0, 1, 13, 12, 11, -1, -13, -12, -11, 2, 26, 24, 22, -2, -26, -24, -22 };
         float fd = 1e30;
         float2 fm = float2(0.0, 0.0);
-        for (int i = 0; i < 17; ++i)
+        for (int i = 1; i < 17; ++i)
         {
-            const int2 q = o + (i == 0 ? int2(0, 0) : DIRS[(i - 1) & 7] * (1 + ((i - 1) >> 3)));
-            ms[i] = mB(q);
-            ds[i] = rzB(q);
-            if (i > 0 && max(ds[i], 0.0) < fd)
+            const float3 candidate = neighborhood[center + offsets[i]];
+            if (max(candidate.z, 0.0) < fd)
             {
-                fd = max(ds[i], 0.0);
-                fm = ms[i];
+                fd = max(candidate.z, 0.0);
+                fm = candidate.xy;
             }
         }
         const float zn = meters(bd), zf = meters(fd);
@@ -113,15 +128,18 @@ float2 mA(int2 q) { return mv_of(mvA, clamp(q, int2(0, 0), int2(rszA) - 1), vsca
         {
             float best = -1.0;
             for (int j = 0; j < 17; ++j)
-                if (ds[j] > bd * 0.9)
+            {
+                const float3 candidate = neighborhood[center + offsets[j]];
+                if (candidate.z > bd * 0.9)
                 {
-                    const float e = length(ms[j] - fm);
+                    const float e = length(candidate.xy - fm);
                     if (e > best)
                     {
                         best = e;
-                        bm = ms[j];
+                        bm = candidate.xy;
                     }
                 }
+            }
         }
     }
     dil[o] = float4(bm, max(bd, 0.0), 1.0);
@@ -132,8 +150,7 @@ float2 mA(int2 q) { return mv_of(mvA, clamp(q, int2(0, 0), int2(rszA) - 1), vsca
     const int2 o = int2(id.xy);
     if (o.x >= int(rsz.x) || o.y >= int(rsz.y))
         return;
-    keys[uint(o.y) * rsz.x + uint(o.x)] = 0u;
-    lvl[0][o] = float4(0.0, 0.0, 0.0, 0.0);
+    clear_cell(o);
 }
 #elif PASS == 2 || PASS == 3 // ---------------- scatter: B's texels to their place at time t ----------------
 void splat(float2 pos, uint key, float4 v)
@@ -176,18 +193,18 @@ void splat(float2 pos, uint key, float4 v)
 #elif PASS == 4 // ---------------- pyramid down: each cell = its farthest valid child ----------------
 [numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
 {
-    uint sw, sh, dw, dh;
-    lvl[level].GetDimensions(sw, sh);
-    lvl[level + 1].GetDimensions(dw, dh);
+    // The textures can exceed the current render area. Never propagate old edge cells.
+    const uint2 src = ((rsz - 1u) >> level) + 1u;
+    const uint2 dst = (src + 1u) >> 1u;
     const int2 o = int2(id.xy);
-    if (o.x >= int(dw) || o.y >= int(dh))
+    if (any(id.xy >= dst))
         return;
     float4 best = float4(0.0, 0.0, 0.0, 0.0);
     float bd = 1e30;
     for (int j = 0; j < 4; ++j)
     {
         const int2 q = o * 2 + int2(j & 1, j >> 1);
-        if (q.x >= int(sw) || q.y >= int(sh))
+        if (any(uint2(q) >= src))
             continue;
         const float4 v = lvl[level][q];
         if (v.w > 0.5 && v.z < bd)
@@ -201,15 +218,13 @@ void splat(float2 pos, uint key, float4 v)
 #elif PASS == 5 // ---------------- pyramid up: a hole takes its parent ----------------
 [numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
 {
-    uint fw, fh, pw, ph;
-    lvl[level].GetDimensions(fw, fh);
-    lvl[level + 1].GetDimensions(pw, ph);
+    const uint2 fine = ((rsz - 1u) >> level) + 1u;
     const int2 o = int2(id.xy);
-    if (o.x >= int(fw) || o.y >= int(fh))
+    if (any(id.xy >= fine))
         return;
     if (lvl[level][o].w > 0.5)
         return;
-    const float4 p = lvl[level + 1][min(o / 2, int2(pw, ph) - 1)];
+    const float4 p = lvl[level + 1][id.xy >> 1u];
     if (p.w > 0.5)
         lvl[level][o] = float4(p.xyz, 1.0);
 }
@@ -224,27 +239,28 @@ float3 pq_encode(float3 lin)
 float3 pq_decode(float3 e)
 {
     const float3 p = pow(max(e, 0.0), 1.0 / 78.84375);
-    return pow(max(p - 0.8359375, 0.0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578) * (10000.0 / 80.0);
+    return pow(max((p - 0.8359375) / (18.8515625 - 18.6875 * p), 0.0), 1.0 / 0.1593017578) * (10000.0 / 80.0);
 }
 float4 enc(float4 c) { return (flags & F_HDR) != 0u ? float4(pq_encode(c.rgb) * 255.0, c.a) : c * 255.0; }
 float4 fetch(Texture2D<float4> s, int2 q) { return enc(s.Load(int3(clamp(q, int2(0, 0), int2(osz) - 1), 0))); }
 float4 bilinear(Texture2D<float4> s, float2 q) { return enc(s.SampleLevel(linearClamp, q / float2(osz), 0.0)); }
-float3 lp5(Texture2D<float4> s, float2 q)
+float3 lp5(Texture2D<float4> s, float2 q, float3 center, bool reuse)
 {
     const int2 c = int2(q);
-    float3 a = float3(0.0, 0.0, 0.0);
-    for (int k = 0; k < 5; ++k)
+    float3 a = center;
+    for (int k = reuse ? 1 : 0; k < 5; ++k)
     {
-        const int2 off = k == 0 ? int2(0, 0) : int2((k & 1) != 0 ? 8 : -8, k > 2 ? 8 : -8);
+        const int2 off = !reuse && k == 0 ? int2(0, 0) : int2((k & 1) != 0 ? 8 : -8, k > 2 ? 8 : -8);
         a += fetch(s, c + off).rgb;
     }
     return a / 5.0;
 }
 float4 out_of(float3 c, float a)
 {
+    float4 result = float4(saturate(c / 255.0), a / 255.0);
     if ((flags & F_HDR) != 0u)
-        return float4(pq_decode(c / 255.0), a);
-    return float4(saturate(c / 255.0), a / 255.0);
+        result = float4(pq_decode(c / 255.0), a);
+    return result;
 }
 // is a texel next to this one clearly nearer than zP? (a background sample taken right beside something nearer
 // carries its color: soft edges)
@@ -319,8 +335,8 @@ bool near_edge(bool inA_, int2 q, float zP)
     if (hole && !offB && (flags & F_NOGAP) == 0u)
     {
         float2 cm = v.xy;
-        float3 best = v.xyz, near_ = v.xyz;
-        float best_z = -1.0, near_r = 1e30;
+        float3 best = v.xyz;
+        float best_z = -1.0;
         for (int it = 0; it < 5; ++it)
         {
             const float2 q = ((float2(p) + 0.5) / sc + t * cm) * (sc / scA);
@@ -329,11 +345,6 @@ bool near_edge(bool inA_, int2 q, float zP)
             const float2 am = mA(iq);
             const float ad = rzA(iq);
             const float rr = length(am - cm);
-            if (in_ && rr < near_r)
-            {
-                near_r = rr;
-                near_ = float3(cm, ad);
-            }
             if (in_ && rr < max(2.0, 0.25 * length(cm)) && meters(ad) > best_z)
             {
                 best_z = meters(ad);
@@ -341,7 +352,12 @@ bool near_edge(bool inA_, int2 q, float zP)
             }
             cm = am;
         }
-        v.xyz = best_z >= 0.0 ? best : near_;
+        // A coarse cell can span 64 render pixels. If none of its projections
+        // agree with A, use motion at this pixel instead of moving the whole cell.
+        if (best_z >= 0.0)
+            v.xyz = best;
+        else
+            v.xyz = float3(mB(r), rzB(r));
     }
     const float2 m = v.xy * sc;
     const float2 c = float2(p) + 0.5;
@@ -386,12 +402,12 @@ bool near_edge(bool inA_, int2 q, float zP)
         else if (eB && !eA)
             visB = false;
     }
-    // near the edge of the frame a sample fades out, so the line where one frame stops having the scene does not show
-    const float few = (flags & F_NOCORE) == 0u ? 200.0 : 48.0;
-    const float fA = saturate(min(min(qA.x, lim.x - qA.x), min(qA.y, lim.y - qA.y)) / few);
-    const float fB = saturate(min(min(qB.x, lim.x - qB.x), min(qB.y, lim.y - qB.y)) / few);
-    const float shA = visA ? (1.0 - t) * softA * max(fA, 0.02) : 0.0;
-    const float shB = visB ? t * max(fB, 0.02) : 0.0;
+    // Weight each projection by its own bilinear footprint. No screen-space
+    // border band: identical motion and colors must get identical weights.
+    const float2 coverageA = saturate(min(qA, lim - qA) * 2.0);
+    const float2 coverageB = saturate(min(qB, lim - qB) * 2.0);
+    const float shA = visA ? (1.0 - t) * softA * coverageA.x * coverageA.y : 0.0;
+    const float shB = visB ? t * coverageB.x * coverageB.y : 0.0;
     // neither usable: if only one of the two samples is inside the frame, take that one
     const float wNone = inA != inB ? (inA ? 1.0 : 0.0) : 1.0 - t;
     const float wA = (shA + shB) > 0.0 ? shA / (shA + shB) : wNone;
@@ -407,12 +423,17 @@ bool near_edge(bool inA_, int2 q, float zP)
     {
         bool want = false;
         float kdis = 1.0;
-        if (visA && visB && wA > 0.05 && wA < 0.95 && (flags & (F_NOCORE | F_NOBOTH)) == 0u)
+        if (visA && visB && (flags & (F_NOCORE | F_NOBOTH)) == 0u)
         {
             const float3 dw3 = abs(cA.rgb - cB.rgb);
             kdis = saturate((max(dw3.r, max(dw3.g, dw3.b)) - 10.0) / 10.0);
-            if (min(fA, fB) < 1.0)
-                kdis = max(kdis, saturate((abs(wA - 0.5) * 2.0 - 0.1) / 0.8));
+            // Both projections can land on road while a stationary car shadow
+            // covers this pixel in both real frames. Require local agreement
+            // before preferring that shadow, even if the projections agree.
+            const float3 residual = abs(o.rgb - lerp(a0.rgb, b0.rgb, t));
+            const float error = max(residual.r, max(residual.g, residual.b));
+            const float stable = 1.0 - smoothstep(2.0, 10.0, du);
+            kdis = max(kdis, stable * smoothstep(12.0, 36.0, error));
             want = kdis > 0.0;
         }
         else if (wA <= 0.05 && !hole && inA && inB)
@@ -434,21 +455,24 @@ bool near_edge(bool inA_, int2 q, float zP)
         }
         if (want)
         {
-            const float3 A0 = lp5(frameA, float2(p)), B0 = lp5(frameB, float2(p));
+            const float3 A0 = lp5(frameA, float2(p), a0.rgb, true), B0 = lp5(frameB, float2(p), b0.rgb, true);
             const float3 d0 = abs(A0 - B0);
             const float kst = kdis * (1.0 - saturate((max(d0.r, max(d0.g, d0.b)) - 6.0) / 6.0));
             if (kst > 0.0 && (flags & F_NOCORE) == 0u)
                 o.rgb = lerp(o.rgb, a0.rgb * (1.0 - t) + b0.rgb * t, kst);
             else if (kst > 0.0)
             {
-                const float3 Aw = lp5(frameA, qA), Bw = lp5(frameB, qB);
+                const float3 Aw = lp5(frameA, qA, 0.0, false);
+                const float3 Bw = lp5(frameB, qB, 0.0, false);
                 o.rgb = clamp(o.rgb + kst * ((A0 * (1.0 - t) + B0 * t) - (Aw * wA + Bw * (1.0 - wA))), 0.0, 255.0);
             }
         }
     }
     // B's part is past the frame edge and A, where the sample lands, shows something that stands still on screen (the
     // car): neither frame has this place, so the same place in both
-    if (offB && inA && length(mA_land) * sc.x < 24.0 && length(mA_land - v.xy) > 0.6 * length(v.xy))
+    // When both projections miss, clamping stretches unrelated edge pixels into a streak.
+    if ((!inA && !inB) || (hole && !visA && !inB) ||
+        (offB && inA && length(mA_land) * sc.x < 24.0 && length(mA_land - v.xy) > 0.6 * length(v.xy)))
         o = a0 * (1.0 - t) + b0 * t;
     // a thin near thing (a pole, a wire) passing between its places in A and B: both frames show the far background
     const float z0 = min(meters(dA0), meters(rzB(r)));

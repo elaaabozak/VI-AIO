@@ -1083,7 +1083,7 @@ pub fn holding_input() -> bool {
 
 /// Combined progress for the loading screen.
 pub fn loading_progress() -> (u64, u64) {
-    crate::shader_cache::archive::combined(make::loading_progress())
+    make::loading_progress()
 }
 
 /// When the title got its input, the hold above over

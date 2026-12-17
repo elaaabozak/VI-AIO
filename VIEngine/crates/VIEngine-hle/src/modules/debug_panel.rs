@@ -1,7 +1,8 @@
 //! Debug mode's log panel (the launcher's "Debug mode (profiler)" option, `VI_DEBUG_PANEL=1`): the
 //! engine's own last log lines, painted in the bottom left corner of the game's frames by the
 //! engine's overlay, as the frame rate counter is. It is part of the frame, so it stays whichever
-//! window has the focus (the launcher's former see-through window went away with it).
+//! window has the focus (the launcher's former see-through window went away with it). F9 hides it
+//! and shows it again; the frame rate counter is not its own and stays.
 
 use std::sync::Arc;
 
@@ -15,6 +16,8 @@ use windows_sys::Win32::Foundation::RECT;
 
 /// How often the panel looks for new lines.
 const EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+/// How often F9 is looked at.
+const KEY: std::time::Duration = std::time::Duration::from_millis(30);
 /// The most lines it shows.
 const ROWS: usize = 40;
 
@@ -26,21 +29,46 @@ pub fn start() {
     }
     ONCE.call_once(|| {
         let spawned = std::thread::Builder::new().name("vi-debug-panel".into()).spawn(|| {
-            let mut shown = u64::MAX;
+            let (mut shown, mut hidden, mut held, mut looked) = (u64::MAX, false, false, None::<std::time::Instant>);
             loop {
+                std::thread::sleep(KEY);
+                let down = f9_down();
+                if down && !held {
+                    hidden = !hidden;
+                    shown = u64::MAX;
+                    if hidden {
+                        viengine_gpu::overlay::hide_debug();
+                    }
+                }
+                held = down;
+                if hidden || looked.is_some_and(|at| at.elapsed() < EVERY) && shown != u64::MAX {
+                    continue;
+                }
+                looked = Some(std::time::Instant::now());
                 let (total, lines) = viengine_core::logging::recent(ROWS);
                 if total != shown {
                     shown = total;
                     let painter: viengine_gpu::overlay::Painter = Arc::new(move |w, h| paint(w, h, &lines));
                     viengine_gpu::overlay::show_debug(painter);
                 }
-                std::thread::sleep(EVERY);
             }
         });
         if let Err(e) = spawned {
             tracing::warn!("debug panel: no thread ({e})");
         }
     });
+}
+
+/// Whether F9 is down while the game has the focus.
+fn f9_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F9};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut pid = 0;
+    // SAFETY: the window in front may be none; only its process and one key are read.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
+        pid == std::process::id() && GetAsyncKeyState(i32::from(VK_F9)) < 0
+    }
 }
 
 fn wide(s: &str) -> Vec<u16> {

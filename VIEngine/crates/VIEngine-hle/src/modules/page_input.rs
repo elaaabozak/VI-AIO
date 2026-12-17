@@ -1,5 +1,7 @@
 //! Input is routed only to the current resource. Never forward arbitrary typing to scripts.
-use std::collections::{BTreeMap, VecDeque};
+use super::page_keys;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
@@ -7,11 +9,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 struct Input {
     owner: Option<String>,
     typing: bool,
-    bindings: BTreeMap<String, Vec<String>>,
     events: VecDeque<(String, String)>,
     pad: u32,
     high: Option<u16>,
 }
+/// Our pause menu is there: Escape and the pads' Menu button are its, not the game's.
+static PAUSE: AtomicBool = AtomicBool::new(false);
+/// A script just gave the input back: the keys that closed it are not for the game until they are up.
+static CLOSED: AtomicBool = AtomicBool::new(false);
 static INPUT: std::sync::LazyLock<Mutex<Input>> = std::sync::LazyLock::new(Default::default);
 fn state() -> MutexGuard<'static, Input> {
     INPUT.lock().unwrap_or_else(|e| e.into_inner())
@@ -22,27 +27,34 @@ pub fn captured() -> bool {
 pub fn typing() -> bool {
     state().typing
 }
-pub fn bind(resource: &str, key: &str) -> bool {
-    if key.is_empty() || key.len() > 20 {
-        return false;
+pub fn owned_by(resource: &str) -> bool {
+    state().owner.as_deref() == Some(resource)
+}
+pub fn own_pause(on: bool) {
+    PAUSE.store(on, Ordering::Relaxed);
+}
+pub fn pause_owned() -> bool {
+    PAUSE.load(Ordering::Relaxed)
+}
+/// Whether the game is still kept from the keys that closed a script's page; `down`: one of them is.
+pub(super) fn closing(down: bool) -> bool {
+    if !down {
+        CLOSED.store(false, Ordering::Relaxed);
     }
-    let mut s = state();
-    let keys = s.bindings.entry(resource.into()).or_default();
-    if keys.iter().any(|k| k == key) {
-        return true;
-    }
-    if keys.len() >= 64 {
-        return false;
-    }
-    keys.push(key.into());
-    true
+    down && CLOSED.load(Ordering::Relaxed)
 }
 pub fn capture(resource: &str, mode: &str) -> bool {
     let mut s = state();
     if s.owner.as_deref().is_some_and(|o| o != resource) {
         return false;
     }
+    if mode == "off" && s.owner.is_some() {
+        CLOSED.store(true, Ordering::Relaxed);
+    }
     s.owner = (mode != "off").then(|| resource.into());
+    if mode != "off" {
+        s.released(None);
+    }
     s.typing = mode == "text";
     s.high = None;
     true
@@ -54,7 +66,7 @@ pub fn clear(resource: &str) {
         s.typing = false;
         s.high = None;
     }
-    s.bindings.remove(resource);
+    page_keys::remove(resource);
     s.events.retain(|(r, _)| r != resource);
 }
 pub fn drain() -> Vec<(String, String)> {
@@ -68,16 +80,30 @@ impl Input {
         }
         if let Some(owner) = &self.owner {
             self.events.push_back((owner.clone(), value));
-        } else if let Some((r, _)) = self.bindings.iter().find(|(_, ks)| ks.contains(&value)) {
-            self.events.push_back((r.clone(), format!("bind:{value}")));
+        } else {
+            self.run(page_keys::down(&value));
+        }
+    }
+    /// Commands whose key is let go (`None`: all of them).
+    fn released(&mut self, key: Option<&str>) {
+        self.run(page_keys::up(key));
+    }
+    fn run(&mut self, commands: Vec<(String, String)>) {
+        for (resource, command) in commands {
+            if self.events.len() < 128 {
+                self.events.push_back((resource, format!("run:{command}")));
+            }
         }
     }
 }
-pub(super) fn pad(buttons: u32, keys: &[(u32, &str)]) -> bool {
+pub(super) fn pad(buttons: u32, menu: u32, keys: &[(u32, &str)]) -> bool {
     let mut s = state();
     let pressed = buttons & !s.pad;
     s.pad = buttons;
     if s.owner.is_none() {
+        if pause_owned() && keys.iter().any(|&(bit, key)| key == "ESCAPE" && bit & menu != 0 && pressed & bit != 0) {
+            s.run(page_keys::down("ESCAPE"));
+        }
         return false;
     }
     for &(bit, key) in keys {
@@ -98,6 +124,11 @@ pub(super) fn message(
         msg,
         wm::WM_KILLFOCUS
             | wm::WM_KEYDOWN
+            | wm::WM_KEYUP
+            | wm::WM_MBUTTONDOWN
+            | wm::WM_MBUTTONUP
+            | wm::WM_XBUTTONDOWN
+            | wm::WM_XBUTTONUP
             | wm::WM_CHAR
             | wm::WM_MOUSEMOVE
             | wm::WM_LBUTTONDOWN
@@ -109,6 +140,7 @@ pub(super) fn message(
     let active = s.owner.is_some();
     if msg == wm::WM_KILLFOCUS {
         s.events.clear();
+        s.released(None);
         if active {
             s.send("LOST".into());
             s.owner = None;
@@ -117,29 +149,32 @@ pub(super) fn message(
         }
         return false;
     }
-    if !active && (msg != wm::WM_KEYDOWN || s.bindings.is_empty()) {
+    // The mouse's middle and side buttons are keys like the others.
+    let button = match msg {
+        wm::WM_MBUTTONDOWN | wm::WM_MBUTTONUP => Some("MOUSE3"),
+        wm::WM_XBUTTONDOWN | wm::WM_XBUTTONUP => Some(if wp >> 16 == 1 { "MOUSE4" } else { "MOUSE5" }),
+        _ => None,
+    };
+    if matches!(msg, wm::WM_KEYUP | wm::WM_MBUTTONUP | wm::WM_XBUTTONUP) {
+        if let Some(key) = button.map(str::to_owned).or_else(|| page_keys::of_vk(wp)) {
+            s.released(Some(&key));
+        }
+        return active;
+    }
+    if let Some(button) = button {
+        if !s.typing {
+            s.send(button.into());
+        }
+        return active;
+    }
+    if !active && msg != wm::WM_KEYDOWN {
         return false;
     }
     if msg == wm::WM_KEYDOWN {
         if lp & (1 << 30) != 0 && !(s.typing && wp == 8) {
             return active;
         }
-        let key = match wp {
-            8 => "BACK".into(),
-            9 => "TAB".into(),
-            13 => "RETURN".into(),
-            27 => "ESCAPE".into(),
-            32 => "SPACE".into(),
-            33 => "PAGEUP".into(),
-            34 => "PAGEDOWN".into(),
-            37 => "LEFT".into(),
-            38 => "UP".into(),
-            39 => "RIGHT".into(),
-            40 => "DOWN".into(),
-            48..=57 | 65..=90 => (wp as u8 as char).to_string(),
-            112..=123 => format!("F{}", wp - 111),
-            _ => return active,
-        };
+        let Some(key) = page_keys::of_vk(wp) else { return active };
         s.send(key);
     } else if s.typing && msg == wm::WM_CHAR {
         let c = wp as u16;
@@ -169,15 +204,16 @@ pub(super) fn message(
             if s.owner.is_none() || s.typing {
                 return false;
             }
+            const LEFT: usize = 1;
             let kind = if msg == wm::WM_MOUSEMOVE {
-                "hover"
+                if wp & LEFT != 0 { "drag" } else { "hover" }
             } else {
                 "click"
             };
-            if kind == "hover"
+            if kind != "click"
                 && s.events
                     .back()
-                    .is_some_and(|(_, v)| v.starts_with("hover:"))
+                    .is_some_and(|(_, v)| v.starts_with(&format!("{kind}:")))
             {
                 s.events.pop_back();
             }
@@ -189,4 +225,35 @@ pub(super) fn message(
         }
     }
     active
+}
+
+/// Puts a text in the clipboard.
+pub fn copy_text(text: &str) -> bool {
+    use windows_sys::Win32::System::{
+        DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
+        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+    };
+    use windows_sys::Win32::Foundation::GlobalFree;
+    const UNICODE: u32 = 13;
+    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // SAFETY: a movable block of the text's size, filled while locked; Windows owns it once it is set.
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return false;
+        }
+        EmptyClipboard();
+        let block = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        let to = if block.is_null() { std::ptr::null_mut() } else { GlobalLock(block).cast::<u16>() };
+        let mut good = false;
+        if !to.is_null() {
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), to, wide.len());
+            GlobalUnlock(block);
+            good = !SetClipboardData(UNICODE, block).is_null();
+        }
+        if !good && !block.is_null() {
+            GlobalFree(block);
+        }
+        CloseClipboard();
+        good
+    }
 }

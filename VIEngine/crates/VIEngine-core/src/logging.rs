@@ -136,7 +136,10 @@ pub fn init() {
         std::env::var("VI_LOG").ok(),
         std::env::var("RUST_LOG").ok(),
     );
-    let file = log_file().map(|f| {
+    // The launcher already points stderr at the session log. Opening the
+    // same file in append mode would race the inherited handle's cursor.
+    let redirected = std::env::var("VI_LOG_REDIRECTED").as_deref() == Ok("1");
+    let file = if redirected { None } else { log_file() }.map(|f| {
         tracing_subscriber::fmt::layer()
             .with_target(true)
             .with_ansi(false)
@@ -156,6 +159,7 @@ pub fn init() {
         .with(
             tracing_subscriber::fmt::layer()
                 .with_target(true)
+                .with_ansi(!redirected)
                 .with_writer(std::io::stderr),
         )
         .with(file)

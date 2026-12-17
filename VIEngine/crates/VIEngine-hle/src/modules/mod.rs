@@ -24,6 +24,7 @@ mod discord;
 pub mod vi_bench;
 pub mod pages;
 pub mod page_input;
+pub mod page_keys;
 pub mod vi_loading;
 pub mod media;
 pub mod net;

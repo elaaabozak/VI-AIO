@@ -217,12 +217,11 @@ fn fg_warning(
     lines.join("\n  ")
 }
 
-fn should_use_builtin_unlocker(
-    has_dll: bool,
-    explicit_dll: bool,
-    arch: viengine_hle::mfg::Arch,
-) -> bool {
-    !has_dll && !explicit_dll && arch != viengine_hle::mfg::Arch::AmpereTuring
+fn should_use_builtin_unlocker(explicit_dll: bool, arch: viengine_hle::mfg::Arch) -> bool {
+    // RTX 50 needs nothing, RTX 40 has the built-in unlock, other vendors have no DLSS frame generation: an
+    // unlocker DLL found in the folder is left unloaded there (its menu would open over the launcher and
+    // take Backspace). Only RTX 30 and 20 load it, or anyone who named one with VI_MFG_UNLOCKER_DLL.
+    !explicit_dll && arch != viengine_hle::mfg::Arch::AmpereTuring
 }
 
 /// Loads MFG Unlocker before D3D12 / Streamline initialization when
@@ -247,10 +246,11 @@ pub fn load_mfg() {
         .then(|| WINMM_PROXY.get().cloned())
         .flatten();
     let arch = viengine_hle::mfg::arch();
-    if should_use_builtin_unlocker(dll.is_some() || beside_proxy.is_some(), explicit_dll, arch) {
+    if should_use_builtin_unlocker(explicit_dll, arch) {
         tracing::info!(
             ?arch,
-            "VI_MFG_UNLOCKER=1: built-in native MFG unlocker active (no external mfg\\winmm.dll needed on RTX 40/50)"
+            found = dll.is_some() || beside_proxy.is_some(),
+            "MFG: no external unlocker DLL loaded on this card (RTX 50 native, RTX 40 built-in unlock)"
         );
         return;
     }
@@ -301,6 +301,7 @@ pub fn load_mfg() {
         );
         return;
     }
+    quiet_unlocker_menu();
     match load_library(&dll) {
         Ok(()) => {
             viengine_hle::mfg::set_external_loaded(true);
@@ -313,9 +314,9 @@ pub fn load_mfg() {
                     "frame generation: Streamline backend picked for MFG Unlocker (VI_FG_BACKEND is not set)"
                 );
             }
-            tracing::info!(path = %dll.display(), "MFG Unlocker loaded (Backspace opens its menu)");
+            tracing::info!(path = %dll.display(), "MFG Unlocker loaded (its menu key: RTX40MFG-UI.ini, Scroll Lock unless changed)");
             eprintln!(
-                "MFG Unlocker loaded ({}). Backspace opens its menu.",
+                "MFG Unlocker loaded ({}). Scroll Lock opens its menu unless changed.",
                 dll.display()
             );
             warn_ampere_external_unlocker_dlss();
@@ -324,6 +325,25 @@ pub fn load_mfg() {
             tracing::warn!(path = %dll.display(), error = code, "MFG Unlocker failed to load");
             eprintln!("MFG Unlocker did not load (Windows error {code}): running without it.");
         }
+    }
+}
+
+/// The unlocker's menu opens on Backspace, a key the game uses: before its first start beside `VIEngine.exe`
+/// its settings file (`RTX40MFG-UI.ini`, `[Overlay] ToggleKey`, a virtual-key code in decimal) is written with
+/// Scroll Lock (145). A file that is already there is left as it is.
+fn quiet_unlocker_menu() {
+    let Some(ini) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join("RTX40MFG-UI.ini")))
+    else {
+        return;
+    };
+    if ini.exists() {
+        return;
+    }
+    match std::fs::write(&ini, "[Overlay]\r\nToggleKey=145\r\n") {
+        Ok(()) => tracing::info!(path = %ini.display(), "MFG Unlocker menu key set to Scroll Lock"),
+        Err(e) => tracing::warn!(path = %ini.display(), error = %e, "MFG Unlocker menu key not written"),
     }
 }
 
@@ -1104,16 +1124,12 @@ mod fg_choice_tests {
     #[test]
     fn builtin_short_circuit_respects_explicit_dll_and_ampere_turing() {
         use viengine_hle::mfg::Arch;
-        assert!(should_use_builtin_unlocker(false, false, Arch::Ada));
-        assert!(should_use_builtin_unlocker(false, false, Arch::Blackwell));
-        assert!(!should_use_builtin_unlocker(
-            false,
-            false,
-            Arch::AmpereTuring
-        ));
-        assert!(!should_use_builtin_unlocker(false, true, Arch::Ada));
-        assert!(!should_use_builtin_unlocker(false, true, Arch::Blackwell));
-        assert!(!should_use_builtin_unlocker(true, false, Arch::Ada));
+        assert!(should_use_builtin_unlocker(false, Arch::Ada));
+        assert!(should_use_builtin_unlocker(false, Arch::Blackwell));
+        assert!(should_use_builtin_unlocker(false, Arch::Other));
+        assert!(!should_use_builtin_unlocker(false, Arch::AmpereTuring));
+        assert!(!should_use_builtin_unlocker(true, Arch::Ada));
+        assert!(!should_use_builtin_unlocker(true, Arch::Blackwell));
     }
 
     #[test]

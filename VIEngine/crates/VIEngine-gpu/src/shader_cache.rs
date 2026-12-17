@@ -138,7 +138,7 @@ fn build() -> &'static [u8; 32] {
 /// there is one.
 pub(crate) fn host_shader(container: &[u8]) -> Result<HostShader, String> {
     let translate = |c: &[u8]| viengine_shader::emit::translate(c).map_err(|e| e.to_string());
-    translation(container, "shader.dxil", translate)
+    translation(container, "shader.dxil", |_, _| {}, translate)
 }
 
 /// The quad mask variant of a pixel program's translation
@@ -146,12 +146,13 @@ pub(crate) fn host_shader(container: &[u8]) -> Result<HostShader, String> {
 /// is one: an entry of its own, beside the program's translation.
 pub(crate) fn host_shader_quad_masked(container: &[u8]) -> Result<HostShader, String> {
     let translate = |c: &[u8]| viengine_shader::emit::translate_quad_masked(c).map_err(|e| e.to_string());
-    translation(container, "shader-quad-mask.dxil", translate)
+    translation(container, "shader-quad-mask.dxil", |_, _| {}, translate)
 }
 
 fn translation(
     container: &[u8],
     id: &'static str,
+    record: impl FnOnce(&std::path::Path, usize),
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
     match CACHE.get() {
@@ -163,6 +164,7 @@ fn translation(
             viengine_shader::emit::differs_by_diagnostics(container),
             &viengine_shader::emit::rules_for(container),
             container,
+            record,
             translate,
         ),
         None => translate(container),
@@ -213,6 +215,7 @@ fn cached(
     diagnostics: bool,
     rules: &[u8; 32],
     container: &[u8],
+    record: impl FnOnce(&std::path::Path, usize),
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
     let input = [&build[..], &[u8::from(wave32)], &[u8::from(diagnostics)], &rules[..], container].concat();
@@ -228,9 +231,10 @@ fn cached(
             .map_err(|e| format!("{e:#}"))?;
         let read = {
             let _zone = viengine_tracy::zone!("shader cache: read");
-            std::fs::read(&path).ok().and_then(|b| decode(&b))
+            std::fs::read(&path).ok().and_then(|b| decode(&b).map(|s| (s, b.len())))
         };
-        if let Some(shader) = read {
+        if let Some((shader, size)) = read {
+            record(&path, size);
             let (counter, what) = if converter.ran.load(Ordering::Relaxed) {
                 (&MISSES, "translated and cached")
             } else {
@@ -488,6 +492,7 @@ fn page_boundary_shader_cache_replays_dispatch() {
             emit::differs_by_diagnostics(container),
             &emit::rules_for(container),
             container,
+            |_, _| {},
             translate,
         )
         .expect("load shader translation")
@@ -551,7 +556,7 @@ fn scoped_rules_invalidation_preserves_unaffected_cache_entries() {
         let misses = AtomicUsize::new(0);
         for (i, &c) in containers.iter().enumerate() {
             let tag = i as u8;
-            let got = cached(&cache, "shader.dxil", &build_digest, true, false, &rules[i], c, |_| {
+            let got = cached(&cache, "shader.dxil", &build_digest, true, false, &rules[i], c, |_, _| {}, |_| {
                 misses.fetch_add(1, Ordering::Relaxed);
                 Ok(stub(tag))
             })

@@ -36,7 +36,9 @@ clap.workspace = true
 walkdir.workspace = true
 VIEngine-tracy.workspace = true
 tracing.workspace = true
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
+# Multiplayer voice: Opus (the codec VIEngine-hle already uses), waveIn/waveOut and the talk key.
+opus-pure.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_Security_Cryptography", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 # Debug-level logs and the debugging switches (frame capture, stack dumps,

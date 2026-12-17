@@ -930,10 +930,20 @@ impl Hub {
         // Neutralise mapped mouse buttons as well as host keys/pads while
         // a script or pipeline prewarm owns input.
         let pad_bits = pads.iter().flatten().fold(0, |mask, p| mask | p.buttons);
-        let script = super::page_input::pad(pad_bits, &[
-            (UP,"UP"),(DOWN,"DOWN"),(LEFT,"LEFT"),(RIGHT,"RIGHT"),(A,"RETURN"),(B,"ESCAPE")
+        let script = super::page_input::pad(pad_bits, MENU, &[
+            (UP,"UP"),(DOWN,"DOWN"),(LEFT,"LEFT"),(RIGHT,"RIGHT"),(A,"RETURN"),(B,"ESCAPE"),(MENU,"ESCAPE"),
+            (X,"X"),(LEFT_SHOULDER,"Q"),(RIGHT_SHOULDER,"E")
         ]);
-        let blocked = script || viengine_gpu::pipeline::holding_input();
+        // What closed a script's page (Escape, B...) is not for the game until it is let go.
+        let closing = super::page_input::closing(
+            pad_bits & (A | B | MENU) != 0 || keys.iter().any(|k| matches!(k.virtual_key, 0x08 | 0x0D | 0x1B)));
+        let blocked = script || closing || viengine_gpu::pipeline::holding_input();
+        let (mut pads, mut keys) = (pads, keys);
+        if super::page_input::pause_owned() {
+            // Our own pause menu opens on them.
+            pads.iter_mut().flatten().for_each(|p| p.buttons &= !MENU);
+            keys.retain(|k| k.virtual_key != 0x1B);
+        }
         crate::settings::first_person_key(first_person_key(&keys), blocked);
         let events = self.state().poll(&self.devices, pads, keys, blocked);
         stats::polled();
@@ -1009,7 +1019,10 @@ impl State {
             super::vi_loading::pad_pressed_play();
         }
         let press = super::vi_loading::start_press();
-        let typed = if mapped { fallback(&keys) } else { PadState::default() };
+        let mut typed = if mapped { fallback(&keys) } else { PadState::default() };
+        if super::page_input::pause_owned() {
+            typed.buttons &= !MENU;
+        }
         let capture = mapped && mouse::mouse_captured();
         let fallback = (!any_pad).then(PadState::default);
         for (slot, pad) in pads.into_iter().chain([fallback]).enumerate() {

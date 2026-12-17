@@ -523,13 +523,18 @@ pub fn wait_for_previous() {
 }
 
 fn end() {
+    end_with(0);
+}
+
+/// Ends the game as its window's close button does, with an exit code for the launcher.
+pub fn end_with(code: u32) {
     crate::playtime::checkpoint();
     // Release any stiff DualSense triggers and stop pad rumble before terminating.
     super::gameinput::shutdown();
     // Compiled host pipelines kept for the next run.
     viengine_gpu::pipeline::save_pipeline_cache();
     // SAFETY: ends this process, as the console ends a suspended title.
-    unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+    unsafe { TerminateProcess(GetCurrentProcess(), code) };
 }
 
 pub(crate) fn module() -> HleModule {

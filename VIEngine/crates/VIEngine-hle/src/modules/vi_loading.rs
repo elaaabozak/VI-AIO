@@ -550,8 +550,20 @@ static STATUS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 pub fn set_status(text: &str) {
     text.clone_into(&mut STATUS.lock().unwrap_or_else(|e| e.into_inner()));
 }
-pub fn mark_world_ready() { WORLD_READY.store(true, Ordering::Release); }
-fn in_world() -> bool { WORLD_READY.load(Ordering::Acquire) }
+pub fn mark_world_ready() {
+    if WORLD_READY.swap(true, Ordering::AcqRel) { return; }
+    use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
+    let name = wide(r"Local\VIMP.InWorld");
+    // The launcher keeps the game silent until this event is set. It stays with this process.
+    // SAFETY: a NUL-terminated name; the handle is kept on purpose.
+    unsafe {
+        let event = CreateEventW(std::ptr::null(), 1, 0, name.as_ptr());
+        if event.is_null() || SetEvent(event) == 0 {
+            tracing::warn!("VIMP: the launcher was not told that the player is in the world");
+        }
+    }
+}
+pub fn in_world() -> bool { WORLD_READY.load(Ordering::Acquire) }
 
 
 

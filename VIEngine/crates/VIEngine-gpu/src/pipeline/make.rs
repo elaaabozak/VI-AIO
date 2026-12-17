@@ -2176,9 +2176,11 @@ pub fn holding_input() -> bool {
 static SUBMITTED: AtomicU64 = AtomicU64::new(0);
 static PROGRESS: Mutex<(u64, u64)> = Mutex::new((0, 0));
 
-/// VI-SP: `(made, of)` for the loading screen; `of` is 0 before the first count.
+/// Display progress only. The preparation receipt continues to use PSO coverage.
 pub fn loading_progress() -> (u64, u64) {
-    *PROGRESS.lock().unwrap_or_else(|e| e.into_inner())
+    let pipelines = *PROGRESS.lock().unwrap_or_else(|e| e.into_inner());
+    let listing = preparing_world() && !LISTED_QUEUED.load(Ordering::Acquire);
+    crate::shader_cache::archive::combined(pipelines, listing)
 }
 
 const HOLD_EMPTY: Duration = Duration::from_secs(3);
@@ -4083,19 +4085,33 @@ fn rebuild_with_archive(
     warm_extras: bool,
 ) -> (usize, usize) {
     let mut shaders = HashMap::<[u8; 16], Arc<Shader>>::new();
-    let mut states = HashMap::<[u8; 16], Option<Arc<GraphicsState>>>::new();
-    states.insert(blake3::hash(b"").as_bytes()[..16].try_into().unwrap(), None);
+    // Reuse the exact description for every recipe sharing this state.
+    // The local Arc owners stay alive through the loop. Pointers are only a
+    // short-lived deduplication hint, never a persisted pipeline identity.
+    let mut states = HashMap::<[u8; 16], (Option<Arc<GraphicsState>>, String)>::new();
+    states.insert(blake3::hash(b"").as_bytes()[..16].try_into().unwrap(), (None, String::new()));
+    let mut seen_states = HashSet::new();
+    let mut seen_shaders = HashSet::new();
     let mut existing = HashSet::new();
     for p in local.iter().filter(|p| p.base.is_none()) {
         existing.insert(p.key());
-        let desc = p.graphics.as_deref().map(GraphicsState::describe).unwrap_or_default();
-        let id = blake3::hash(desc.as_bytes());
-        states.entry(id.as_bytes()[..16].try_into().unwrap()).or_insert_with(|| p.graphics.clone());
+        if let Some(graphics) = &p.graphics
+            && seen_states.insert(Arc::as_ptr(graphics))
+        {
+            let desc = graphics.describe();
+            let id = blake3::hash(desc.as_bytes());
+            states.entry(id.as_bytes()[..16].try_into().unwrap()).or_insert_with(|| (Some(graphics.clone()), desc));
+        }
         for shader in &p.shaders {
+            if !seen_shaders.insert(Arc::as_ptr(shader)) {
+                continue;
+            }
             let id = blake3::hash(format!("{}:{}", shader.stage, shader.hash).as_bytes());
             shaders.entry(id.as_bytes()[..16].try_into().unwrap()).or_insert_with(|| shader.clone());
         }
     }
+    drop(seen_states);
+    drop(seen_shaders);
     let plan = if warm_extras { crate::shader_cache::archive::plan() } else { None };
     let archive = resolve_archive(&mut shaders, plan.is_some());
     // Fixed-function state only. The bytecode always comes from the local game.
@@ -4105,8 +4121,9 @@ fn rebuild_with_archive(
         let (raw, tail) = settings[4..].split_at(size);
         settings = tail;
         let graphics = super::created::decode_graphics_state(raw);
-        let id = blake3::hash(graphics.describe().as_bytes());
-        states.entry(id.as_bytes()[..16].try_into().unwrap()).or_insert_with(|| Some(Arc::new(graphics)));
+        let desc = graphics.describe();
+        let id = blake3::hash(desc.as_bytes());
+        states.entry(id.as_bytes()[..16].try_into().unwrap()).or_insert_with(|| (Some(Arc::new(graphics)), desc));
     }
     let mut recipes = include_bytes!("world.recipes").as_slice();
     let (mut absent_states, mut absent_shaders) = (0, 0);
@@ -4118,7 +4135,7 @@ fn rebuild_with_archive(
         if existing.contains(key.as_str()) {
             continue;
         }
-        let Some(graphics) = states.get(state) else {
+        let Some((graphics, desc)) = states.get(state) else {
             absent_states += 1;
             continue;
         };
@@ -4126,7 +4143,7 @@ fn rebuild_with_archive(
             absent_shaders += 1;
             continue;
         };
-        let p = Pending::new(inputs, graphics.clone());
+        let p = Pending::new_described(inputs, graphics.clone(), desc);
         if p.key() == key {
             schedule(p);
         } else {
@@ -4207,6 +4224,10 @@ fn world_preload_ready(listed: bool, idle: Duration, waiting: u64) -> bool {
     listed && idle >= HOLD_EMPTY && waiting == 0
 }
 
+fn preparation_complete((made, total): (u64, u64), shaders_saved: bool) -> bool {
+    total > 0 && made == total && shaders_saved
+}
+
 fn preload_done(made: u64) {
     // The blobs are written by their own thread: until it has none left.
     let limit = Duration::from_secs(flush_limit_s(std::env::var("VI_PRELOAD_FLUSH_S").ok().as_deref()));
@@ -4220,12 +4241,11 @@ fn preload_done(made: u64) {
     // A normal window close also exits with zero. Only this path may unlock VIMP.
     if std::env::var("VI_VIMP_PREPARE").as_deref() == Ok("1") {
         let (confirmed, expected) = coverage().progress();
-        if confirmed != expected || expected == 0 {
+        let shaders_saved = crate::shader_cache::archive::persisted();
+        if !preparation_complete((confirmed, expected), shaders_saved) {
             let missing = coverage().missing.lock().unwrap_or_else(|e| e.into_inner());
-            tracing::warn!(confirmed, expected, sample = ?missing.iter().take(8).collect::<Vec<_>>(), "remaining pipelines will be handled on demand");
-            if saved && made > 0 && not_written == 0 {
-                std::process::exit(0x564A);
-            }
+            tracing::warn!(confirmed, expected, shaders_saved, sample = ?missing.iter().take(8).collect::<Vec<_>>(), "required shader preparation incomplete");
+            std::process::exit(1);
         }
         std::process::exit(if saved && made > 0 && not_written == 0 { 0x564B } else { 1 });
     }
@@ -4650,12 +4670,20 @@ mod tests {
         }).unwrap();
         let mut keys: HashSet<_> = local.iter().map(|p| p.key().to_owned()).collect();
         let original = keys.len();
-        let (states, shaders) = rebuild_reference(&local, |p| assert!(keys.insert(p.key().to_owned())));
+        let (states, shaders) = rebuild_reference(&local, |p| {
+            assert_eq!(p.key(), Pending::new(p.shaders.clone(), p.graphics.clone()).key());
+            assert!(keys.insert(p.key().to_owned()));
+        });
         let variants = keys.intersection(&coverage().quads).count();
         println!("original {original} rebuilt {} variants {variants} missing states {states} shaders {shaders}",keys.len()-original);
-        assert_eq!(keys.len() + states + shaders, 94111);
+        // Locally discovered pipelines outside the bundled catalogue are valid.
+        let bundled = include_bytes!("world.ids").chunks_exact(17).filter(|entry| {
+            let key = format!("{:032x}", u128::from_be_bytes(entry[..16].try_into().unwrap()));
+            keys.contains(&key)
+        }).count();
+        assert_eq!(bundled + states + shaders, 94111);
         if std::env::var_os("VI_SHADER_ARCHIVE").is_some() {
-            assert_eq!(keys.len() + variants, 94999);
+            assert_eq!(bundled + variants, 94999);
         }
     }
 
@@ -4673,6 +4701,14 @@ mod tests {
         assert_eq!(catalog.progress(), (1, 94999));
         catalog.confirm(&quad_key(key));
         assert_eq!(catalog.progress(), (2, 94999));
+    }
+
+    #[test]
+    fn preparation_requires_both_pipelines_and_saved_shaders() {
+        assert!(!preparation_complete((0, 0), true));
+        assert!(!preparation_complete((1, 2), true));
+        assert!(!preparation_complete((2, 2), false));
+        assert!(preparation_complete((2, 2), true));
     }
 
     #[test]

@@ -808,6 +808,7 @@ dependencies = [
  "iced-x86",
  "memchr",
  "mimalloc",
+ "opus-pure",
  "tracing",
  "walkdir",
  "windows-sys",

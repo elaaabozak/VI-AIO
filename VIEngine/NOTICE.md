@@ -23,6 +23,9 @@ commit `12419e16` (937 upstream commits merged, VI-SP changes kept). VI-SP is no
   (https://github.com/iPixzl/larp, commits `f312685`..`ba78cbc`, GPL-3.0), as used in
   VODKA 0.6.1 (https://github.com/skuza-oss/vodka, GPL-3.0). A CPU fence wait no longer
   starts GPU device initialization (adapted from VODKA `88d765f`).
+- Four vehicle functions of the multiplayer replication (leave, engine, handbrake, steering;
+  `apps/viengine/src/multiplayer/replica.rs`): ids and arguments from the GTA VI NativeDB of
+  ScriptHook VI (https://github.com/modpapi/scripthook-vi, CC BY 4.0).
 
 ## What deliberately still says "larp"
 

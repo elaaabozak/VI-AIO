@@ -88,6 +88,85 @@ fn change(s: &mut State, o: usize, to: Pick) {
 
 
 
+/// An option as the multiplayer's pause menu shows it.
+pub struct Row {
+    pub key: &'static str,
+    pub tab: &'static str,
+    pub label: &'static str,
+    pub about: &'static str,
+    pub value: String,
+    /// Its place among what it offers (from 1), and how many there are.
+    pub index: usize,
+    pub count: usize,
+    /// Fixed for this run by what started the game.
+    pub locked: bool,
+    /// A change waits for the next start.
+    pub restart: bool,
+}
+
+/// The tab an option is on, as the launcher sorts them; nothing for those few players need.
+fn tab_of(def: &Setting) -> Option<&'static str> {
+    let key = def.key;
+    let other_card = |maker: &str| std::env::var("VI_CARD_MAKER").is_ok_and(|v| !v.is_empty() && v != maker);
+    Some(match key {
+        "language" | "hud_placement" | "hud_scale" | "nvapi_cvv" | "weather_fix" | "scaling_mode" => return None,
+        "reflex" if other_card("nvidia") => return None,
+        "antilag2" if other_card("amd") => return None,
+        "resolution" | "frame_rate" | "upscaler" | "upscaler_mode" | "upscaler_sharpening" | "exposure" | "gamma" | "sync_interval"
+        | "motion_blur" | "motion_blur_limit" | "motion_blur_scale" => "display",
+        "first_person" | "hdr" | "hdr_paper_white" | "hdr_peak_nits" => "gameplay",
+        _ if key.starts_with("fov_") => "gameplay",
+        "frame_generation" | "frame_generator" | "reflex" | "antilag2" | "taa" | "vignette" | "film_grain" | "lens_flares" => "graphics",
+        "texture_detail" | "async_compute_enabled" => "advanced",
+        _ if key.ends_with("_quality") || matches!(key, "tessellation" | "alpha_transmission") => "graphics",
+        _ => return None,
+    })
+}
+/// The choices of an option for this card, by place; the first is the default.
+fn offered(def: &Setting) -> Vec<Pick> {
+    let nvidia = std::env::var("VI_CARD_MAKER").map_or(true, |v| v.is_empty() || v == "nvidia");
+    let hidden = |text: &str| matches!(text, "dittosr" | "ditto") || text == "dlss" && !nvidia;
+    std::iter::once(None).chain((0..def.choices.len()).filter(|&i| !hidden(def.choices[i].text)).map(Some)).collect()
+}
+
+/// The options of the pause menu, in the menu's order.
+pub fn rows() -> Vec<Row> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else { return Vec::new() };
+    let row = |o: &Opt| {
+        let tab = tab_of(o.def)?;
+        let picks = offered(o.def);
+        let value = match &o.env {
+            Some((text, _)) => text.clone(),
+            None => o.text(o.wanted),
+        };
+        Some(Row {
+            key: o.def.key,
+            tab,
+            label: o.def.label,
+            about: o.def.about,
+            value,
+            index: picks.iter().position(|p| *p == o.wanted).map_or(0, |i| i + 1),
+            count: picks.len(),
+            locked: o.env.is_some(),
+            restart: matches!(o.when(s.live), When::Start(_)),
+        })
+    };
+    s.opts.iter().filter_map(row).collect()
+}
+/// The next (`forward`) or the last choice of an option: written to the file, and given to the game
+/// at once where it can be.
+pub fn step(key: &str, forward: bool) -> bool {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else { return false };
+    let Some(o) = s.opts.iter().position(|o| o.def.key == key && o.env.is_none() && tab_of(o.def).is_some()) else { return false };
+    let picks = offered(s.opts[o].def);
+    let at = picks.iter().position(|p| *p == s.opts[o].wanted).unwrap_or(0);
+    let to = picks[(at + if forward { 1 } else { picks.len() - 1 }) % picks.len()];
+    change(s, o, to);
+    true
+}
+
 /// An option's value: one of its choices, or `None`, the title's own (the
 /// layer's, for one of the layer's options).
 type Pick = Option<usize>;

@@ -1347,6 +1347,41 @@ pub(crate) fn set_sensitivity(sens: f32) -> Result<PathBuf, String> {
     })
 }
 
+/// The keys the pause menu shows and changes: each control and its keys, as `controls.ini` writes them.
+pub fn control_keys(names: &[&str]) -> Vec<(String, String)> {
+    let guard = store().lock().unwrap_or_else(|e| e.into_inner());
+    names
+        .iter()
+        .filter_map(|name| CONTROLS.iter().find(|m| m.key == *name))
+        .map(|meta| {
+            let keys = configured_keys(&guard.entries, meta.binding_names()).unwrap_or_default();
+            (meta.key.to_owned(), keys.into_iter().map(vk_name).collect::<Vec<_>>().join(", "))
+        })
+        .collect()
+}
+/// Gives a control one key (`0`: none), written to `controls.ini` and in use at once.
+pub fn bind_control(name: &str, vk: u8) -> bool {
+    let Some(meta) = CONTROLS.iter().find(|m| m.key == name) else { return false };
+    let key = if vk == 0 { "none".to_owned() } else { vk_name(vk) };
+    mutate_and_save(|s| {
+        for &alias in meta.aliases {
+            s.entries.remove(alias);
+        }
+        s.entries.insert(meta.key.to_owned(), key.clone());
+        s.raw_text = upsert_ini_key(&s.raw_text, meta.key, meta.aliases, &key);
+        apply_profile_to(&mut s.raw_text, &mut s.entries, Profile::Custom);
+    })
+    .is_ok()
+}
+/// Every key back to the Classic PC layout; the mouse's options stay.
+pub fn reset_controls() -> bool {
+    mutate_and_save(|s| apply_profile_to(&mut s.raw_text, &mut s.entries, Profile::Classic)).is_ok()
+}
+pub fn change_sensitivity(by: f32) -> f32 {
+    let _ = set_sensitivity(((look_sensitivity() + by) * 20.0).round() / 20.0);
+    look_sensitivity()
+}
+
 pub(crate) fn adjust_sensitivity(factor: f32) -> f32 {
     let cur = look_sensitivity();
     let next = (cur * factor).clamp(MIN_SENS, MAX_SENS);

@@ -3,17 +3,33 @@ use std::collections::HashSet;
 use std::path::Path;
 use viengine_shader::HwStage;
 
-// Display only. The pipeline hold and the preparation receipt use PSOs alone.
-static EXTRA: std::sync::Mutex<(u64, u64)> = std::sync::Mutex::new((0, 0));
+// Progress and persistence are separate: successful translation does not imply a saved cache.
+static PERSISTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub(crate) fn combined((made, total): (u64, u64)) -> (u64, u64) {
-    if total == 0 { return (made, total); }
-    let (ready, extra) = *EXTRA.lock().unwrap_or_else(|e| e.into_inner());
+pub(crate) fn persisted() -> bool {
+    PERSISTED.load(std::sync::atomic::Ordering::Acquire)
+}
+
+static EXTRA: std::sync::Mutex<Option<(u64, u64)>> = std::sync::Mutex::new(None);
+
+pub(crate) fn combined(pipelines: (u64, u64), listing: bool) -> (u64, u64) {
+    match *EXTRA.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some(jobs) => add_jobs(pipelines, jobs),
+        // Do not display a partial denominator and then move the percentage backwards.
+        None if listing => (0, 0),
+        None => pipelines,
+    }
+}
+
+fn add_jobs((made, total): (u64, u64), (ready, extra): (u64, u64)) -> (u64, u64) {
+    if total == 0 {
+        return (made, total);
+    }
     (made.saturating_add(ready), total.saturating_add(extra))
 }
 
 fn publish(ready: usize, total: usize) {
-    *EXTRA.lock().unwrap_or_else(|e| e.into_inner()) = (ready as u64, total as u64);
+    *EXTRA.lock().unwrap_or_else(|e| e.into_inner()) = Some((ready as u64, total as u64));
 }
 
 fn stamp(path: &Path) -> Option<String> {
@@ -41,10 +57,50 @@ struct Report {
     ready: usize,
     geometry: usize,
     failed: usize,
+    files: Vec<String>,
 }
 
-fn prepare(bytes: &[u8]) -> Result<HwStage, String> {
-    super::host_shader(bytes).map(|shader| shader.stage)
+fn prepare(bytes: &[u8], files: &mut Vec<String>) -> Result<HwStage, String> {
+    super::translation(
+        bytes,
+        "shader.dxil",
+        |path, size| {
+            if let Some(dir) = path.parent().and_then(Path::file_name)
+                && let Some(file) = path.file_name()
+            {
+                files.push(format!(
+                    "{}{} {size}\n",
+                    dir.to_string_lossy(),
+                    file.to_string_lossy()
+                ));
+            }
+        },
+        |c| viengine_shader::emit::translate(c).map_err(|e| e.to_string()),
+    )
+    .map(|shader| shader.stage)
+}
+
+// A completed pass is reusable only while its decoded cache entries still exist.
+// Hash the list to reject torn writes. Only cache keys can form paths here.
+fn verified_count(root: &Path, key: &str, saved: &str) -> Option<usize> {
+    let (header, list) = saved.split_once('\n')?;
+    let (stamp, digest) = header.split_once(' ')?;
+    if stamp != key || digest != blake3::hash(list.as_bytes()).to_hex().as_str() {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    for line in list.lines() {
+        let (id, len) = line.split_once(' ')?;
+        if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) || !seen.insert(id) {
+            return None;
+        }
+        let size = len.parse::<u64>().ok()?;
+        let meta = root.join(&id[..2]).join(&id[2..]).metadata().ok()?;
+        if !meta.is_file() || size == 0 || meta.len() != size {
+            return None;
+        }
+    }
+    (!seen.is_empty()).then_some(seen.len())
 }
 
 pub(crate) struct Input {
@@ -95,7 +151,7 @@ fn scan(data: &[u8], hashes: &std::collections::HashMap<usize, blake3::Hash>) ->
             report.failed += 1;
             continue;
         };
-        match prepare(&bytes) {
+        match prepare(&bytes, &mut report.files) {
             Ok(HwStage::Gs) => report.geometry += 1,
             Ok(_) => report.ready += 1,
             Err(error) => {
@@ -117,17 +173,18 @@ pub(crate) struct Plan {
 }
 
 pub(crate) fn plan() -> Option<Plan> {
-    let marker = super::CACHE_DIR.get()?.join("extra-shaders-v1.txt");
+    let root = super::CACHE_DIR.get()?;
+    let marker = root.join("extra-shaders-v2.txt");
     let path = std::path::PathBuf::from(std::env::var_os("VI_SHADER_ARCHIVE")?);
     crate::descriptor::host::probe_view_limit();
     let key = stamp(&path)?;
-    if let Ok(saved) = std::fs::read_to_string(&marker)
-        && let Some((stamp, count)) = saved.split_once(' ')
-        && stamp == key
-        && let Ok(count) = count.parse::<u32>()
-        && count > 0
+    if let Ok(meta) = marker.metadata()
+        && meta.len() <= 8 * 1024 * 1024
+        && let Ok(saved) = std::fs::read_to_string(&marker)
+        && let Some(count) = verified_count(root, &key, &saved)
     {
-        publish(count as usize, count as usize);
+        publish(count, count);
+        PERSISTED.store(true, std::sync::atomic::Ordering::Release);
         return None;
     }
     Some(Plan { path, marker, key })
@@ -150,9 +207,14 @@ pub(crate) fn warm(plan: Plan, archive: Option<Input>) {
         failed = report.failed,
         "extra archive shaders (not pipeline states)"
     );
-    if report.failed == 0 && report.ready > 0 {
-        if let Err(error) = std::fs::write(marker, format!("{key} {}", report.ready + report.geometry)) {
+    let ready = report.ready + report.geometry;
+    if report.failed == 0 && ready > 0 && report.files.len() == ready {
+        let list = report.files.concat();
+        let digest = blake3::hash(list.as_bytes());
+        if let Err(error) = std::fs::write(marker, format!("{key} {digest}\n{list}")) {
             tracing::warn!(%error, "extra shader index not saved");
+        } else {
+            PERSISTED.store(true, std::sync::atomic::Ordering::Release);
         }
     }
 }
@@ -161,8 +223,42 @@ pub(crate) fn warm(plan: Plan, archive: Option<Input>) {
 mod tests {
     use super::*;
     #[test]
+    fn one_counter_for_pipeline_and_shader_jobs() {
+        assert_eq!(add_jobs((0, 0), (5, 5)), (0, 0));
+        assert_eq!(add_jobs((1, 94_999), (5, 6_791)), (6, 101_790));
+        assert_eq!(
+            add_jobs((94_999, 94_999), (6_791, 6_791)),
+            (101_790, 101_790)
+        );
+    }
+
+    #[test]
+    fn incomplete_cache_cannot_claim_finished_shaders() {
+        let root = std::env::temp_dir().join(format!(
+            "vi-extra-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let dir = root.join("aa");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a".repeat(62));
+        let list = format!("{} 4\n", "a".repeat(64));
+        let saved = format!("key {}\n{list}", blake3::hash(list.as_bytes()));
+        std::fs::write(&path, b"VSH1").unwrap();
+        assert_eq!(verified_count(&root, "key", &saved), Some(1));
+        assert_eq!(verified_count(&root, "old", &saved), None);
+        assert_eq!(verified_count(&root, "key", saved.trim_end()), None);
+        std::fs::write(&path, b"V").unwrap();
+        assert_eq!(verified_count(&root, "key", &saved), None);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(verified_count(&root, "key", &saved), None);
+        std::fs::remove_dir(dir).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
     fn invalid_containers_are_not_warm() {
-        assert!(prepare(b"DXBC").is_err());
+        assert!(prepare(b"DXBC", &mut Vec::new()).is_err());
         assert_eq!(scan(&[], &Default::default()).ready, 0);
     }
     #[test]
