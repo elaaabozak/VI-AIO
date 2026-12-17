@@ -110,7 +110,7 @@ impl Target {
             Target::Reflex => Some("on"),
             Target::AntiLag2 => Some("off"),
             Target::FrameGeneration => Some("off"),
-            Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+            Target::FrameGenerator => Some("DLSS"),
             Target::TextureDetail => Some("full"),
             Target::NvapiCvv => Some("off"),
             Target::Language => Some("auto"),
@@ -337,8 +337,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "language",
         page: Page::Picture,
-        label: "Language",
-        about: "Display language for the menu, performance overlay and advisor. Takes effect immediately.",
+        label: "In-game menu language",
+        about: "Language of the runner's own menus and messages shown over the game.",
         target: Target::Language,
         choices: &[
             c("en", 0.0),
@@ -360,7 +360,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "resolution",
         page: Page::Picture,
         label: "Resolution",
-        about: "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+        about: "Size of the picture the game draws and of its window. Higher is sharper but heavier on the graphics card. Applied at the next start.",
         // video.resolutionFullscreen: frame_settings_fill_device_cfg copies
         // it into the device config and takes the mode of that size from
         // the title's own fixed list (these five sizes; one not in it
@@ -399,7 +399,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "What upscales the picture. Off: none, the game at the chosen resolution (render scale 1/1 unless set). VI-Engine: a fixed render height (540p to 1800p, the upscaler mode) upscaled on the FidelityFX path, on any card. NVIDIA DLSS, AMD FSR (FSR 4 on the AMD cards that have it, else FSR 3.1) or DittoSR (its folder dittosr beside VIEngine.exe, or VI_DITTOSR_PATH).",
+        about: "Native mode uses the selected resolution. VI-Engine offers four presets for any GPU. DLSS and FSR use their own quality modes.",
         target: Target::Upscaler,
         choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dittosr", 3.0), c("vi-engine", 4.0)],
         when: When::Reset,
@@ -408,8 +408,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "upscaler_mode",
         page: Page::Picture,
-        label: "Upscaler mode",
-        about: "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels. Or a fixed render height from 540p to 1800p whatever the output (720p upscaled to a 2560x1440 output), the width following the output's shape, never above the output's size nor below a third of it.",
+        label: "Upscaler quality",
+        about: "VI-Engine presets and internal render heights\n1080p → 540p\n2K → 720p\n4K → 1080p\n2K → 4K renders at 2560 × 1440 and sets output to 3840 × 2160. DLSS and FSR show the render size in brackets.",
         target: Target::UpscalerScale,
         choices: &[
             c("native", 1.0),
@@ -435,7 +435,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_sharpening",
         page: Page::Picture,
         label: "Upscaler sharpening",
-        about: "Sharpening of the upscaled picture: FSR's own under FSR, NVIDIA Image Scaling's under DLSS, none with the title's own upscaler. DittoSR sharpens by its own dittosr.ini (sharpness). The title's own sharpening never runs with an upscaler.",
+        about: "Extra sharpening applied after upscaling. Higher values make details crisper but can add halos. No performance cost.",
         target: Target::Sharpening,
         choices: &[
             c("off", 0.0),
@@ -456,8 +456,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hud_placement",
         page: Page::Picture,
-        label: "HUD placement",
-        about: "Experimental radar placement on native ultrawide output.",
+        label: "Interface placement",
+        about: "Where the minimap sits on very wide screens: centered like on a 16:9 screen, or at the screen edges.",
         target: Target::HudPlacement,
         choices: &[c("centered", 0.0), c("screen edges", 1.0)],
         when: When::Now,
@@ -466,8 +466,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hud_scale",
         page: Page::Picture,
-        label: "HUD scale",
-        about: "Experimental radar size, anchored at the bottom left.",
+        label: "Interface size",
+        about: "Size of the minimap, anchored at the bottom left of the screen.",
         target: Target::HudScale,
         choices: &[c("50%", 0.5), c("75%", 0.75), c("100%", 1.0), c("125%", 1.25), c("150%", 1.5)],
         when: When::Now,
@@ -476,8 +476,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "exposure",
         page: Page::Picture,
-        label: "Exposure (EV)",
-        about: "Live brightness offset in EV for the finished picture (-2.0 to +2.0 EV). Works immediately without restarting.",
+        label: "Brightness (exposure)",
+        about: "Makes the whole picture darker (negative values) or brighter (positive values). Applied at once, no performance cost.",
         target: Target::Exposure,
         choices: &[
             c("-2.0", -2.0),
@@ -500,8 +500,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hdr",
         page: Page::Picture,
-        label: "HDR10 output",
-        about: "The picture as HDR10 on a display Windows has in HDR mode; the title then makes its own HDR picture. Off is the SDR picture.",
+        label: "HDR",
+        about: "Shows the game in HDR, with brighter lights and deeper colours. Needs an HDR screen with HDR turned on in the Windows display settings. Off gives the normal picture.",
         target: Target::HdrOutput,
         choices: SWITCH,
         when: When::Start("the display is told to the title, and the swap chain's colour space chosen, once at start"),
@@ -510,8 +510,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hdr_paper_white",
         page: Page::Picture,
-        label: "HDR paper white (nits)",
-        about: "How bright the SDR parts (the HUD and the menus) are on an HDR10 output. Works immediately without restarting.",
+        label: "HDR menu brightness",
+        about: "How bright the menus and the interface are in HDR. Raise it if they look too dark, lower it if they dazzle. Applied at once.",
         target: Target::HdrPaperWhite,
         choices: &[
             c("80", 80.0),
@@ -530,8 +530,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hdr_peak_nits",
         page: Page::Picture,
-        label: "HDR peak brightness (nits)",
-        about: "The display's peak brightness as the title is told it, which its HDR tone mapping aims at. Default is what the display reports.",
+        label: "HDR peak brightness",
+        about: "The brightest your screen can show, in nits. Set your screen's value for the best HDR picture. Default uses what the screen reports.",
         target: Target::HdrPeakNits,
         choices: &[
             c("400", 400.0),
@@ -549,7 +549,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generation",
         page: Page::Picture,
         label: "Frame generation",
-        about: "Pictures generated between the title's frames: one to five to each (2x to 6x; FSR and DittoSR make one). Needs DLSS, FSR or DittoSR upscaling.",
+        about: "Adds generated pictures between the game's real frames (2x to 6x) for much smoother motion. Needs an upscaler (VI-Engine, DLSS or FSR). Adds a little input delay. FSR makes 2x only.",
         target: Target::FrameGeneration,
         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
         when: When::Now,
@@ -559,7 +559,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "frame_generator",
         page: Page::Picture,
         label: "Frame generator",
-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (RTX 40 unlocked to 6x; RTX 20/30 with MFG Unlocker in Content\\App\\mfg, solo only), AMD FSR's (2x), mvfg = VI-Engine, the engine's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.",
+        about: "Which technology generates the extra frames. Each one works with every upscaler. DLSS: NVIDIA, up to 6x on RTX 50 and on RTX 40 (3x to 6x unlocked by VI-Engine), and on RTX 20 and 30 with MFG Unlocker in Content\\App\\mfg (solo only). FSR: AMD's, any recent card, 2x. VI-Engine: the engine's own, any card (GTX, RTX 20 and 30, AMD, Intel), 2x to 6x.",
         target: Target::FrameGenerator,
         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("mvfg", 3.0), c("ditto", 4.0)],
         when: When::Now,
@@ -569,7 +569,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "reflex",
         page: Page::Picture,
         label: "NVIDIA Reflex",
-        about: "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. Boost also holds the card at its highest clock. NVIDIA cards.",
+        about: "Lowers the delay between your controls and the screen on NVIDIA cards. Boost also keeps the graphics card at its highest speed (more power used).",
         target: Target::Reflex,
         choices: &[c("off", 0.0), c("on", 1.0), c("boost", 2.0)],
         when: When::Now,
@@ -579,7 +579,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "antilag2",
         page: Page::Picture,
         label: "AMD Anti-Lag 2",
-        about: "The driver starts each frame's game tick as late as the card can take the frame, so what the pad does shows sooner. AMD cards. Off by itself while frame generation runs.",
+        about: "Lowers the delay between your controls and the screen on AMD graphics cards. It turns itself off while frame generation is on.",
         target: Target::AntiLag2,
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
@@ -589,7 +589,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "texture_detail",
         page: Page::Picture,
         label: "Texture detail",
-        about: "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
+        about: "Loads textures one or two levels less detailed. Use it if your graphics card runs out of video memory (stutters, textures popping).",
         target: Target::TextureDetail,
         choices: &[c("full", 0.0), c("1 level down", 1.0), c("2 levels down", 2.0)],
         when: When::Now,
@@ -598,8 +598,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "nvapi_cvv",
         page: Page::Picture,
-        label: "NVAPI CPU-Visible VRAM (CVV)",
-        about: "Opt-in NVIDIA NVAPI CPU-visible VRAM for NVIDIA GPUs with Resizable BAR / expanded BAR1 (> 256 MiB) when D3D12 GPU_UPLOAD is unavailable (e.g. RTX 20 Turing or Windows 10 / pre-24H2 RTX 30/40/50). Off by default; takes effect on next start.",
+        label: "NVIDIA memory access",
+        about: "For NVIDIA graphics cards. Lets the game send textures and data straight into the graphics card's memory instead of copying them twice, for steadier frame times when many textures load.\n\nTurn it on if you play on Windows 10 or with an older NVIDIA driver, with Resizable BAR enabled in your PC's BIOS. On Windows 11 24H2 or newer with a recent driver, Windows already does this by itself: leave it at Normal. Applied at the next start.",
         target: Target::NvapiCvv,
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Start("host GPU upload buffers are chosen once at device startup"),
@@ -609,7 +609,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "first_person",
         page: Page::Picture,
         label: "First-person view",
-        about: "The view from the character's eyes, on foot and driving (the title has it, no control of its reaches it). F7 switches it too.",
+        about: "Plays from the character's eyes, on foot and in vehicles. F7 in game switches to it at any time, even with this option off.",
         target: Target::FirstPerson,
         choices: SWITCH,
         when: When::Now,
@@ -622,8 +622,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "vignette",
         page: Page::Picture,
-        label: "Vignette",
-        about: "The darkened corners and edges of the picture, also when aiming or moving fast. Off removes them.",
+        label: "Dark screen edges",
+        about: "The darkened corners and edges of the picture, also when you aim or move fast. Off removes them.",
         target: Target::Vignette,
         choices: SWITCH,
         when: When::Now,
@@ -633,7 +633,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "film_grain",
         page: Page::Picture,
         label: "Film grain",
-        about: "Experimental: the noise the title lays over the picture. Off removes it. Not yet confirmed in game.",
+        about: "The light noise the game adds over the picture, like an old film. Off gives a cleaner picture. Experimental.",
         target: Target::FilmGrain,
         choices: SWITCH,
         when: When::Now,
@@ -643,7 +643,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "lens_flares",
         page: Page::Picture,
         label: "Lens flares",
-        about: "Experimental: the flares bright lights and the sun leave on the lens. Off removes them. Not yet confirmed in game.",
+        about: "The light streaks that the sun and bright lights leave on the camera. Off removes them. Experimental.",
         target: Target::LensFlares,
         choices: SWITCH,
         when: When::Now,
@@ -653,7 +653,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "weather_fix",
         page: Page::Picture,
         label: "Weather fix",
-        about: "Experimental: puts right the title's stuck weather: expired weather holds, weather locks that scripts leave behind, and the season of the story chapter reached. Weather still changes slowly, by the title's own schedule.",
+        about: "Fixes weather that stays stuck on the same sky for too long. The weather still changes slowly, as the game plans it. Experimental. Applied at the next start.",
         target: Target::WeatherFix,
         choices: SWITCH,
         when: When::Start("the hook is placed once, before the title starts"),
@@ -662,8 +662,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "scaling_mode",
         page: Page::Picture,
-        label: "Render scale (title's)",
-        about: "The title's own render size as a part of the output size; while DLSS or FSR upscales its size is used instead.",
+        label: "Render scale",
+        about: "Size the game draws its picture at, as a percentage of your screen, when no upscaler (DLSS or FSR) is used. 100 % is the sharpest and the heaviest. Lower percentages give more frames per second but a softer picture.",
         // advancedGraphics.scalingMode: frame_render_ratio_by_mode_q.
         target: field(0x594, Kind::I32),
         choices: &[
@@ -686,7 +686,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "taa",
         page: Page::Picture,
         label: "Temporal anti-aliasing",
-        about: "The title's temporal anti-aliasing: 0 turns it off, above 0 on. Under DLSS, FSR and DittoSR the title already runs its FidelityFX path instead of its own TAA2 pass, so leave it at default (the title's own value).",
+        about: "Smooths jagged edges by blending several frames. Off is sharper but leaves jagged edges. Normal is the game's own setting, High smooths more.",
         // graphics.taa: frame_settings_apply_sharpen_taa_fsr (> 0, == 1).
         target: field(0x4CC, Kind::I32),
         choices: &[c("0", 0.0), c("1", 1.0), c("2", 2.0)],
@@ -697,7 +697,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "motion_blur",
         page: Page::Picture,
         label: "Motion blur",
-        about: "The title's motion blur.",
+        about: "Blurs fast movement for a cinematic look. Turn it off for a sharper picture in motion. Small performance cost.",
         // advancedGraphics.motionBlur: frame_settings_apply_motion_blur.
         target: field(0x56C, Kind::Bool),
         choices: SWITCH,
@@ -707,8 +707,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "motion_blur_limit",
         page: Page::Picture,
-        label: "Motion blur limit",
-        about: "Longest blur, the limit of the motion blur's length (the title's default is 16).",
+        label: "Motion blur length",
+        about: "Longest blur trail allowed. Lower levels give shorter, subtler blur. Normal is the game's own length.",
         // advancedGraphics.motionBlurLimit: read every frame by
         // frame_settings_apply_motion_blur.
         target: field(0x570, Kind::F32),
@@ -719,8 +719,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "motion_blur_scale",
         page: Page::Picture,
-        label: "Motion blur scale",
-        about: "Strength of the motion blur, a factor on its length (the title's default is 1).",
+        label: "Motion blur strength",
+        about: "How strong the motion blur is, in percent of the game's own strength (100 %).",
         target: field(0x574, Kind::F32),
         choices: &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0)],
         when: When::Now,
@@ -730,7 +730,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "gamma",
         page: Page::Picture,
         label: "Gamma",
-        about: "The picture's gamma, 2.4 at the title's default of 15 (gamma x 0.0533 + 1.6).",
+        about: "Brightness of the dark and middle tones. The game's default is 15.",
         // graphics.gamma: frame_render_settings_init_q at the renderer's
         // start, and frame_settings_listener_gamma_q, a listener of the
         // settings manager's, at every apply that changes it.
@@ -748,8 +748,8 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "sync_interval",
         page: Page::Picture,
-        label: "Sync interval",
-        about: "Display refreshes a frame; it sets the frame rate only while the frame-rate cap is 0.",
+        label: "Vertical sync interval",
+        about: "Number of screen refreshes per game frame. Only used when the frame rate cap is off.",
         // video.vSync: frame_settings_target_fps.
         target: field(0x664, Kind::U32),
         choices: &[c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)],

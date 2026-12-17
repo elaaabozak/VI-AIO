@@ -318,12 +318,36 @@ fn not_from_launcher() {
     eprintln!("VIEngine cannot be started on its own: open VI Launcher and press Play.");
 }
 
+// Read back the effective startup policy, including when started outside the launcher.
+#[cfg(all(multiplayer, windows))]
+fn require_mp_policy() -> Result<()> {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetProcessMitigationPolicy, ProcessExtensionPointDisablePolicy, ProcessImageLoadPolicy,
+    };
+    // Windows SDK: DisableExtensionPoints, then NoRemoteImages | NoLowMandatoryLabelImages | PreferSystem32Images.
+    for (policy, required) in [(ProcessExtensionPointDisablePolicy, 1u32), (ProcessImageLoadPolicy, 7u32)] {
+        let mut flags = 0u32;
+        // SAFETY: both policies return one DWORD. The current process pseudo-handle is always valid.
+        let ok = unsafe {
+            GetProcessMitigationPolicy(GetCurrentProcess(), policy, (&raw mut flags).cast(), size_of::<u32>())
+        };
+        if ok == 0 || flags & required != required {
+            anyhow::bail!("VIMP requires Windows process protection. Start the game with the updated VI Launcher.");
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     if std::env::args_os().len() <= 1 {
         not_from_launcher();
         return Ok(());
     }
     vi_environment();
+    #[cfg(all(multiplayer, windows))]
+    if mods::is_multiplayer() || std::env::var("VI_VIMP_PREPARE").is_ok_and(|v| v.trim() == "1") {
+        require_mp_policy()?;
+    }
     agility::choose();
     viengine_core::logging::init();
     viengine_tracy::thread_name("vi-sp-main");

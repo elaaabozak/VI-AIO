@@ -520,9 +520,12 @@ pub(crate) fn share_pool() -> bool {
     })
 }
 
+// Independent of the alias pool and the tight-budget threshold.
+const PACK_UNDER: u64 = 17 << 30;
+
 /// Whether the small host copies are packed into heaps they share
 /// (`crate::copyheaps`): on an AMD card whose budget is under
-/// [`SHARE_UNDER`], on Windows ([`packs_on`]), where a committed buffer of
+/// [`PACK_UNDER`], on Windows ([`packs_on`]), where a committed buffer of
 /// 64 KiB takes 256 KiB. Packing saves memory and nothing else, so other
 /// cards make each copy committed. `VI_PACK_COPIES=1` or `0` says it for
 /// the run, whatever the card.
@@ -547,11 +550,11 @@ pub(crate) fn pack_copies() -> bool {
 }
 
 /// [`pack_copies`]' rule by the card: an AMD card's, with a budget under
-/// [`SHARE_UNDER`], on Windows' own driver. Under Wine the calls go to
+/// [`PACK_UNDER`], on Windows' own driver. Under Wine the calls go to
 /// vkd3d-proton, whose small committed buffers were not measured, so there
 /// each copy stays committed (`VI_PACK_COPIES=1` still packs them).
 fn packs_on(amd: bool, wine: bool, budget: u64) -> bool {
-    amd && !wine && budget < SHARE_UNDER
+    amd && !wine && budget != 0 && budget < PACK_UNDER
 }
 
 /// Parses `VI_ALIAS_SHARE` using the shared switch words (case-insensitive,
@@ -671,9 +674,12 @@ mod tests {
         // An 8 GB AMD card (a budget of about 6.5 to 7.4 GB): packed.
         assert!(packs_on(true, false, gb(6) + (512 << 20)));
         assert!(packs_on(true, false, gb(10) - 1));
-        // A larger AMD card, and any other vendor's: as before.
-        assert!(!packs_on(true, false, gb(10)));
-        assert!(!packs_on(true, false, gb(15)));
+        assert!(packs_on(true, false, 11474 << 20)); // RX 6700 XT session
+        assert!(packs_on(true, false, gb(17) - 1));
+        assert!(!packs_on(true, false, gb(17)));
+        assert!(!packs_on(true, false, 0));
+        assert!(!packs_on(false, false, gb(12)));
+        assert!(!packs_on(true, true, gb(12)));
         assert!(!packs_on(false, false, gb(6)));
         assert!(!packs_on(false, false, gb(23)));
     }

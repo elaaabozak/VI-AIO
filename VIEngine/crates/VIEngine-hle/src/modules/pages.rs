@@ -81,7 +81,9 @@ pub struct Element {
 
 /// The most elements of one resource, and how often the picture is painted.
 const MOST: usize = 256;
-const EVERY: Duration = Duration::from_millis(50);
+// Each element is painted once and kept (CACHE): a change paints only what changed, then lays the
+// kept pictures over each other. Often enough for a minimap that turns with the player.
+const EVERY: Duration = Duration::from_millis(16);
 
 /// By resource and name, each with its number: in a layer, later ones are drawn over earlier ones.
 static ELEMENTS: Mutex<BTreeMap<(String, String), (u64, Element)>> = Mutex::new(BTreeMap::new());
@@ -201,29 +203,87 @@ pub fn count(resource: &str) -> usize {
 
 /// Paints what changed and gives it to the overlay. Called often by the
 /// scripts' thread; does nothing most times.
+///
+/// Two pictures: the elements that changed in the last second (a minimap that turns, a dot that
+/// moves) and those over them, small, painted at each change; and all the still ones, painted only
+/// when one of them changes. One picture of everything was as large as the screen as soon as two
+/// elements were far apart, and was painted and sent whole at each frame of a turning minimap.
 pub fn show() {
     static LAST: Mutex<(Option<Instant>, u64)> = Mutex::new((None, 0));
+    static STILL: Mutex<Option<(Vec<Element>, (u32, u32))>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let output = OUTPUT.load(Ordering::Relaxed);
     if !(CHANGED.load(Ordering::Relaxed) || output != last.1) || last.0.is_some_and(|at| at.elapsed() < EVERY) {
         return;
     }
     CHANGED.store(false, Ordering::Relaxed);
-    *last = (Some(Instant::now()), output);
-    let mut all: Vec<(u64, Element)> = elements().values().cloned().collect();
+    let now = Instant::now();
+    *last = (Some(now), output);
+    let mut all: Vec<((String, String), u64, Element)> = elements().iter().map(|(k, (n, e))| (k.clone(), *n, e.clone())).collect();
+    let numbered: Vec<(u64, Element)> = all.iter().map(|(_, n, e)| (*n, e.clone())).collect();
+    prune(&numbered);
+    let mut still_now = STILL.lock().unwrap_or_else(|e| e.into_inner());
     if all.is_empty() {
+        *still_now = None;
+        RECENT.lock().unwrap_or_else(|e| e.into_inner()).clear();
         viengine_gpu::overlay::pages(None);
+        viengine_gpu::overlay::pages_busy(None);
         return;
     }
-    all.sort_by_key(|(n, e)| (e.look.layer, *n));
+    all.sort_by_key(|(_, n, e)| (e.look.layer, *n));
     let size = if output == 0 { (1920, 1080) } else { ((output >> 32) as u32, output as u32) };
-    let all: Vec<Element> = all.into_iter().map(|(_, e)| e).collect();
-    let Some((at, width, height, pixels)) = paint(&all, size) else {
-        viengine_gpu::overlay::pages(None);
+    let busy = busy_ones(&all, now);
+    // Still ones over a busy one stay over it: with the busy ones.
+    let mut over = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
+    let mut lowest = i32::MAX;
+    for (i, (_, _, e)) in all.iter().enumerate() {
+        if busy[i] {
+            let r = pixels_of(e, size);
+            over = [over[0].min(r[0]), over[1].min(r[1]), over[2].max(r[2]), over[3].max(r[3])];
+            lowest = lowest.min(e.look.layer);
+        }
+    }
+    let (mut moving, mut still) = (Vec::new(), Vec::new());
+    for (i, (_, _, e)) in all.into_iter().enumerate() {
+        let r = pixels_of(&e, size);
+        let covers = e.look.layer >= lowest && r[0] < over[2] && r[2] > over[0] && r[1] < over[3] && r[3] > over[1];
+        if busy[i] || covers { moving.push(e) } else { still.push(e) }
+    }
+    if still_now.as_ref().is_none_or(|(was, at)| *was != still || *at != size) {
+        send(&still, size, viengine_gpu::overlay::pages);
+        *still_now = Some((still, size));
+    }
+    send(&moving, size, viengine_gpu::overlay::pages_busy);
+}
+
+/// How long an element counts as busy after it changed.
+const BUSY: Duration = Duration::from_secs(1);
+/// Each element as it was last painted, and when it last changed (none: never since it came).
+static RECENT: Mutex<BTreeMap<(String, String), (Element, Option<Instant>)>> = Mutex::new(BTreeMap::new());
+
+/// Which of `all` changed in the last [`BUSY`]; a new element is still until it changes.
+fn busy_ones(all: &[((String, String), u64, Element)], now: Instant) -> Vec<bool> {
+    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    recent.retain(|k, _| all.iter().any(|(key, ..)| key == k));
+    all.iter()
+        .map(|(key, _, e)| {
+            let entry = recent.entry(key.clone()).or_insert_with(|| (e.clone(), None));
+            if entry.0 != *e {
+                *entry = (e.clone(), Some(now));
+            }
+            entry.1.is_some_and(|at| now.duration_since(at) < BUSY)
+        })
+        .collect()
+}
+
+/// Gives the overlay one picture of `elements`, or takes it away when there is nothing to show.
+fn send(elements: &[Element], size: (u32, u32), to: fn(Option<((u32, u32), viengine_gpu::overlay::Painter)>)) {
+    let Some((at, width, height, pixels)) = (!elements.is_empty()).then(|| compose(elements, size)).flatten() else {
+        to(None);
         return;
     };
     let picture = Arc::new(pixels);
-    viengine_gpu::overlay::pages(Some((
+    to(Some((
         at,
         Arc::new(move |w, h| {
             OUTPUT.store(u64::from(w) << 32 | u64::from(h), Ordering::Relaxed);
@@ -264,6 +324,58 @@ fn pixels_of(element: &Element, (w, h): (u32, u32)) -> [i32; 4] {
 }
 
 type Painted = ((u32, u32), u32, u32, Vec<[u8; 4]>);
+
+/// Elements painted alone, for an output size: what [`paint`] made of each.
+type Kept = (Element, (u32, u32), Option<Arc<Painted>>);
+static CACHE: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+
+/// Forgets the kept pictures of elements no longer there.
+fn prune(all: &[(u64, Element)]) {
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.retain(|(e, ..)| all.iter().any(|(_, a)| a == e));
+}
+
+/// An element painted alone, kept until it changes.
+fn painted(element: &Element, size: (u32, u32)) -> Option<Arc<Painted>> {
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((.., p)) = cache.iter().find(|(e, s, _)| *s == size && e == element) {
+        return p.clone();
+    }
+    let p = paint(std::slice::from_ref(element), size).map(Arc::new);
+    if cache.len() >= 4 * MOST {
+        cache.remove(0);
+    }
+    cache.push((element.clone(), size, p.clone()));
+    p
+}
+
+/// The same picture as [`paint`], from each element's kept picture.
+fn compose(elements: &[Element], size: (u32, u32)) -> Option<Painted> {
+    let parts: Vec<Arc<Painted>> = elements.iter().filter_map(|e| painted(e, size)).collect();
+    let mut all: [u32; 4] = [u32::MAX, u32::MAX, 0, 0];
+    for p in &parts {
+        let ((x, y), w, h, _) = **p;
+        all = [all[0].min(x), all[1].min(y), all[2].max(x + w), all[3].max(y + h)];
+    }
+    if all[2] <= all[0] || all[3] <= all[1] {
+        return None;
+    }
+    let (w, h) = ((all[2] - all[0]) as usize, (all[3] - all[1]) as usize);
+    let mut out = vec![[0u8; 4]; w * h];
+    for p in &parts {
+        let ((x, y), pw, ph, ref pixels) = **p;
+        let (x0, y0, pw) = ((x - all[0]) as usize, (y - all[1]) as usize, pw as usize);
+        for row in 0..ph as usize {
+            let line = &mut out[(y0 + row) * w + x0..][..pw];
+            for (o, &c) in line.iter_mut().zip(&pixels[row * pw..][..pw]) {
+                if c[3] != 0 {
+                    over(o, c, 1.0);
+                }
+            }
+        }
+    }
+    Some(((all[0], all[1]), w as u32, h as u32, out))
+}
 
 /// The elements in one picture: where its first pixel goes, its size, and
 /// its pixels, their colour not multiplied by their alpha.
@@ -631,6 +743,16 @@ mod tests {
             let p = drawn(Look { shape, ..Look::default() }, 0.0);
             assert!(at(&p, 50, 45)[3] == 255 && at(&p, 0, 99)[3] == 0, "{shape:?}");
         }
+    }
+
+    #[test]
+    fn kept_pictures_lay_over_each_other_as_one() {
+        let a = rect([0.1, 0.1, 0.2, 0.2], [255, 0, 0, 255]);
+        let b = rect([0.15, 0.15, 0.2, 0.2], [0, 0, 255, 128]);
+        let one = paint(&[a.clone(), b.clone()], (200, 100)).unwrap();
+        let two = compose(&[a, b], (200, 100)).unwrap();
+        assert_eq!((one.0, one.1, one.2), (two.0, two.1, two.2));
+        assert!(one.3.iter().zip(&two.3).all(|(p, q)| p.iter().zip(q).all(|(x, y)| x.abs_diff(*y) <= 1)));
     }
 
     #[test]

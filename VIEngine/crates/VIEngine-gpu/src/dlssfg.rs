@@ -1554,6 +1554,78 @@ fn take_due(waiting: &mut VecDeque<(Instant, Shown)>, now: Instant) -> Option<(S
     None
 }
 
+
+// A timeout is not a GPU completion timestamp. At MVFG 4x–6x, treating
+// it as one stretches the first gap and bunches the remaining frames.
+fn schedule_after_wait(
+    waiting: &mut VecDeque<(Instant, Shown)>,
+    start: Instant,
+    shift: Duration,
+    made: bool,
+    mvfg: bool,
+) {
+    if !made && mvfg && (3..=5).contains(&waiting.len()) {
+        return;
+    }
+    anchor_deadlines(waiting, start, shift);
+}
+
+#[cfg(test)]
+#[test]
+fn mvfg_four_x_timeout_preserves_regular_slots() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for (made, mvfg) in [(false, true), (true, true), (false, false)] {
+        let mut pending = VecDeque::from([
+            (at(6), Shown::Generated(1)),
+            (at(12), Shown::Generated(2)),
+            (at(18), Shown::Kept),
+        ]);
+        schedule_after_wait(&mut pending, start, Duration::from_millis(5), made, mvfg);
+        assert_eq!(pending[2].0, at(18));
+        if !made && mvfg {
+            assert_eq!(pending[0].0, at(6));
+            assert_eq!(pending[1].0, at(12));
+        } else {
+            assert!(pending[0].0 > at(6));
+        }
+    }
+    let mut two = VecDeque::from([(at(12), Shown::Kept)]);
+    schedule_after_wait(&mut two, start, Duration::from_millis(5), false, true);
+    assert_eq!(two[0].0, at(17));
+}
+
+#[cfg(test)]
+fn check_mvfg_timeout_slots(multiplier: u32) {
+    let start = Instant::now();
+    let interval = Duration::from_millis(30);
+    let slot = interval / multiplier;
+    let mut pending = VecDeque::new();
+    for i in 1..multiplier - 1 {
+        pending.push_back((start + slot * i, Shown::Generated(i as usize)));
+    }
+    pending.push_back((start + slot * (multiplier - 1), Shown::Kept));
+    let limit = anchor_wait_cap(interval, multiplier - 1);
+    schedule_after_wait(&mut pending, start, limit, false, true);
+    for i in 1..multiplier {
+        let expected = if i == multiplier - 1 { Shown::Kept } else { Shown::Generated(i as usize) };
+        assert!(take_due(&mut pending, start + slot * i) == Some((expected, 0)));
+    }
+    assert!(pending.is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn mvfg_five_x_timeout_preserves_regular_slots() {
+    check_mvfg_timeout_slots(5);
+}
+
+#[cfg(test)]
+#[test]
+fn mvfg_six_x_timeout_preserves_regular_slots() {
+    check_mvfg_timeout_slots(6);
+}
+
 /// From 4× up (three or more pictures waiting), shifting every pending
 /// deadline can consume the entire gap before the next render. Fit them
 /// between the first generated frame and the original title-frame deadline
@@ -3586,7 +3658,8 @@ fn pacer() {
                         }
                     }
                 } else {
-                    anchor_deadlines(&mut p.waiting, since, took.min(most));
+                    let mvfg = p.feature.as_ref().is_some_and(|f| f.made_for.generator == Generator::Mvfg);
+                    schedule_after_wait(&mut p.waiting, since, took.min(most), made, mvfg);
                 }
             } else {
                 // Not on the events while the midframe pacer times completions

@@ -1245,35 +1245,62 @@ pub(crate) fn long_ago(moment: u64, ms: u64, frames: u64) -> bool {
     (now >> 32).saturating_sub(moment >> 32) >= frames && tenths * 100 >= ms
 }
 
-/// Available physical RAM on the host in bytes, from `GlobalMemoryStatusEx`.
-pub(crate) fn available_physical_ram() -> Option<u64> {
+/// Total and available physical RAM from one Windows query.
+fn physical_ram() -> Option<(u64, u64)> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: plain data the call fills in.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
     // SAFETY: a sized structure.
     let ok = unsafe { GlobalMemoryStatusEx(&mut m) } != 0;
-    ok.then_some(m.ullAvailPhys)
+    ok.then_some((m.ullTotalPhys, m.ullAvailPhys))
 }
 
-/// Effective idle timeout (in milliseconds) for system-RAM caches (loose
-/// shadows), scaled down
-/// when free physical RAM is low. Never returns less than 2,000 ms.
-pub(crate) fn ram_idle_ms(avail_phys: Option<u64>) -> u64 {
-    const GIB: u64 = 1024 * 1024 * 1024;
-    const NORMAL_MS: u64 = 10_000;
-    const MODERATE_MS: u64 = 5_000;
-    const HIGH_MS: u64 = 2_000;
-    let Some(avail) = avail_phys else {
-        return NORMAL_MS;
-    };
-    if avail < 2 * GIB {
-        HIGH_MS
-    } else if avail < 4 * GIB {
-        MODERATE_MS
+pub(crate) fn available_physical_ram() -> Option<u64> {
+    physical_ram().map(|(_, available)| available)
+}
+
+/// Only affects unreferenced loose copies. Keep the existing pressure floor.
+pub(crate) fn ram_idle_ms() -> u64 {
+    static OVERRIDE: std::sync::LazyLock<Option<bool>> = std::sync::LazyLock::new(|| {
+        match std::env::var("VI_MEMORY_SAVER").as_deref() {
+            Ok("1") => Some(true),
+            Ok("0") => Some(false),
+            _ => None,
+        }
+    });
+    idle_timeout_ms(physical_ram(), *OVERRIDE)
+}
+
+fn idle_timeout_ms(memory: Option<(u64, u64)>, forced: Option<bool>) -> u64 {
+    const GIB: u64 = 1 << 30;
+    let (total, available) = memory.unwrap_or((0, u64::MAX));
+    let saver = forced.unwrap_or(total > 0 && total <= 24 * GIB);
+    if available < 2 * GIB {
+        2_000
+    } else if available < 4 * GIB {
+        if saver { 3_000 } else { 5_000 }
+    } else if saver {
+        5_000
     } else {
-        NORMAL_MS
+        10_000
     }
+}
+
+#[test]
+fn memory_saver_respects_capacity_pressure_and_overrides() {
+    const G: u64 = 1 << 30;
+    for total in [16 * G, 24 * G, 24 * G + 1, 32 * G] {
+        for forced in [None, Some(true), Some(false)] {
+            let saver = forced.unwrap_or(total <= 24 * G);
+            let delay = |free| idle_timeout_ms(Some((total, free)), forced);
+            assert_eq!(delay(2 * G - 1), 2_000);
+            assert_eq!(delay(2 * G), if saver { 3_000 } else { 5_000 });
+            assert_eq!(delay(4 * G), if saver { 5_000 } else { 10_000 });
+        }
+    }
+    assert_eq!(idle_timeout_ms(None, None), 10_000);
+    assert_eq!(idle_timeout_ms(None, Some(true)), 5_000);
 }
 
 /// The least free physical RAM, in MiB, for making new host copies

@@ -67,7 +67,9 @@ undocumented_unsafe_blocks = "allow"
 opt-level = 2
 
 [profile.release]
-debug = "line-tables-only"
+# No debug info in the release link: with fat LTO and one unit, the whole engine is one object
+# and link.exe refused its debug records (LNK1103, 2026-12-17). The diag build keeps line tables.
+debug = false
 # Across crates: every title call enters `VIEngine-hle` and crosses into
 # `VIEngine-gpu`, and without this nothing is inlined over that line.
 lto = "fat"
@@ -79,6 +81,7 @@ codegen-units = 1
 # kept in its own folder so it does not evict the plain release build.
 [profile.diag]
 inherits = "release"
+debug = "line-tables-only"
 
 # The profiling build: release code generation plus the `tracy` feature
 # (`cargo build --profile tracy -p viengine --features tracy`), in its own

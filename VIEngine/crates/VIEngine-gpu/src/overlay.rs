@@ -156,9 +156,12 @@ enum Place {
     Pages = 6,
     Live = 7,
     Debug = 8,
+    /// The pages' elements that change often (a turning minimap): a small picture of their own, so
+    /// that the still ones are not painted and sent again with them.
+    Busy = 9,
 }
 
-const PLACES: [Place; 9] = [Place::World, Place::Radar, Place::Pages, Place::Debug, Place::Middle, Place::Corner, Place::Top, Place::Loading, Place::Live];
+const PLACES: [Place; 10] = [Place::World, Place::Radar, Place::Pages, Place::Busy, Place::Debug, Place::Middle, Place::Corner, Place::Top, Place::Loading, Place::Live];
 
 /// A place's panel: whether it shows, and the panel with its number (one
 /// more at each show, over all places).
@@ -307,8 +310,29 @@ pub fn pages(p: Option<((u32, u32), Painter)>) {
 
 /// Where a pages' picture of `size` is put on `output`.
 fn pages_at(size: (u32, u32), output: (u32, u32)) -> (u32, u32) {
-    let at = PAGES_AT.load(Ordering::Relaxed);
+    placed(PAGES_AT.load(Ordering::Relaxed), size, output)
+}
+
+fn placed(at: u64, size: (u32, u32), output: (u32, u32)) -> (u32, u32) {
     (((at >> 32) as u32).min(output.0.saturating_sub(size.0)), (at as u32).min(output.1.saturating_sub(size.1)))
+}
+
+/// Where the busy pages' picture begins, as `x << 32 | y`.
+static BUSY_AT: AtomicU64 = AtomicU64::new(0);
+
+/// The pages' elements that change often, drawn over the others ([`pages`]), first pixel at `at`.
+pub fn pages_busy(p: Option<((u32, u32), Painter)>) {
+    match p {
+        Some(((x, y), p)) => {
+            BUSY_AT.store(u64::from(x) << 32 | u64::from(y), Ordering::Relaxed);
+            put_content(Place::Busy, Content::Painted(p));
+        }
+        None => take_away(Place::Busy),
+    }
+}
+
+fn busy_at(size: (u32, u32), output: (u32, u32)) -> (u32, u32) {
+    placed(BUSY_AT.load(Ordering::Relaxed), size, output)
 }
 
 /// Shows in the corner, from the next present on, the picture `painter` paints.
@@ -1276,7 +1300,7 @@ mod copy {
                     (s > 0).then_some(())?;
                     (raster(panel, Look::menu(s)), 0)
                 }
-                Place::World | Place::Live | Place::Pages | Place::Debug | Place::Radar | Place::Corner | Place::Top => {
+                Place::World | Place::Live | Place::Pages | Place::Busy | Place::Debug | Place::Radar | Place::Corner | Place::Top => {
                     let look = Look::corner(corner_scale(height));
                     let (w, h) = size(panel, &look);
                     (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(())?;
@@ -1359,6 +1383,7 @@ mod copy {
             Place::Middle | Place::Loading => ((width - f.Width) / 2, (height - f.Height) / 2),
             Place::World | Place::Live => d.origin,
             Place::Pages => super::pages_at((f.Width, f.Height), (width, height)),
+            Place::Busy => super::busy_at((f.Width, f.Height), (width, height)),
             Place::Debug => super::debug_at((f.Width, f.Height), (width, height)),
             Place::Radar => (width.saturating_sub(f.Width + height / 40), height / 40),
             Place::Corner => super::panels::place((f.Width, f.Height), (width, height), inset),
@@ -1402,6 +1427,7 @@ mod copy {
         let at = match place {
             Place::World | Place::Live => d.origin,
             Place::Pages => super::pages_at((f.Width, f.Height), (width, height)),
+            Place::Busy => super::busy_at((f.Width, f.Height), (width, height)),
             Place::Debug => super::debug_at((f.Width, f.Height), (width, height)),
             Place::Radar => (width.saturating_sub(f.Width + height / 40), height / 40),
             Place::Corner => super::panels::place((f.Width, f.Height), (width, height), (14 * height).div_ceil(941)),

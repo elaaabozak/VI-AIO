@@ -7,7 +7,7 @@
 // (the title's own depth where it is inverted, else 1 - depth), so "farther" is "smaller" in every comparison.
 //
 // passes: 1 prep (B's motion dilated by nearest depth), 0 clear (keys and level 0, before each generated frame),
-// 2 scatter keys (B's texels to time t, 2x2 footprint, the nearest wins), 3 scatter motion (the winners),
+// 2 scatter keys (B's texels to time t, 2x2 footprint, the nearest wins), 3 gather motion (one writer per texel),
 // 4 pyramid down (farthest valid child), 5 pyramid up (holes take the parent), 6 resolve at the picture's size;
 // 7 the title's interface put back over a frame generated from pictures without it (crate::mvfg::interface).
 
@@ -92,8 +92,9 @@ groupshared float3 neighborhood[144];
         return;
     // The first generated frame uses this same grid and descriptor table.
     clear_cell(o);
-    float bd = -1.0;
-    float2 bm = float2(0.0, 0.0);
+    // On flat surfaces an equal-depth neighbour must not shift the motion field.
+    float bd = neighborhood[center].z;
+    float2 bm = neighborhood[center].xy;
     for (int dy = -1; dy <= 1; ++dy)
         for (int dx = -1; dx <= 1; ++dx)
         {
@@ -152,43 +153,54 @@ groupshared float3 neighborhood[144];
         return;
     clear_cell(o);
 }
-#elif PASS == 2 || PASS == 3 // ---------------- scatter: B's texels to their place at time t ----------------
-void splat(float2 pos, uint key, float4 v)
+#elif PASS == 2 || PASS == 3 // ---------------- project B to time t ----------------
+// Reserve enough low bits for the full source index. The old second scatter
+// raced when several source texels shared both quantized depth and speed.
+uint source_bits()
 {
-    const int2 f = int2(floor(pos));
-    for (int j = 0; j < 4; ++j)
-    {
-        const int2 q = f + int2(j & 1, j >> 1);
-        if (q.x < 0 || q.y < 0 || q.x >= int(rsz.x) || q.y >= int(rsz.y))
-            continue;
-        const uint i = uint(q.y) * rsz.x + uint(q.x);
-#if PASS == 2
-        uint was;
-        InterlockedMax(keys[i], key, was);
-#else
-        if (keys[i] == key)
-            lvl[0][q] = v;
-#endif
-    }
+    return uint(firstbithigh(max(1u, rsz.x * rsz.y - 1u))) + 1u;
 }
 [numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
 {
-    const int2 o = int2(id.xy);
-    if (o.x >= int(rsz.x) || o.y >= int(rsz.y))
+    if (any(id.xy >= rsz))
         return;
-    const float4 v = dil[o];
+    const uint bits = source_bits();
+    const uint index = id.y * rsz.x + id.x;
+#if PASS == 2
+    const float4 v = dil[id.xy];
     if (v.w < 0.5)
         return;
-    // The nearest texel wins a place, but depth is B's, and the road just behind a car has come nearer since the time
-    // being generated: depths within 20 % tie (log steps), and of those the slower texel wins - what stands still on
-    // screen is what was in front.
-    uint key = 1u; // the sky (depth 0) still counts
-    if (v.z > 0.0)
+    const float2 pos = float2(id.xy) + (1.0 - t) * v.xy;
+    if (any(pos <= -1.0) || any(pos >= float2(rsz)))
+        return;
+    const int2 f = int2(floor(pos));
+    // Keep the 20% depth bands over the near and middle range. Use remaining
+    // bits for speed, then subpixel proximity and a unique final tie break.
+    const uint zbits = min(6u, 32u - bits);
+    const uint zmax = (1u << zbits) - 1u;
+    const uint z = v.z > 0.0 ? uint(clamp(floor(log2(max(v.z, 1e-12)) * 3.8018) + float(zmax), 2.0, float(zmax))) : 1u;
+    const uint detail = 32u - bits - zbits;
+    const uint weightBits = min(2u, detail / 2u);
+    const uint speeds = 1u << (detail - weightBits);
+    const uint speed = uint(saturate(1.0 - length(v.xy) / 64.0) * float(speeds - 1u));
+    const uint base = (z << (32u - zbits)) | (speed << (weightBits + bits)) | index;
+    for (int j = 0; j < 4; ++j)
     {
-        const int q = max(int(floor((log2(v.z) + 40.0) * 3.8018)), 0); // 1 / log2(1.2)
-        key = ((uint(q) << 8) | uint(255 - min(int(length(v.xy)), 255))) + 1u;
+        const int2 q = f + int2(j & 1, j >> 1);
+        if (any(uint2(q) >= rsz))
+            continue;
+        const float2 w = saturate(1.0 - abs(pos - float2(q)));
+        const uint weight = uint(w.x * w.y * float((1u << weightBits) - 1u) + 0.5);
+        InterlockedMax(keys[uint(q.y) * rsz.x + uint(q.x)], base | (weight << bits));
     }
-    splat(float2(o) + (1.0 - t) * v.xy, key, float4(v.xy, v.z, 1.0));
+#else
+    const uint key = keys[index];
+    if (key != 0u)
+    {
+        const uint src = key & ((1u << bits) - 1u);
+        lvl[0][id.xy] = dil[uint2(src % rsz.x, src / rsz.x)];
+    }
+#endif
 }
 #elif PASS == 4 // ---------------- pyramid down: each cell = its farthest valid child ----------------
 [numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)
@@ -286,7 +298,7 @@ bool near_edge(bool inA_, int2 q, float zP)
     }
     const float2 sc = float2(osz) / float2(rsz);
     const float2 scA = float2(osz) / float2(rszA);
-    const int2 r = clamp(int2(float2(p) / sc), int2(0, 0), int2(rsz) - 1);
+    const int2 r = clamp(int2((float2(p) + 0.5) / sc), int2(0, 0), int2(rsz) - 1);
     float4 v = lvl[0][r];
     // no motion found at any pyramid level (a band wider than the coarsest cell where the scene enters the frame while
     // turning): B's own motion here
@@ -298,7 +310,7 @@ bool near_edge(bool inA_, int2 q, float zP)
     bool offB = false;
     if (hole && (flags & F_NOCORE) == 0u)
     {
-        float2 M = v.xy;
+        float2 M = mB(r);
         const float2 pr = (float2(p) + 0.5) / sc, rlim = float2(rsz);
         for (int it = 0; it < 4 && !offB; ++it)
         {
@@ -330,11 +342,14 @@ bool near_edge(bool inA_, int2 q, float zP)
     }
     // A gap (nothing of B lands here: it was hidden in B, so it is background). The pyramid's fill often hands it the
     // motion of the object that left, a block-shaped ghost beside the character on camera turns. Candidates: that fill,
-    // then A's own motion followed to this place; a candidate is valid when A, where it lands, moves the way it
+    // refined with A's own motion followed to this place; a candidate is valid when A, where it lands, moves the way it
     // assumes; of the valid ones the farthest wins.
     if (hole && !offB && (flags & F_NOGAP) == 0u)
     {
-        float2 cm = v.xy;
+        // Start at the pixel in A, not at a motion shared by a 64x64 parent.
+        // Convert A motion into B render units before testing convergence.
+        const float2 localA = mA(int2((float2(p) + 0.5) / scA)) * (scA / sc);
+        float2 cm = localA;
         float3 best = v.xyz;
         float best_z = -1.0;
         for (int it = 0; it < 5; ++it)
@@ -342,15 +357,17 @@ bool near_edge(bool inA_, int2 q, float zP)
             const float2 q = ((float2(p) + 0.5) / sc + t * cm) * (sc / scA);
             const bool in_ = all(q >= float2(0.0, 0.0)) && all(q < float2(rszA));
             const int2 iq = clamp(int2(q), int2(0, 0), int2(rszA) - 1);
-            const float2 am = mA(iq);
+            const float2 am = mA(iq) * (scA / sc);
             const float ad = rzA(iq);
             const float rr = length(am - cm);
             if (in_ && rr < max(2.0, 0.25 * length(cm)) && meters(ad) > best_z)
             {
                 best_z = meters(ad);
-                best = float3(cm, ad);
+                best = float3(am, ad);
             }
-            cm = am;
+            // Only try the parent if the local search failed.
+            if (it == 2 && best_z >= 0.0) break;
+            cm = it == 2 ? v.xy : am;
         }
         // A coarse cell can span 64 render pixels. If none of its projections
         // agree with A, use motion at this pixel instead of moving the whole cell.
@@ -376,7 +393,7 @@ bool near_edge(bool inA_, int2 q, float zP)
     {
         // is the point hidden in A by something nearer, or did A show something much farther there?
         const int2 ra = clamp(int2(qA / scA), int2(0, 0), int2(rszA) - 1);
-        mA_land = mA(ra);
+        mA_land = mA(ra) * (scA / sc);
         const float zA = meters(rzA(ra)), zP = meters(v.z);
         // the far limit grows with the motion: a road rushing at the camera is 2-3 m farther in A than in B
         const float far_k = (flags & F_NOCORE) == 0u ? length(m) / 150.0 : 0.0;
@@ -388,7 +405,7 @@ bool near_edge(bool inA_, int2 q, float zP)
             softA = 1.0 - saturate((length(mA_land - v.xy) - lim_m) / (0.5 * lim_m));
         }
     }
-    const float dA0 = rzA(int2(float2(p) / scA));
+    const float dA0 = rzA(int2((float2(p) + 0.5) / scA));
     bool visB = visB0;
     // the character's outline as a hairline in the sky on both sides on camera turns: one sample lands right beside
     // the character in its frame and carries the soft edge; the other frame has a clean sample: use that one alone
@@ -404,8 +421,11 @@ bool near_edge(bool inA_, int2 q, float zP)
     }
     // Weight each projection by its own bilinear footprint. No screen-space
     // border band: identical motion and colors must get identical weights.
-    const float2 coverageA = saturate(min(qA, lim - qA) * 2.0);
-    const float2 coverageB = saturate(min(qB, lim - qB) * 2.0);
+    // Fade a projection as its footprint leaves the source, not at a fixed
+    // screen coordinate. The transition grows only along the moving axis.
+    const float2 footprint = 1.0 + min(abs(m) * 0.25, 16.0);
+    const float2 coverageA = smoothstep(0.0, footprint, min(qA, lim - qA));
+    const float2 coverageB = smoothstep(0.0, footprint, min(qB, lim - qB));
     const float shA = visA ? (1.0 - t) * softA * coverageA.x * coverageA.y : 0.0;
     const float shB = visB ? t * coverageB.x * coverageB.y : 0.0;
     // neither usable: if only one of the two samples is inside the frame, take that one
@@ -501,6 +521,29 @@ bool near_edge(bool inA_, int2 q, float zP)
         const float dw = max(dwv.r, max(dwv.g, dwv.b));
         if (du < 0.25 * dw && du < 24.0 && dw > 48.0)
             o = a0 * (1.0 - t) + b0 * t;
+    }
+    // Normalizing a lone sample cancels its coverage. Restore confidence
+    // at a disocclusion so the last valid row cannot snap to a clamped row.
+    const float validA = visA ? coverageA.x * coverageA.y : 0.0;
+    const float validB = visB ? coverageB.x * coverageB.y : 0.0;
+    const float trust = max(validA, validB);
+    if (hole || !inA || !inB || (visA != visB && trust < 1.0))
+        o.rgb = lerp(lerp(a0.rgb, b0.rgb, t), o.rgb, trust);
+    // A fast road can pull the contact shadow under the car down into the
+    // uncovered strip. Suppress unsupported darkening only where a second
+    // projection is missing or disagrees. Do not mask a fixed screen band.
+    if ((flags & F_NOSHADE) == 0u && !thin)
+    {
+        const float3 lum = float3(0.2126, 0.7152, 0.0722);
+        const float lA = dot(a0.rgb, lum), lB = dot(b0.rgb, lum);
+        const float lo = min(lA, lB);
+        const float excess = lo - dot(o.rgb, lum);
+        const float unsupported = smoothstep(4.0, 20.0, excess - lo * 0.12);
+        const float disagree = smoothstep(4.0, 24.0, abs(dot(cA.rgb - cB.rgb, lum)));
+        const float evidence = min(validA, validB) * (1.0 - disagree);
+        const float stable = 1.0 - smoothstep(0.20, 0.55, abs(lA - lB) / max(32.0, lo));
+        const float restore = unsupported * (1.0 - evidence) * stable;
+        o.rgb = lerp(o.rgb, lerp(a0.rgb, b0.rgb, t), restore);
     }
     outImg[p] = out_of(o.rgb, b0.a);
 }

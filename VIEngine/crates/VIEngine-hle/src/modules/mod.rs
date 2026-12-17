@@ -87,9 +87,28 @@ pub(crate) fn all_with(title_memory: bool) -> Vec<HleModule> {
 pub(crate) fn trainer() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        trainer_said(std::env::var_os("VI_TRAINER").as_deref())
-            || trainer_said(std::env::var_os("DARNER_TRAINER").as_deref())
+        trainer_allowed(
+            std::env::var("VI_MODE").as_deref().unwrap_or(""),
+            trainer_said(std::env::var_os("VI_VIMP_PREPARE").as_deref()),
+            std::env::var_os("VI_TRAINER").as_deref(),
+            std::env::var_os("DARNER_TRAINER").as_deref(),
+        )
     })
+}
+
+fn trainer_allowed(mode: &str, prepare: bool, primary: Option<&std::ffi::OsStr>, legacy: Option<&std::ffi::OsStr>) -> bool {
+    !mode.trim().eq_ignore_ascii_case("mp") && !prepare && (trainer_said(primary) || trainer_said(legacy))
+}
+
+#[test]
+fn trainer_is_solo_only() {
+    let on = Some(std::ffi::OsStr::new("1"));
+    assert!(!trainer_allowed("mp", false, on, on));
+    assert!(!trainer_allowed("MP", false, None, on));
+    assert!(!trainer_allowed("", true, on, None));
+    assert!(trainer_allowed("", false, None, on));
+    assert!(trainer_allowed("sp", false, on, None));
+    assert!(!trainer_allowed("", false, None, None));
 }
 
 /// Whether a value of `VI_TRAINER` turns it on.
