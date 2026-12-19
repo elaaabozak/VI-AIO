@@ -159,9 +159,11 @@ enum Place {
     /// The pages' elements that change often (a turning minimap): a small picture of their own, so
     /// that the still ones are not painted and sent again with them.
     Busy = 9,
+    /// A server's minimap, under its pages ([`minimap`]).
+    Minimap = 10,
 }
 
-const PLACES: [Place; 10] = [Place::World, Place::Radar, Place::Pages, Place::Busy, Place::Debug, Place::Middle, Place::Corner, Place::Top, Place::Loading, Place::Live];
+const PLACES: [Place; 11] = [Place::World, Place::Radar, Place::Minimap, Place::Pages, Place::Busy, Place::Debug, Place::Middle, Place::Corner, Place::Top, Place::Loading, Place::Live];
 
 /// A place's panel: whether it shows, and the panel with its number (one
 /// more at each show, over all places).
@@ -247,6 +249,14 @@ pub fn multiplayer_scene(p: Option<WorldPainter>) {
     match p {
         Some(p) => put_content(Place::World, Content::World(p)),
         None => take_away(Place::World),
+    }
+}
+
+/// A server's minimap, painted anew for each picture shown (the generated ones too), under the pages.
+pub fn minimap(p: Option<WorldPainter>) {
+    match p {
+        Some(p) => put_content(Place::Minimap, Content::World(p)),
+        None => take_away(Place::Minimap),
     }
 }
 
@@ -1323,7 +1333,7 @@ mod copy {
                     (s > 0).then_some(())?;
                     (raster(panel, Look::menu(s)), 0)
                 }
-                Place::World | Place::Live | Place::Pages | Place::Busy | Place::Debug | Place::Radar | Place::Corner | Place::Top => {
+                Place::World | Place::Live | Place::Minimap | Place::Pages | Place::Busy | Place::Debug | Place::Radar | Place::Corner | Place::Top => {
                     let look = Look::corner(corner_scale(height));
                     let (w, h) = size(panel, &look);
                     (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(())?;
@@ -1332,7 +1342,7 @@ mod copy {
             };
             Some((squeeze(picture, fx, fy), inset))
         };
-        let next = if matches!(place, Place::World | Place::Live) {
+        let next = if matches!(place, Place::World | Place::Live | Place::Minimap) {
             // Never use an opaque fallback or reuse a previous camera projection.
             if !can_blend { return None; }
             let (number, super::Content::World(paint)) =
@@ -1404,7 +1414,7 @@ mod copy {
         }
         let (x, y) = match place {
             Place::Middle | Place::Loading => ((width - f.Width) / 2, (height - f.Height) / 2),
-            Place::World | Place::Live => d.origin,
+            Place::World | Place::Live | Place::Minimap => d.origin,
             Place::Pages => super::pages_at((f.Width, f.Height), (width, height)),
             Place::Busy => super::busy_at((f.Width, f.Height), (width, height)),
             Place::Debug => super::debug_at((f.Width, f.Height), (width, height)),
@@ -1448,7 +1458,7 @@ mod copy {
             return None;
         }
         let at = match place {
-            Place::World | Place::Live => d.origin,
+            Place::World | Place::Live | Place::Minimap => d.origin,
             Place::Pages => super::pages_at((f.Width, f.Height), (width, height)),
             Place::Busy => super::busy_at((f.Width, f.Height), (width, height)),
             Place::Debug => super::debug_at((f.Width, f.Height), (width, height)),

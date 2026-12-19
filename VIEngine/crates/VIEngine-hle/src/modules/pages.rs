@@ -760,6 +760,11 @@ pub fn measure(text: &str, size: f32, bold: bool, title: bool) -> f32 {
 
 /// How much of each pixel `text` covers, broken into lines in a box of `size`, or on one in the
 /// middle of its height: GDI gives no alpha, so it writes white on black.
+/// A line in the title font, centred in a box of `size`: how much of each pixel it covers.
+pub fn title_cover(text: &str, size: (usize, usize), height: i32) -> Option<Vec<u8>> {
+    text_cover(text, size, height, Face::Title, Align::Center, true)
+}
+
 fn text_cover(text: &str, (w, h): (usize, usize), height: i32, face: Face, align: Align, middle: bool) -> Option<Vec<u8>> {
     let middle = middle && !text.contains('\n');
     let text: Vec<u16> = text.encode_utf16().collect();

@@ -209,62 +209,27 @@ pub fn suppress_focus_chord(off: bool) {
 /// VIMP's own menus and a server's key mappings read the keys before, from the window (user 2026-12-18:
 /// "the server must tell the player's engine no", and never break a server's keys).
 static BUTTONS_OFF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-fn title_mask(phone: bool, companion: bool, map: bool) -> u32 {
-    (if phone { UP } else { 0 }) | (if companion { RIGHT } else { 0 }) | (if map { MENU | VIEW } else { 0 })
+fn title_mask(phone: bool, companion: bool, map: bool, hideout: bool) -> u32 {
+    (if phone { UP } else { 0 })
+        | (if companion { RIGHT } else { 0 })
+        | (if map { MENU | VIEW } else { 0 })
+        | (if hideout { DOWN } else { 0 })
 }
 #[test]
 fn separate_phone_and_companion_buttons() {
-    assert_eq!(title_mask(false, false, false), 0);
-    assert_eq!(title_mask(true, false, false), UP);
-    assert_eq!(title_mask(false, true, false), RIGHT);
-    assert_eq!(title_mask(false, false, true), MENU | VIEW);
-    assert_eq!((UP | RIGHT | LEFT | A) & !title_mask(true, true, true), LEFT | A);
+    assert_eq!(title_mask(false, false, false, false), 0);
+    assert_eq!(title_mask(true, false, false, false), UP);
+    assert_eq!(title_mask(false, true, false, false), RIGHT);
+    assert_eq!(title_mask(false, false, true, false), MENU | VIEW);
+    assert_eq!(title_mask(false, false, false, true), DOWN);
+    assert_eq!((UP | DOWN | RIGHT | LEFT | A) & !title_mask(true, true, true, true), LEFT | A);
 }
 /// `map`: the game's own pause and map (`game_map = off`). Its menu button goes, and the view button (the M
-/// and V keys, the touchpad's click), which opened the game's map under VIMP's (user test 2026-12-18 20:47); see [`ViewHold`] for a vehicle.
-pub fn story_buttons_off(phone: bool, companion: bool, map: bool) {
-    BUTTONS_OFF.store(title_mask(phone, companion, map), std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The view button while the game's map is off: in a vehicle, held, it shows the game's camera choice, which
-/// stays (user 2026-12-18 20:56); a tap opens the map and is kept from the game, so a press is passed on only
-/// once held, then long enough never to be read as a tap. On foot it is never passed on.
-#[derive(Clone, Copy, Default)]
-struct ViewHold {
-    /// When the press began, and when it began for the game (microseconds).
-    down: Option<u64>,
-    passed: Option<u64>,
-}
-const VIEW_HELD_US: u64 = 350_000;
-const VIEW_LEAST_US: u64 = 700_000;
-impl ViewHold {
-    fn poll(&mut self, pressed: bool, seated: bool, now: u64) -> bool {
-        if !seated {
-            *self = Self::default();
-            return false;
-        }
-        if pressed {
-            let since = *self.down.get_or_insert(now);
-            if self.passed.is_none() && now.saturating_sub(since) >= VIEW_HELD_US {
-                self.passed = Some(now);
-            }
-        } else {
-            self.down = None;
-            if self.passed.is_some_and(|t| now.saturating_sub(t) >= VIEW_LEAST_US) {
-                self.passed = None;
-            }
-        }
-        self.passed.is_some()
-    }
-}
-#[test]
-fn view_is_passed_on_only_held_in_a_vehicle() {
-    let mut v = ViewHold::default();
-    assert!(!v.poll(true, true, 0) && !v.poll(true, true, 200_000) && !v.poll(false, true, 250_000), "a tap");
-    assert!(!v.poll(true, true, 1_000_000) && v.poll(true, true, 1_400_000));
-    assert!(v.poll(false, true, 1_500_000), "never a tap for the game");
-    assert!(!v.poll(false, true, 2_200_000));
-    assert!(!v.poll(true, false, 3_000_000) && !v.poll(true, false, 4_000_000), "on foot");
+/// and V keys, Share, the touchpad's click), which opened the game's map under VIMP's (user test 2026-12-18 20:47).
+/// Held in a vehicle it was passed on for the camera choice: a long press opens the map too (user 2026-12-19 02:51).
+/// `hideout`: D-pad down, which opened the game's hideout menu (`interactions = off`, user 2026-12-19 04:18).
+pub fn story_buttons_off(phone: bool, companion: bool, map: bool, hideout: bool) {
+    BUTTONS_OFF.store(title_mask(phone, companion, map, hideout), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The two stick clicks, watched while the focus is off (the focus is both sticks together).
@@ -934,7 +899,6 @@ struct Slot {
 struct State {
     mapped: bool,
     taps: [taps::Taps; FALLBACK + 1],
-    views: [ViewHold; FALLBACK + 1],
     /// Both sticks pressed together: see [`focus_buttons`].
     chords: [Chord; FALLBACK + 1],
     slots: [Slot; DEVICES],
@@ -993,7 +957,6 @@ impl Hub {
             state: Mutex::new(State {
                 mapped: true,
                 taps: Default::default(),
-                views: Default::default(),
                 chords: Default::default(),
                 slots: Default::default(),
                 callbacks: Vec::new(),
@@ -1173,7 +1136,9 @@ impl State {
         if super::page_input::pause_owned() {
             typed.buttons &= !MENU;
         }
-        let seated = hidden & VIEW != 0 && !matches!(crate::vehicle::seat(), crate::vehicle::Seat::None);
+        // After the mapping: a game action the player put on V still works.
+        if hidden & VIEW != 0 { keys.retain(|k| k.virtual_key != b'V'); }
+        if hidden & DOWN != 0 { keys.retain(|k| k.virtual_key != 0x28); } // the down arrow
         let capture = mapped && mouse::mouse_captured();
         let fallback = (!any_pad).then(PadState::default);
         for (slot, pad) in pads.into_iter().chain([fallback]).enumerate() {
@@ -1185,15 +1150,7 @@ impl State {
             let keys = self.taps[slot].poll(typed, capture && pad.is_some(), now);
             let pad = pad.map(|p| with_keys(p, &keys)).map(|mut p| {
                 p.buttons = focus_buttons(p.buttons, SUPPRESS_FOCUS.load(std::sync::atomic::Ordering::Relaxed), &mut self.chords[slot], now);
-                if hidden & VIEW != 0 {
-                    let view = self.views[slot].poll(p.buttons & VIEW != 0, seated, now);
-                    p.buttons &= !hidden;
-                    if view {
-                        // Not its L1 / R1: they go through the game's own places (missions...).
-                        p.buttons = (p.buttons | VIEW) & !(LEFT_SHOULDER | RIGHT_SHOULDER);
-                    }
-                }
-                p.buttons &= !(hidden & !VIEW);
+                p.buttons &= !hidden;
                 if press {
                     p.buttons |= A;
                 }
