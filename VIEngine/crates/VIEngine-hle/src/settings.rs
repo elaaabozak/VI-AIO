@@ -95,6 +95,8 @@ pub struct Row {
     pub label: &'static str,
     pub about: &'static str,
     pub value: String,
+    /// The value in the language chosen (the launcher's, in VIMP).
+    pub shown: String,
     /// Its place among what it offers (from 1), and how many there are.
     pub index: usize,
     pub count: usize,
@@ -109,21 +111,38 @@ fn tab_of(def: &Setting) -> Option<&'static str> {
     let key = def.key;
     let other_card = |maker: &str| std::env::var("VI_CARD_MAKER").is_ok_and(|v| !v.is_empty() && v != maker);
     Some(match key {
-        "language" | "hud_placement" | "hud_scale" | "nvapi_cvv" | "weather_fix" | "scaling_mode" => return None,
+        "language" | "start_reason" | "pipeline_cache_dir" => return None,
+        _ if key.starts_with("texture_distance_") && key != "texture_distance_all" => return None,
         "reflex" if other_card("nvidia") => return None,
         "antilag2" if other_card("amd") => return None,
-        "resolution" | "frame_rate" | "upscaler" | "upscaler_mode" | "upscaler_sharpening" | "exposure" | "gamma" | "sync_interval"
-        | "motion_blur" | "motion_blur_limit" | "motion_blur_scale" => "display",
+        "resolution" | "frame_rate" | "upscaler" | "upscaler_mode" | "upscaler_sharpening" | "desired_fps" | "sync_interval" => "display",
+        "exposure" | "gamma" | "scaling_mode" | "hud_scale" | "hud_placement" | "damage_models_enabled"
+        | "motion_blur" | "motion_blur_limit" | "motion_blur_scale" => "gameplay",
         "first_person" | "hdr" | "hdr_paper_white" | "hdr_peak_nits" => "gameplay",
         _ if key.starts_with("fov_") => "gameplay",
-        "frame_generation" | "frame_generator" | "reflex" | "antilag2" | "taa" | "vignette" | "film_grain" | "lens_flares" => "graphics",
-        "texture_detail" | "async_compute_enabled" => "advanced",
+        "frame_generation" | "frame_generator" | "reflex" | "antilag2" | "taa" | "vignette" | "film_grain" => "graphics",
+        "async_compute_enabled" | "transfer_queues_enabled" | "texture_upgrades_a_frame" | "texture_level_bias" | "lens_flares" => "expert",
+        "texture_detail" | "nvapi_cvv" | "keep_graphics_pipelines" | "small_cull_threshold" | "vrs_enabled" | "hair_gpu_memory_budget" | "ssro_sample_count" | "map_msaa" | "decoration_texture_shift" => "advanced",
         _ if key.ends_with("_quality") || matches!(key, "tessellation" | "alpha_transmission") => "graphics",
-        _ => return None,
+        _ => "graphics",
     })
 }
 /// The choices of an option for this card, by place; the first is the default.
-fn offered(def: &Setting) -> Vec<Pick> {
+const PRESETS: [(&str, &str); 4] = [("540p","1080p"), ("720p","2K"), ("1080p","4K"), ("1440p","2K → 4K")];
+
+fn engine_mode(s: &State) -> bool {
+    s.opts.iter().any(|o| o.def.key == "upscaler" && o.env.as_ref().map_or_else(
+        || o.wanted.is_some_and(|i| o.def.choices[i].text == "vi-engine"),
+        |(_, value)| *value == 4.0))
+}
+
+fn offered(def: &Setting, engine: bool) -> Vec<Pick> {
+    if def.key == "upscaler_mode" {
+        if engine {
+            return PRESETS.iter().filter_map(|(name,_)| def.choices.iter().position(|v| v.text == *name).map(Some)).collect();
+        }
+        return std::iter::once(None).chain(def.choices.iter().enumerate().filter(|(_,v)| v.value <= 1.0).map(|(i,_)| Some(i))).collect();
+    }
     let nvidia = std::env::var("VI_CARD_MAKER").map_or(true, |v| v.is_empty() || v == "nvidia");
     let hidden = |text: &str| matches!(text, "dittosr" | "ditto") || text == "dlss" && !nvidia;
     std::iter::once(None).chain((0..def.choices.len()).filter(|&i| !hidden(def.choices[i].text)).map(Some)).collect()
@@ -135,16 +154,29 @@ pub fn rows() -> Vec<Row> {
     let Some(s) = guard.as_ref() else { return Vec::new() };
     let row = |o: &Opt| {
         let tab = tab_of(o.def)?;
-        let picks = offered(o.def);
+        let engine = engine_mode(s);
+        let picks = offered(o.def, engine);
         let value = match &o.env {
             Some((text, _)) => text.clone(),
             None => o.text(o.wanted),
         };
+        let value = if engine && o.def.key == "upscaler_mode" {
+            PRESETS.iter().find(|(h,_)| *h == value).map_or(value, |(_,label)| label.to_string())
+        } else { value };
+        // The words of the catalogue of the language chosen; the English ones where it has none.
+        let said = |suffix: &str, english: &'static str| viengine_core::i18n::lookup(&format!("setting.{}.{suffix}", o.def.key)).unwrap_or(english);
+        let inner = value
+            .strip_prefix("default (")
+            .or_else(|| value.strip_prefix("title ("))
+            .and_then(|v| v.strip_suffix(')'))
+            .unwrap_or(if value == "title" { "auto" } else { &value });
+        let shown = display_choice(o.def.target, inner);
         Some(Row {
             key: o.def.key,
             tab,
-            label: o.def.label,
-            about: o.def.about,
+            label: said("label", o.def.label),
+            about: said("about", o.def.about),
+            shown,
             value,
             index: picks.iter().position(|p| *p == o.wanted).map_or(0, |i| i + 1),
             count: picks.len(),
@@ -160,10 +192,32 @@ pub fn step(key: &str, forward: bool) -> bool {
     let mut guard = state();
     let Some(s) = guard.as_mut() else { return false };
     let Some(o) = s.opts.iter().position(|o| o.def.key == key && o.env.is_none() && tab_of(o.def).is_some()) else { return false };
-    let picks = offered(s.opts[o].def);
+    let picks = offered(s.opts[o].def, engine_mode(s));
+    if picks.is_empty() { return false; }
     let at = picks.iter().position(|p| *p == s.opts[o].wanted).unwrap_or(0);
     let to = picks[(at + if forward { 1 } else { picks.len() - 1 }) % picks.len()];
     change(s, o, to);
+    if matches!(key, "upscaler" | "upscaler_mode") {
+        let engine = engine_mode(s);
+        if let Some(i) = s.opts.iter().position(|v| v.def.key == "upscaler_mode" && v.env.is_none()) {
+            let def = s.opts[i].def;
+            if !offered(def, engine).contains(&s.opts[i].wanted) {
+                let mode = if engine { "720p" } else { "performance" };
+                change(s, i, def.choices.iter().position(|v| v.text == mode));
+            }
+            if let Some(r) = s.opts.iter().position(|v| v.def.key == "resolution" && v.env.is_none()) {
+                let four = s.opts[r].def.choices.iter().position(|v| v.text == "3840x2160");
+                if engine && s.opts[i].wanted.is_some_and(|n| def.choices[n].text == "1440p") {
+                    if four.is_some() && s.opts[r].wanted != four {
+                        s.previous_output = Some(s.opts[r].wanted);
+                        change(s, r, four);
+                    }
+                } else if let Some(old) = s.previous_output.take() {
+                    if s.opts[r].wanted == four { change(s, r, old); }
+                }
+            }
+        }
+    }
     true
 }
 
@@ -278,6 +332,7 @@ impl Opt {
 }
 
 struct State {
+    previous_output: Option<Pick>,
     path: PathBuf,
     file: file::File,
     opts: Vec<Opt>,
@@ -644,7 +699,6 @@ fn ours(target: Target, value: Option<f64>) {
     }
 }
 
-#[cfg(test)]
 fn display_choice(target: Target, text: &str) -> String {
     if target == Target::Language {
         return viengine_core::i18n::language_name(text).unwrap_or(text).to_owned();
@@ -1081,6 +1135,7 @@ pub fn load(path: PathBuf) {
         println!("resolution     the title's output size this run: {given}");
     }
     *state() = Some(State {
+        previous_output: None,
         path,
         file,
         opts,
@@ -1758,6 +1813,7 @@ mod tests {
 
     fn install(opts: Vec<Opt>, manager: Option<&'static viengine_game::hooks::SettingsManager>) {
         *state() = Some(State {
+        previous_output: None,
             path: PathBuf::new(),
             file: file::File::parse(""),
             opts,
@@ -1943,6 +1999,7 @@ mod tests {
         // title's value as read.
         let apply = |pick: Pick| {
             *state() = Some(State {
+        previous_output: None,
                 path: PathBuf::new(),
                 file: file::File::parse(""),
                 opts: vec![Opt {
@@ -2119,6 +2176,14 @@ mod tests {
     /// Every value a variable's warning lists by name is one the variable
     /// takes, and a blank variable counts as unset.
     #[test]
+    fn pause_quality_choices_match_launcher() {
+        let def = SETTINGS.iter().find(|s| s.key == "upscaler_mode").unwrap();
+        let names = |engine| super::offered(def, engine).into_iter().flatten().map(|i| def.choices[i].text).collect::<Vec<_>>();
+        assert_eq!(names(true), ["540p", "720p", "1080p", "1440p"]);
+        assert_eq!(names(false), ["native", "ultra quality", "quality", "balanced", "performance", "ultra performance"]);
+    }
+
+    #[test]
     fn env_warning_lists_values_the_variable_takes() {
         // `resolution` also reads VI_NATIVE_OUTPUT/VI_NATIVE_SIZE first.
         for def in SETTINGS
@@ -2155,7 +2220,7 @@ mod tests {
         );
         assert_eq!(
             env_values(by_key("upscaler")),
-            "off, dlss, fsr, dittosr, or 0 to 3"
+            "off, dlss, fsr, dittosr, vi-engine, or 0 to 3"
         );
         assert_eq!(own_env(by_key("upscaler_mode"), "perf"), None);
         assert_eq!(own_env(by_key("upscaler"), "dlss3"), None);

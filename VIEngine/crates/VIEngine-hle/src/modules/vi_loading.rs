@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, CreateFontW,
-    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
+    ANTIALIASED_QUALITY, CLEARTYPE_QUALITY, BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, CreateFontW,
+    DEFAULT_CHARSET, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject,
     DrawTextW, DT_CENTER, FW_BOLD, FW_NORMAL, GRADIENT_FILL_RECT_H, GRADIENT_FILL_RECT_V, GRADIENT_RECT, GdiFlush, GetObjectW, GradientFill,
     HALFTONE, HBITMAP, HDC, HFONT, SRCCOPY, SelectObject, SetBkMode, SetStretchBltMode, SetTextColor, StretchBlt, TRANSPARENT,
     TRIVERTEX,
@@ -565,6 +565,40 @@ pub fn mark_world_ready() {
 }
 pub fn in_world() -> bool { WORLD_READY.load(Ordering::Acquire) }
 
+/// A server's script keeps its loading screen after the player is in the world, until it says go
+/// (`SetLoadingScreenHeld`, `ShutdownLoadingScreen`; VIMPFreeroam: until its menu shows. User,
+/// 2026-12-18 12:24). Never longer than [`HOLD_MOST_MS`] in the world: a script that forgets is no trap.
+static HELD: AtomicBool = AtomicBool::new(false);
+/// When the player was first in the world while it was held (ms of the cover's clock), `u64::MAX` none.
+static HELD_SINCE: AtomicU64 = AtomicU64::new(u64::MAX);
+const HOLD_MOST_MS: u64 = 60_000;
+/// Keeps (`true`) or lets go (`false`) the server's loading screen once the player is in the world.
+pub fn hold_cover(on: bool) {
+    if HELD.swap(on, Ordering::AcqRel) != on {
+        tracing::info!(held = on, "VIEngine loading screen: a server's script holds it until it says go");
+    }
+    if !on {
+        HELD_SINCE.store(u64::MAX, Ordering::Relaxed);
+    }
+}
+/// Whether the cover still stays for a script, at `t`.
+fn held_by_script(t: u64) -> bool {
+    if !HELD.load(Ordering::Acquire) {
+        return false;
+    }
+    let since = HELD_SINCE.load(Ordering::Relaxed);
+    if since == u64::MAX {
+        HELD_SINCE.store(t, Ordering::Relaxed);
+        return true;
+    }
+    if t.saturating_sub(since) >= HOLD_MOST_MS {
+        HELD.store(false, Ordering::Release);
+        tracing::warn!("VIEngine loading screen: a server's script held it a minute in the world and never said go; it goes");
+        return false;
+    }
+    true
+}
+
 
 
 // --- The time left: pipelines made per second over the last [`RATE_WINDOW_MS`], the
@@ -725,10 +759,14 @@ fn gradient(dc: HDC, r: &RECT, a: (u8, u8, u8), b: (u8, u8, u8), vertical: bool)
 }
 
 fn font(height: i32, weight: i32) -> HFONT {
+    font_of(height, weight, CLEARTYPE_QUALITY as u32)
+}
+
+fn font_of(height: i32, weight: i32, quality: u32) -> HFONT {
     // Softer faces: Segoe UI Semilight for text, Semibold (at normal weight) where bold was asked.
     let face = wide(if weight >= 600 { "Segoe UI Semibold" } else { "Segoe UI Semilight" });
     // SAFETY: a NUL-terminated face name.
-    unsafe { CreateFontW(height, 0, 0, 0, FW_NORMAL as i32, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, CLEARTYPE_QUALITY as u32, 0, face.as_ptr()) }
+    unsafe { CreateFontW(height, 0, 0, 0, FW_NORMAL as i32, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, quality, 0, face.as_ptr()) }
 }
 
 fn text(dc: HDC, s: &str, r: RECT, format: u32, color: COLORREF) {
@@ -992,8 +1030,33 @@ fn paint_frame(width:u32,height:u32,cache:&std::sync::Mutex<(u32,u32,Vec<u8>)>, 
         let done = DONE.load(Ordering::Relaxed);
         let button = done && solo() && !PLAYED.load(Ordering::Relaxed);
         let lang = lang();
-        // VI-MP: the joined server's name, its line and its Discord, top left.
-        let server = std::env::var("VI_LOADING_TITLE").ok().filter(|t| !t.trim().is_empty());
+        // VIMP: the joined server's name, its line and its Discord (server.cfg: name, loading_text,
+        // discord_link), top left, in white; smoothed in greys, without ClearType's coloured edges.
+        let said = |name: &str| std::env::var(name).ok().filter(|t| !t.trim().is_empty());
+        let server = said("VI_LOADING_TITLE");
+        if connecting() {
+            let mut top = px(40.0);
+            for (line, size, weight) in [
+                (server.clone(), 44.0, FW_BOLD),
+                (said("VI_LOADING_TEXT"), 24.0, FW_NORMAL),
+                (said("VI_LOADING_DISCORD"), 24.0, FW_NORMAL),
+            ] {
+                let Some(line) = line else { continue };
+                let high = px(size * 1.45);
+                let face = font_of(-px(size), weight as i32, ANTIALIASED_QUALITY as u32);
+                SelectObject(dc, face);
+                text(
+                    dc,
+                    line.trim(),
+                    RECT { left: cx - rad, top, right: w - px(48.0), bottom: top + high },
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+                    rgb(255, 255, 255),
+                );
+                SelectObject(dc, normal);
+                DeleteObject(face);
+                top += high;
+            }
+        }
         let status = STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let message = if connecting() && !status.is_empty() {
             status
@@ -1285,7 +1348,7 @@ fn step(painter: &viengine_gpu::overlay::Painter) -> bool {
     }
     if connecting() {
         // Only the plugin knows when the player is ready. Draw counts spike on Player too.
-        if in_world() {
+        if in_world() && !held_by_script(t) {
             hide_cover();
             LOADING.store(false, Ordering::Relaxed);
             return false;
@@ -1433,4 +1496,14 @@ fn loading_layout() {
         assert_eq!(meter(w).1,r);
         assert!(l > meter(w).0);
     }
+}
+
+/// With `VI_MODE=mp` and the `VI_LOADING_*` variables set: the top of a server's loading screen.
+#[test]
+#[ignore = "manual native render preview"]
+fn preview_server_heading() {
+    let cache = std::sync::Mutex::new((0,0,Vec::new()));
+    let (_,_,pixels) = paint_frame(2560,1440,&cache,(0,0)).unwrap();
+    let out = std::path::PathBuf::from(std::env::var_os("VI_PREVIEW_OUT").unwrap());
+    std::fs::write(out,pixels.into_iter().take(2560*360).flat_map(|p| [p[0],p[1],p[2]]).collect::<Vec<_>>()).unwrap();
 }

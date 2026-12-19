@@ -198,6 +198,148 @@ const LEFT_SHOULDER: u32 = 0x400;
 const RIGHT_SHOULDER: u32 = 0x800;
 const LEFT_STICK: u32 = 0x1000;
 const RIGHT_STICK: u32 = 0x2000;
+static SUPPRESS_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn suppress_focus_chord(off: bool) {
+    SUPPRESS_FOCUS.store(off, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Pad buttons the title never gets, the keyboard keys mapped to them included (a multiplayer server's
+/// rule: phone = off takes D-pad up, the phone and the WAiNKit's long press). Only the title's reading:
+/// VIMP's own menus and a server's key mappings read the keys before, from the window (user 2026-12-18:
+/// "the server must tell the player's engine no", and never break a server's keys).
+static BUTTONS_OFF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn title_mask(phone: bool, companion: bool, map: bool) -> u32 {
+    (if phone { UP } else { 0 }) | (if companion { RIGHT } else { 0 }) | (if map { MENU | VIEW } else { 0 })
+}
+#[test]
+fn separate_phone_and_companion_buttons() {
+    assert_eq!(title_mask(false, false, false), 0);
+    assert_eq!(title_mask(true, false, false), UP);
+    assert_eq!(title_mask(false, true, false), RIGHT);
+    assert_eq!(title_mask(false, false, true), MENU | VIEW);
+    assert_eq!((UP | RIGHT | LEFT | A) & !title_mask(true, true, true), LEFT | A);
+}
+/// `map`: the game's own pause and map (`game_map = off`). Its menu button goes, and the view button (the M
+/// and V keys, the touchpad's click), which opened the game's map under VIMP's (user test 2026-12-18 20:47); see [`ViewHold`] for a vehicle.
+pub fn story_buttons_off(phone: bool, companion: bool, map: bool) {
+    BUTTONS_OFF.store(title_mask(phone, companion, map), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The view button while the game's map is off: in a vehicle, held, it shows the game's camera choice, which
+/// stays (user 2026-12-18 20:56); a tap opens the map and is kept from the game, so a press is passed on only
+/// once held, then long enough never to be read as a tap. On foot it is never passed on.
+#[derive(Clone, Copy, Default)]
+struct ViewHold {
+    /// When the press began, and when it began for the game (microseconds).
+    down: Option<u64>,
+    passed: Option<u64>,
+}
+const VIEW_HELD_US: u64 = 350_000;
+const VIEW_LEAST_US: u64 = 700_000;
+impl ViewHold {
+    fn poll(&mut self, pressed: bool, seated: bool, now: u64) -> bool {
+        if !seated {
+            *self = Self::default();
+            return false;
+        }
+        if pressed {
+            let since = *self.down.get_or_insert(now);
+            if self.passed.is_none() && now.saturating_sub(since) >= VIEW_HELD_US {
+                self.passed = Some(now);
+            }
+        } else {
+            self.down = None;
+            if self.passed.is_some_and(|t| now.saturating_sub(t) >= VIEW_LEAST_US) {
+                self.passed = None;
+            }
+        }
+        self.passed.is_some()
+    }
+}
+#[test]
+fn view_is_passed_on_only_held_in_a_vehicle() {
+    let mut v = ViewHold::default();
+    assert!(!v.poll(true, true, 0) && !v.poll(true, true, 200_000) && !v.poll(false, true, 250_000), "a tap");
+    assert!(!v.poll(true, true, 1_000_000) && v.poll(true, true, 1_400_000));
+    assert!(v.poll(false, true, 1_500_000), "never a tap for the game");
+    assert!(!v.poll(false, true, 2_200_000));
+    assert!(!v.poll(true, false, 3_000_000) && !v.poll(true, false, 4_000_000), "on foot");
+}
+
+/// The two stick clicks, watched while the focus is off (the focus is both sticks together).
+#[derive(Default, Clone, Copy)]
+struct Chord {
+    /// Both were pressed together and are not both let go yet.
+    held: bool,
+    /// When each one was pressed alone (microseconds); None: not pressed.
+    since: [Option<u64>; 2],
+}
+
+/// How long a stick click waits for the other one before the game hears it (the two never come in the same
+/// frame: the first one alone started the focus for a moment, user 2026-12-18 20:57 and 22:02).
+const CHORD_WAIT: u64 = 150_000;
+
+/// With the focus off: both sticks together never reach the game, and a click on one waits `CHORD_WAIT` for the
+/// other. A click let go sooner is heard for one frame (a tap), one kept is heard after the wait.
+fn focus_buttons(buttons: u32, off: bool, chord: &mut Chord, now: u64) -> u32 {
+    if !off {
+        *chord = Chord::default();
+        return buttons;
+    }
+    let both = LEFT_STICK | RIGHT_STICK;
+    chord.held = buttons & both == both || (chord.held && buttons & both != 0);
+    if chord.held {
+        chord.since = [None; 2];
+        return buttons & !both;
+    }
+    let mut out = buttons;
+    for (i, bit) in [LEFT_STICK, RIGHT_STICK].into_iter().enumerate() {
+        match (buttons & bit != 0, chord.since[i]) {
+            (true, None) => {
+                chord.since[i] = Some(now);
+                out &= !bit;
+            }
+            (true, Some(at)) if now.saturating_sub(at) < CHORD_WAIT => out &= !bit,
+            (true, Some(_)) => {}
+            (false, Some(at)) => {
+                chord.since[i] = None;
+                if now.saturating_sub(at) < CHORD_WAIT {
+                    out |= bit;   // a tap, heard once
+                }
+            }
+            (false, None) => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn focus_chord_keeps_independent_clicks() {
+    let mut c = Chord::default();
+    assert_eq!(focus_buttons(A, true, &mut c, 0), A);
+    // Not off: nothing changes.
+    let both = LEFT_STICK | RIGHT_STICK | A;
+    assert_eq!(focus_buttons(both, false, &mut c, 0), both);
+    // One click kept: heard after the wait; let go: nothing more.
+    let mut c = Chord::default();
+    assert_eq!(focus_buttons(LEFT_STICK, true, &mut c, 0), 0);
+    assert_eq!(focus_buttons(LEFT_STICK, true, &mut c, 100_000), 0);
+    assert_eq!(focus_buttons(LEFT_STICK, true, &mut c, 200_000), LEFT_STICK);
+    assert_eq!(focus_buttons(0, true, &mut c, 300_000), 0);
+    // A tap: heard once, when let go.
+    assert_eq!(focus_buttons(RIGHT_STICK, true, &mut c, 400_000), 0);
+    assert_eq!(focus_buttons(0, true, &mut c, 450_000), RIGHT_STICK);
+    assert_eq!(focus_buttons(0, true, &mut c, 460_000), 0);
+    // Both together, one frame apart: never heard, until both are let go.
+    let mut c = Chord::default();
+    assert_eq!(focus_buttons(LEFT_STICK, true, &mut c, 0), 0);
+    assert_eq!(focus_buttons(both, true, &mut c, 16_000), A);
+    assert_eq!(focus_buttons(RIGHT_STICK, true, &mut c, 40_000), 0, "the last one let go");
+    assert_eq!(focus_buttons(0, true, &mut c, 60_000), 0);
+    assert_eq!(focus_buttons(RIGHT_STICK, true, &mut c, 70_000), 0);
+    assert_eq!(focus_buttons(RIGHT_STICK, true, &mut c, 300_000), RIGHT_STICK);
+}
 
 /// Devices: host pad slots, the keyboard's stand-in pad, the keyboard.
 const PADS: usize = 4;
@@ -792,6 +934,9 @@ struct Slot {
 struct State {
     mapped: bool,
     taps: [taps::Taps; FALLBACK + 1],
+    views: [ViewHold; FALLBACK + 1],
+    /// Both sticks pressed together: see [`focus_buttons`].
+    chords: [Chord; FALLBACK + 1],
     slots: [Slot; DEVICES],
     callbacks: Vec<Registration>,
     /// Asynchronous enumerations, delivered by the next poll.
@@ -848,6 +993,8 @@ impl Hub {
             state: Mutex::new(State {
                 mapped: true,
                 taps: Default::default(),
+                views: Default::default(),
+                chords: Default::default(),
                 slots: Default::default(),
                 callbacks: Vec::new(),
                 pending: Vec::new(),
@@ -1019,10 +1166,14 @@ impl State {
             super::vi_loading::pad_pressed_play();
         }
         let press = super::vi_loading::start_press();
+        let hidden = BUTTONS_OFF.load(std::sync::atomic::Ordering::Relaxed);
+        if hidden & UP != 0 { keys.retain(|k| k.virtual_key != b'T'); }
+        if hidden & MENU != 0 { keys.retain(|k| k.virtual_key != b'M'); }
         let mut typed = if mapped { fallback(&keys) } else { PadState::default() };
         if super::page_input::pause_owned() {
             typed.buttons &= !MENU;
         }
+        let seated = hidden & VIEW != 0 && !matches!(crate::vehicle::seat(), crate::vehicle::Seat::None);
         let capture = mapped && mouse::mouse_captured();
         let fallback = (!any_pad).then(PadState::default);
         for (slot, pad) in pads.into_iter().chain([fallback]).enumerate() {
@@ -1033,6 +1184,16 @@ impl State {
             // start screen) never heard the keyboard.
             let keys = self.taps[slot].poll(typed, capture && pad.is_some(), now);
             let pad = pad.map(|p| with_keys(p, &keys)).map(|mut p| {
+                p.buttons = focus_buttons(p.buttons, SUPPRESS_FOCUS.load(std::sync::atomic::Ordering::Relaxed), &mut self.chords[slot], now);
+                if hidden & VIEW != 0 {
+                    let view = self.views[slot].poll(p.buttons & VIEW != 0, seated, now);
+                    p.buttons &= !hidden;
+                    if view {
+                        // Not its L1 / R1: they go through the game's own places (missions...).
+                        p.buttons = (p.buttons | VIEW) & !(LEFT_SHOULDER | RIGHT_SHOULDER);
+                    }
+                }
+                p.buttons &= !(hidden & !VIEW);
                 if press {
                     p.buttons |= A;
                 }

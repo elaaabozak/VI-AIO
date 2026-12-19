@@ -58,6 +58,11 @@ pub fn log_crash(text: &str) {
     append_to_log(&text);
 }
 
+/// Appends a text to the crash log (the stacks of every thread).
+pub(crate) fn log_text(text: &str) {
+    append_to_log(text);
+}
+
 fn append_to_log(text: &str) {
     use std::io::Write;
     let Some(file) = LOG.get() else { return };
@@ -410,12 +415,12 @@ fn writes_zero(record: &windows_sys::Win32::System::Diagnostics::Debug::EXCEPTIO
         && record.ExceptionInformation[1] == 0
 }
 
-/// `VI_STACKS_AT_KILL=1`: on the first such write, every other thread's
-/// stack, to name what the frame loop was stuck in.
+/// On the first such write, every other thread's stack (`VI_STACKS_AT_KILL=0`
+/// turns it off), to name what the frame loop was stuck in; into the crash log too.
 fn stacks_at_kill() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    *ON.get_or_init(|| std::env::var_os("VI_STACKS_AT_KILL").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("VI_STACKS_AT_KILL").is_none_or(|v| v != "0"))
         && !DONE.swap(true, std::sync::atomic::Ordering::Relaxed)
 }
 

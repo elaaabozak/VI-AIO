@@ -524,8 +524,21 @@ bool near_edge(bool inA_, int2 q, float zP)
     }
     // Normalizing a lone sample cancels its coverage. Restore confidence
     // at a disocclusion so the last valid row cannot snap to a clamped row.
-    const float validA = visA ? coverageA.x * coverageA.y : 0.0;
+    // Coverage alone does not make a rejected motion vector reliable.
+    const float validA = visA ? softA * coverageA.x * coverageA.y : 0.0;
     const float validB = visB ? coverageB.x * coverageB.y : 0.0;
+    // Road motion can cross a camera-relative bumper. Only prefer the
+    // unwarped sample when both real frames agree here and both local
+    // velocities are small in output pixels. Never lock a moving silhouette.
+    if (visA && visB && softA < 1.0 && du < 12.0 && !thin && (flags & F_NOCORE) == 0u)
+    {
+        const float2 localB = mB(r) * sc;
+        const float2 localA = mA(int2(c / scA)) * scA;
+        const float speed2 = max(dot(localA, localA), dot(localB, localB));
+        const float still = (1.0 - smoothstep(0.25, 4.0, speed2)) * (1.0 - smoothstep(3.0, 12.0, du));
+        const float mismatch = (1.0 - softA) * smoothstep(16.0, 144.0, dot(m, m));
+        o.rgb = lerp(o.rgb, lerp(a0.rgb, b0.rgb, t), still * mismatch);
+    }
     const float trust = max(validA, validB);
     if (hole || !inA || !inB || (visA != visB && trust < 1.0))
         o.rgb = lerp(lerp(a0.rgb, b0.rgb, t), o.rgb, trust);

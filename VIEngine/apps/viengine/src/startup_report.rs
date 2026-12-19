@@ -392,7 +392,7 @@ mod tests {
     const LOG: &str = concat!(
         "2026-12-08T11:46:21.180225Z INFO vi_sp::mods: C:\\Users\\private\\winmm.dll\r\n",
         "2026-12-08T11:46:22.100225Z INFO viengine_gpu::host: host device: D3D12 device made\r\n",
-        "\x1b[2m2026-12-08T11:46:23.317866Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mvi_sp_gpu::pipeline::make\x1b[0m: pipelines: those of the title's creations in earlier runs are queued queued=88599\r\n",
+        "\x1b[2m2026-12-08T11:46:23.317866Z\x1b[0m \x1b[32m INFO\x1b[0m \x1b[2mviengine_gpu::pipeline::make\x1b[0m: pipelines: those of the title's creations in earlier runs are queued queued=88599\r\n",
         "2026-12-08T12:04:57.590264Z INFO viengine_gpu::pipeline::make: pipelines: every queued one is made, the title gets its input created_without_blob=90274 shader_cache_misses=0\r\n",
         "2026-12-08T12:05:20.548661Z INFO viengine_gpu::pipeline::make: pipelines: the title's render phases are built, it was held until every queued pipeline was made ms=0\r\n",
     );

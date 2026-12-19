@@ -3175,8 +3175,8 @@ pub(crate) fn tier_text(tier: i32) -> String {
     format!("{}.{}", tier / 10, tier % 10)
 }
 
-/// Where the GPUs vi_sp supports are listed.
-const SUPPORTED_GPUS: &str = "https://github.com/larpcity/vi_sp/blob/main/docs/troubleshooting-and-crashes.md";
+/// Where the GPUs VI-Engine supports are listed.
+const SUPPORTED_GPUS: &str = "https://github.com/elaaabozak/VI-Engine/blob/main/VIEngine/docs/troubleshooting-and-crashes.md";
 
 /// Under Wine/Proton the tier is vkd3d-proton's answer, which settings can
 /// lower on a capable card.
@@ -3479,7 +3479,7 @@ fn create() -> windows::core::Result<Host> {
         if crate::slfg::backend_streamline() {
             crate::slfg::init();
         }
-        tracing::info!(build = build_name(), "LarpCity (github.com/larpcity/vi_sp): vi_sp build {}", build_name());
+        tracing::info!(build = build_name(), "VI-Engine build {}", build_name());
         let native = !on_wine();
         // Under Wine, vkd3d-proton's dxil-spirv reads the translated code: one
         // return block, as DXC writes it (a loop with a returning exit plus
@@ -4199,7 +4199,7 @@ pub(crate) fn compile(
         D3DCompile(
             source.as_ptr().cast(),
             source.len(),
-            windows::core::s!("larp"),
+            windows::core::s!("viengine"),
             None,
             None,
             entry,

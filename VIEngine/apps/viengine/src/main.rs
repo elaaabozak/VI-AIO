@@ -353,7 +353,9 @@ fn main() -> Result<()> {
     viengine_tracy::thread_name("vi-sp-main");
     viengine_tracy::wait_for_profiler();
     let cli = Cli::parse();
-    viengine_core::i18n::initialize(cli.lang.as_deref());
+    // VIMP: the launcher's language (VI_LANG) when none is given, so the menus of the game follow it.
+    let launcher_lang = std::env::var("VI_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("mp")).then(|| std::env::var("VI_LANG").ok()).flatten();
+    viengine_core::i18n::initialize(cli.lang.as_deref().or(launcher_lang.as_deref()));
     match cli.command {
         Command::Inspect {
             file,

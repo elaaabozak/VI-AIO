@@ -83,7 +83,9 @@ pub struct Element {
 const MOST: usize = 256;
 // Each element is painted once and kept (CACHE): a change paints only what changed, then lays the
 // kept pictures over each other. Often enough for a minimap that turns with the player.
-const EVERY: Duration = Duration::from_millis(16);
+// Shorter than the scripts' turn (lua.rs TICK): at the same 16 ms, a turn that came a hair early was skipped
+// and the minimap moved at 60, then 30 pictures a second (user test 2026-12-18 23:40).
+const EVERY: Duration = Duration::from_millis(5);
 
 /// By resource and name, each with its number: in a layer, later ones are drawn over earlier ones.
 static ELEMENTS: Mutex<BTreeMap<(String, String), (u64, Element)>> = Mutex::new(BTreeMap::new());
@@ -173,7 +175,8 @@ pub fn set(resource: &str, id: &str, element: Element) -> bool {
         }
         return true;
     }
-    if all.keys().filter(|(r, _)| r == resource).count() >= MOST {
+    let limit = if resource == "VIMP" { 1024 } else { MOST };
+    if all.keys().filter(|(r, _)| r == resource).count() >= limit {
         return false;
     }
     all.insert(key, (NUMBER.fetch_add(1, Ordering::Relaxed), element));
@@ -211,6 +214,7 @@ pub fn count(resource: &str) -> usize {
 pub fn show() {
     static LAST: Mutex<(Option<Instant>, u64)> = Mutex::new((None, 0));
     static STILL: Mutex<Option<(Vec<Element>, (u32, u32))>> = Mutex::new(None);
+    static MOVING: Mutex<Option<(Vec<Element>, (u32, u32))>> = Mutex::new(None);
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     let output = OUTPUT.load(Ordering::Relaxed);
     if !(CHANGED.load(Ordering::Relaxed) || output != last.1) || last.0.is_some_and(|at| at.elapsed() < EVERY) {
@@ -219,12 +223,14 @@ pub fn show() {
     CHANGED.store(false, Ordering::Relaxed);
     let now = Instant::now();
     *last = (Some(now), output);
+    let _slow = SlowPaint(now);
     let mut all: Vec<((String, String), u64, Element)> = elements().iter().map(|(k, (n, e))| (k.clone(), *n, e.clone())).collect();
     let numbered: Vec<(u64, Element)> = all.iter().map(|(_, n, e)| (*n, e.clone())).collect();
     prune(&numbered);
     let mut still_now = STILL.lock().unwrap_or_else(|e| e.into_inner());
     if all.is_empty() {
         *still_now = None;
+        *MOVING.lock().unwrap_or_else(|e| e.into_inner()) = None;
         RECENT.lock().unwrap_or_else(|e| e.into_inner()).clear();
         viengine_gpu::overlay::pages(None);
         viengine_gpu::overlay::pages_busy(None);
@@ -232,28 +238,47 @@ pub fn show() {
     }
     all.sort_by_key(|(_, n, e)| (e.look.layer, *n));
     let size = if output == 0 { (1920, 1080) } else { ((output >> 32) as u32, output as u32) };
+    // Walk in paint order. A background promoted to the upper texture also
+    // promotes everything covering it, including labels outside the initial dirty area.
     let busy = busy_ones(&all, now);
-    // Still ones over a busy one stay over it: with the busy ones.
-    let mut over = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
-    let mut lowest = i32::MAX;
-    for (i, (_, _, e)) in all.iter().enumerate() {
-        if busy[i] {
-            let r = pixels_of(e, size);
-            over = [over[0].min(r[0]), over[1].min(r[1]), over[2].max(r[2]), over[3].max(r[3])];
-            lowest = lowest.min(e.look.layer);
-        }
-    }
     let (mut moving, mut still) = (Vec::new(), Vec::new());
+    let mut upper: Vec<[i32; 4]> = Vec::new();
     for (i, (_, _, e)) in all.into_iter().enumerate() {
         let r = pixels_of(&e, size);
-        let covers = e.look.layer >= lowest && r[0] < over[2] && r[2] > over[0] && r[1] < over[3] && r[3] > over[1];
-        if busy[i] || covers { moving.push(e) } else { still.push(e) }
+        if busy[i] || upper.iter().any(|a| r[0] < a[2] && r[2] > a[0] && r[1] < a[3] && r[3] > a[1]) {
+            upper.push(r);
+            moving.push(e);
+        } else {
+            still.push(e);
+        }
     }
+    // Both painted first, then changed together: an element that goes from one to the other is never in neither.
+    let (mut new_still, mut new_moving) = (None, None);
     if still_now.as_ref().is_none_or(|(was, at)| *was != still || *at != size) {
-        send(&still, size, viengine_gpu::overlay::pages);
+        new_still = Some(picture_of(&still, size));
         *still_now = Some((still, size));
     }
-    send(&moving, size, viengine_gpu::overlay::pages_busy);
+    let mut previous = MOVING.lock().unwrap_or_else(|e| e.into_inner());
+    if previous.as_ref().is_none_or(|(was, at)| *was != moving || *at != size) {
+        new_moving = Some(picture_of(&moving, size));
+        *previous = Some((moving, size));
+    }
+    viengine_gpu::overlay::pages_both(new_still, new_moving);
+}
+
+/// Says in the log, at most each 10 s, when painting the pages took long (a minimap that turns is
+/// painted at each frame: over 12 ms it costs frames).
+struct SlowPaint(Instant);
+impl Drop for SlowPaint {
+    fn drop(&mut self) {
+        static SAID: Mutex<Option<Instant>> = Mutex::new(None);
+        let took = self.0.elapsed();
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if took > Duration::from_millis(12) && said.is_none_or(|at| at.elapsed() > Duration::from_secs(10)) {
+            *said = Some(Instant::now());
+            tracing::info!(ms = took.as_millis() as u64, "pages painted slowly (a map or minimap turning)");
+        }
+    }
 }
 
 /// How long an element counts as busy after it changed.
@@ -264,7 +289,8 @@ static RECENT: Mutex<BTreeMap<(String, String), (Element, Option<Instant>)>> = M
 /// Which of `all` changed in the last [`BUSY`]; a new element is still until it changes.
 fn busy_ones(all: &[((String, String), u64, Element)], now: Instant) -> Vec<bool> {
     let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
-    recent.retain(|k, _| all.iter().any(|(key, ..)| key == k));
+    let keys: std::collections::BTreeSet<_> = all.iter().map(|(key, ..)| key).collect();
+    recent.retain(|k, _| keys.contains(k));
     all.iter()
         .map(|(key, _, e)| {
             let entry = recent.entry(key.clone()).or_insert_with(|| (e.clone(), None));
@@ -276,21 +302,18 @@ fn busy_ones(all: &[((String, String), u64, Element)], now: Instant) -> Vec<bool
         .collect()
 }
 
-/// Gives the overlay one picture of `elements`, or takes it away when there is nothing to show.
-fn send(elements: &[Element], size: (u32, u32), to: fn(Option<((u32, u32), viengine_gpu::overlay::Painter)>)) {
-    let Some((at, width, height, pixels)) = (!elements.is_empty()).then(|| compose(elements, size)).flatten() else {
-        to(None);
-        return;
-    };
+/// One picture of `elements` for the overlay; `None` when there is nothing to show.
+fn picture_of(elements: &[Element], size: (u32, u32)) -> Option<viengine_gpu::overlay::Placed> {
+    let (at, width, height, pixels) = (!elements.is_empty()).then(|| compose(elements, size)).flatten()?;
     let picture = Arc::new(pixels);
-    to(Some((
+    Some((
         at,
         Arc::new(move |w, h| {
             OUTPUT.store(u64::from(w) << 32 | u64::from(h), Ordering::Relaxed);
             // Another output: painted anew for it at the next turn of the scripts' thread.
             ((w, h) == size).then(|| (width, height, picture.as_ref().clone()))
         }),
-    )));
+    ))
 }
 
 /// `element`'s pixels on an output of `size`: left, top, right, bottom.
@@ -416,6 +439,44 @@ fn paint(elements: &[Element], size: (u32, u32)) -> Option<Painted> {
                     enlarge(rgba,(*width,*height),(&mut out[..],w),(x0,y0),(ew,eh));
                     continue;
                 }
+                // A straight picture (map tiles): made to its size once, then only copied where it
+                // is, so moving it (a map dragged) costs a copy, not a new sampling of each pixel.
+                let (pw, ph) = ((dw * sw).round().max(1.0) as usize, (dh * sh).round().max(1.0) as usize);
+                if e.look.turn == 0. && round <= 0. && pw * ph <= PIXELS {
+                    let scaled = scaled(rgba, (*width, *height), (pw, ph));
+                    let (ox, oy) = ((x_start * sw).round() as i64, (y_start * sh).round() as i64);
+                    let (cl, ct) = ((left * sw).round() as i64, (top * sh).round() as i64);
+                    let (cr, cb) = (((left + wide) * sw).round() as i64, ((top + high) * sh).round() as i64);
+                    for y in 0..eh {
+                        let py = i64::from(r[1]) + y as i64;
+                        let sy = py - oy;
+                        if py < ct || py >= cb || sy < 0 || sy >= ph as i64 {
+                            continue;
+                        }
+                        let row = &scaled[sy as usize * pw..][..pw];
+                        for x in 0..ew {
+                            let px = i64::from(r[0]) + x as i64;
+                            let sx = px - ox;
+                            if px < cl || px >= cr || sx < 0 || sx >= pw as i64 {
+                                continue;
+                            }
+                            let c = row[sx as usize];
+                            if c[3] != 0 {
+                                over(&mut out[(y0 + y) * w + x0 + x], c, alpha);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                // A turned picture (the minimap) is sampled from a copy made to the size it is drawn at, kept
+                // like the straight ones: seen smaller, each of its pixels was the mean of up to 3 by 3
+                // pixels of the original, at every pixel of every frame.
+                let smaller = pw * 5 < *width * 4 || ph * 5 < *height * 4;
+                let kept = (smaller && pw * ph <= PIXELS).then(|| scaled(rgba, (*width, *height), (pw, ph)));
+                let (source, source_size): (&[[u8; 4]], (usize, usize)) = match &kept {
+                    Some(k) => (&k[..], (pw, ph)),
+                    None => (&rgba[..], (*width, *height)),
+                };
                 for y in 0..eh {
                     for x in 0..ew {
                         let (u,v)=((r[0] as f32+x as f32+0.5)/sw,(r[1] as f32+y as f32+0.5)/sh);
@@ -430,9 +491,10 @@ fn paint(elements: &[Element], size: (u32, u32)) -> Option<Painted> {
                         if round>0. {
                             let ex=(round-((u-left)*sw).min((left+wide-u)*sw)).max(0.);
                             let ey=(round-((v-top)*sh).min((top+high-v)*sh)).max(0.);
-                            cover*=(round-ex.hypot(ey)+0.5).clamp(0.,1.);
+                            // Away from the edges the cover stays 1: no square root there.
+                            if ex>0. || ey>0. {cover*=(round-ex.hypot(ey)+0.5).clamp(0.,1.)}
                         }
-                        over(&mut out[(y0+y)*w+x0+x],sample(rgba,(*width,*height),(iu,iv),step),cover);
+                        over(&mut out[(y0+y)*w+x0+x],blend(source,source_size,(iu,iv)),cover);
                     }
                 }
             }
@@ -487,6 +549,37 @@ fn paint(elements: &[Element], size: (u32, u32)) -> Option<Painted> {
     Some(((all[0] as u32, all[1] as u32), w as u32, h as u32, out))
 }
 
+/// Pictures made to a size in pixels, by the picture they come from: the newest last.
+type Scaled = (Arc<Vec<[u8; 4]>>, (usize, usize), Arc<Vec<[u8; 4]>>);
+static SCALED: Mutex<Vec<Scaled>> = Mutex::new(Vec::new());
+
+/// `rgba` made `pw` by `ph` pixels, kept for the next time it is drawn at that size.
+fn scaled(rgba: &Arc<Vec<[u8; 4]>>, (w, h): (usize, usize), (pw, ph): (usize, usize)) -> Arc<Vec<[u8; 4]>> {
+    let mut kept = SCALED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = kept.iter().position(|(from, size, _)| Arc::ptr_eq(from, rgba) && *size == (pw, ph)) {
+        let entry = kept.remove(i);
+        let out = entry.2.clone();
+        kept.push(entry);
+        return out;
+    }
+    let step = (1.0 / pw as f32, 1.0 / ph as f32);
+    let mut out = Vec::with_capacity(pw * ph);
+    for y in 0..ph {
+        for x in 0..pw {
+            out.push(sample(rgba, (w, h), ((x as f32 + 0.5) / pw as f32, (y as f32 + 0.5) / ph as f32), step));
+        }
+    }
+    let out = Arc::new(out);
+    kept.push((rgba.clone(), (pw, ph), out.clone()));
+    // At most twice the pixels of all pictures together, the oldest forgotten first.
+    let mut total: usize = kept.iter().map(|(_, (a, b), _)| a * b).sum();
+    while total > 2 * PIXELS && kept.len() > 1 {
+        let (_, (a, b), _) = kept.remove(0);
+        total -= a * b;
+    }
+    out
+}
+
 /// Lays a picture over `w` by `h` pixels of `out` (its rows `out_w` wide) from `x0`, `y0`.
 fn enlarge(rgba: &[[u8; 4]], (iw, ih): (usize, usize), (out, out_w): (&mut [[u8; 4]], usize), (x0, y0): (usize, usize), (w, h): (usize, usize)) {
     // Where a pixel is in the picture: the two pixels around it and, in 256ths, how near the second is.
@@ -538,6 +631,29 @@ fn sample(rgba: &[[u8; 4]], (w, h): (usize, usize), (u, v): (f32, f32), step: (f
     }
     let part = |k: usize| (sum[k] / alpha).round() as u8;
     [part(0), part(1), part(2), (alpha / (nx * ny) as f32).round() as u8]
+}
+
+/// A picture's colour at a place (0 to 1), between the four pixels around it: a map that moves by less than
+/// a pixel moves, instead of standing still and then jumping a whole one.
+fn blend(rgba: &[[u8; 4]], (w, h): (usize, usize), (u, v): (f32, f32)) -> [u8; 4] {
+    let at = |p: f32, n: usize| {
+        let p = ((p * n as f32 - 0.5).max(0.0) * 256.0) as usize;
+        let a = (p >> 8).min(n - 1);
+        (a, (a + 1).min(n - 1), (p & 255) as u32)
+    };
+    let ((l, r, fx), (t, b, fy)) = (at(u, w), at(v, h));
+    let near = [rgba[t * w + l], rgba[t * w + r], rgba[b * w + l], rgba[b * w + r]];
+    let part = [(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy];
+    if near.iter().all(|c| c[3] == 255) {
+        let mix = |k: usize| ((0..4).map(|i| u32::from(near[i][k]) * part[i]).sum::<u32>() >> 16) as u8;
+        return [mix(0), mix(1), mix(2), 255];
+    }
+    let solid: u64 = (0..4).map(|i| u64::from(near[i][3]) * u64::from(part[i])).sum();
+    if solid == 0 {
+        return [0; 4];
+    }
+    let mix = |k: usize| ((0..4).map(|i| u64::from(near[i][k]) * u64::from(near[i][3]) * u64::from(part[i])).sum::<u64>() / solid) as u8;
+    [mix(0), mix(1), mix(2), (solid >> 16) as u8]
 }
 
 /// How much of a pixel at `x`, `y` (0 to 1 of its place, `half` a pixel) the shape covers.
@@ -753,6 +869,42 @@ mod tests {
         let two = compose(&[a, b], (200, 100)).unwrap();
         assert_eq!((one.0, one.1, one.2), (two.0, two.1, two.2));
         assert!(one.3.iter().zip(&two.3).all(|(p, q)| p.iter().zip(q).all(|(x, y)| x.abs_diff(*y) <= 1)));
+    }
+
+    #[test]
+    fn a_turned_picture_moves_by_less_than_a_pixel() {
+        let two = [[0, 0, 0, 255], [200, 0, 0, 255]];
+        assert_eq!(blend(&two, (2, 1), (0.25, 0.5)), [0, 0, 0, 255]);
+        assert_eq!(blend(&two, (2, 1), (0.5, 0.5)), [100, 0, 0, 255]);
+        assert_eq!(blend(&two, (2, 1), (0.75, 0.5)), [200, 0, 0, 255]);
+        assert_eq!(blend(&[[200, 0, 0, 255], [0, 0, 0, 0]], (2, 1), (0.5, 0.5)), [200, 0, 0, 127]);
+    }
+
+    /// `cargo test --release -p VIEngine-hle minimap_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measure, not a check"]
+    fn minimap_cost() {
+        let tile = Arc::new((0..512 * 512).map(|i| [i as u8, (i >> 8) as u8, 90, 255]).collect::<Vec<_>>());
+        for (size, far) in [((2560, 1440), false), ((2560, 1440), true), ((3440, 1440), true)] {
+            let (sw, sh) = (size.0 as f32, size.1 as f32);
+            let clip = [0.012, 0.79, 325. / sw, 207. / sh];
+            let began = Instant::now();
+            for n in 0..200 {
+                let mut all: Vec<Element> = (0..4)
+                    .map(|i| Element {
+                        kind: Kind::Image { width: 512, height: 512, rgba: tile.clone(), align: Align::Left, clip: Some(clip) },
+                        place: [clip[0] + ((i % 2) as f32 * 512. - 350. + n as f32 * 0.1) / sw, clip[1] + ((i / 2) as f32 * 512. - 400.) / sh, 0., 513. / sh],
+                        colour: [255; 4],
+                        look: Look { turn: 0.3 + n as f32 * 0.01, pivot: [clip[0] + 162. / sw, clip[1] + 103. / sh], round: 0.01, ..Look::default() },
+                    })
+                    .collect();
+                if far {
+                    all.push(rect([0.8, 0.8, 0.15, 0.15], [1, 2, 3, 200]));
+                }
+                std::hint::black_box(compose(&all, size));
+            }
+            println!("{size:?} with a dashboard: {far}: {:?} a picture", began.elapsed() / 200);
+        }
     }
 
     #[test]

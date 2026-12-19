@@ -296,7 +296,7 @@ pub fn propose(hw: &Hardware, heap: Option<Option<u32>>) -> Proposal {
         }
         // Advice: what the layer does not set.
         if hw.vendor == Vendor::Nvidia && heap.is_some_and(|h| h.is_none_or(|mb| mb < 1024)) {
-            advice.push(Advice::Heap(if hw.vram_mb < 11000 { 1024 } else { 2048 }));
+            advice.push(Advice::Heap(if hw.vram_mb < 8192 { 1024 } else { 2048 }));
         }
         if matches!(family, Family::Rtx20 | Family::Rtx30) {
             advice.push(Advice::ThirdPartyFrameGeneration);
@@ -646,8 +646,11 @@ mod tests {
     fn the_shader_heap_is_advice_by_the_cards_memory() {
         let eight = pc("NVIDIA GeForce RTX 3070", Vendor::Nvidia, 8192);
         let twelve = pc("NVIDIA GeForce RTX 4070", Vendor::Nvidia, 12282);
-        assert!(propose(&eight, Some(None)).advice.contains(&Advice::Heap(1024)));
-        assert!(propose(&eight, Some(Some(512))).advice.contains(&Advice::Heap(1024)));
+        // As the launcher sets it: under 8 GB 1024 MiB, from 8 GB 2048 MiB (user, 2026-12-18).
+        let six = pc("NVIDIA GeForce RTX 2060", Vendor::Nvidia, 6144);
+        assert!(propose(&six, Some(None)).advice.contains(&Advice::Heap(1024)));
+        assert!(propose(&eight, Some(None)).advice.contains(&Advice::Heap(2048)));
+        assert!(propose(&eight, Some(Some(512))).advice.contains(&Advice::Heap(2048)));
         assert!(propose(&twelve, Some(None)).advice.contains(&Advice::Heap(2048)));
         for read in [None, Some(Some(1024)), Some(Some(2048))] {
             assert!(!propose(&eight, read).advice.iter().any(|a| matches!(a, Advice::Heap(_))), "{read:?}");
@@ -715,7 +718,7 @@ mod tests {
         let list = changes(&p, &current_in_files(&settings));
         let n = apply_to_files(&settings, &list).expect("applied");
         let text = std::fs::read_to_string(&settings).unwrap_or_default();
-        let menu = std::fs::read_to_string(dir.join("menu_style.ini")).unwrap_or_default();
+        let menu = std::fs::read_to_string(dir.join("temp").join("menu_style.ini")).unwrap_or_default();
         let again = changes(&p, &current_in_files(&settings));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(n, 4, "{list:?}");

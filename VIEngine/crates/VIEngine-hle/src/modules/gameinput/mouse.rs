@@ -5111,7 +5111,7 @@ mod tests {
         let got = controls_candidates(
             vec![
                 PathBuf::from(r"C:\Games\ViSp\controls.ini"),
-                PathBuf::from(r"c:\games\vi_sp\CONTROLS.INI"),
+                PathBuf::from(r"c:\games\visp\CONTROLS.INI"),
                 PathBuf::from("c:/Games/ViSp/controls.ini"),
             ],
             std::path::Path::new(r"C:\GAMES\VISP\settings.ini"),

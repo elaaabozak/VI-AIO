@@ -308,6 +308,25 @@ pub fn pages(p: Option<((u32, u32), Painter)>) {
     }
 }
 
+/// Held while the two pictures of the pages change, and while a present reads them.
+static PAIR: Mutex<()> = Mutex::new(());
+
+/// A picture and where its first pixel goes.
+pub type Placed = ((u32, u32), Painter);
+
+/// Changes the still and the busy picture of the pages together (`None`: that one stays as it is). An element
+/// that goes from one to the other was in neither for a frame when they changed one after the other: the fuel
+/// icon blinked each time its level changed (user test 2026-12-19).
+pub fn pages_both(still: Option<Option<Placed>>, busy: Option<Option<Placed>>) {
+    let _pair = PAIR.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = still {
+        pages(p);
+    }
+    if let Some(p) = busy {
+        pages_busy(p);
+    }
+}
+
 /// Where a pages' picture of `size` is put on `output`.
 fn pages_at(size: (u32, u32), output: (u32, u32)) -> (u32, u32) {
     placed(PAGES_AT.load(Ordering::Relaxed), size, output)
@@ -1256,6 +1275,7 @@ mod copy {
             held.extend(live);
             return Some(held);
         }
+        let _pair = super::PAIR.lock().unwrap_or_else(|e| e.into_inner());
         let buffers: Vec<Held> = PLACES
             .iter()
             .filter(|&&place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire))
@@ -1277,7 +1297,10 @@ mod copy {
         place: Place,
     ) -> Option<Held> {
         let mut drawn = DRAWN[place as usize].lock().unwrap_or_else(|e| e.into_inner());
-        let sq = if place == Place::Loading { (4096, 4096) } else { squeeze_of(width, height) };
+        // A server's pages are laid out in shares of the window (`ui.lua` measures with its shape), so
+        // the window's stretch already puts them right: squeezed, the still and the busy picture each
+        // shrank toward their own corner and parted (user test 2026-12-18, 3440x1440: menu cut in two).
+        let sq = if matches!(place, Place::Loading | Place::Pages | Place::Busy) { (4096, 4096) } else { squeeze_of(width, height) };
         let output = (width, height, format.0, sq);
         if drawn.as_ref().is_some_and(|d| d.output != output) {
             *drawn = None;

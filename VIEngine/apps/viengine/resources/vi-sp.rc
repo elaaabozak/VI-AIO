@@ -1,4 +1,4 @@
-// VI-SP: icon and version information of VI-SP.exe (a modified version of LarpCity).
+// VI-Engine: icon and version information of VIEngine.exe. The license credit is in NOTICE.md.
 #include <winver.h>
 1 ICON "vi-palm.ico"
 2 ICON "vimp-palm.ico"
@@ -14,12 +14,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "VI project (unofficial), https://github.com/elaaabozak/VI-Engine"
-            VALUE "FileDescription", "VIEngine: shared game engine (modified LarpCity)"
+            VALUE "FileDescription", "VI-Engine"
             VALUE "FileVersion", "1.4.0"
             VALUE "InternalName", "VIEngine"
-            VALUE "LegalCopyright", "GPL-3.0-or-later. Based on LarpCity (github.com/larpcity/larp). Not affiliated with Rockstar Games or Take-Two Interactive."
+            VALUE "LegalCopyright", "GPL-3.0-or-later. Not affiliated with Rockstar Games or Take-Two Interactive."
             VALUE "OriginalFilename", "VIEngine.exe"
-            VALUE "ProductName", "VIEngine"
+            VALUE "ProductName", "VI-Engine"
             VALUE "ProductVersion", "1.4.0"
         END
     END

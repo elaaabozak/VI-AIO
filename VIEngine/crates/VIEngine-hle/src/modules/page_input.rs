@@ -12,6 +12,7 @@ struct Input {
     events: VecDeque<(String, String)>,
     pad: u32,
     high: Option<u16>,
+    wheel: i32,
 }
 /// Our pause menu is there: Escape and the pads' Menu button are its, not the game's.
 static PAUSE: AtomicBool = AtomicBool::new(false);
@@ -50,7 +51,9 @@ pub fn capture(resource: &str, mode: &str) -> bool {
     }
     if mode == "off" && s.owner.is_some() {
         CLOSED.store(true, Ordering::Relaxed);
+        unclip();
     }
+    s.wheel = 0;
     s.owner = (mode != "off").then(|| resource.into());
     if mode != "off" {
         s.released(None);
@@ -65,9 +68,41 @@ pub fn clear(resource: &str) {
         s.owner = None;
         s.typing = false;
         s.high = None;
+        unclip();
     }
     page_keys::remove(resource);
     s.events.retain(|(r, _)| r != resource);
+}
+/// A page is open: the arrow stays on the game's window, so it never leaves for another screen
+/// (a click there took the focus away and closed the page).
+fn clip_to(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::Foundation::{POINT, RECT};
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+    let mut rc = RECT::default();
+    // SAFETY: plain calls on the game's window with local values.
+    unsafe {
+        if wm::GetForegroundWindow() != hwnd || wm::GetClientRect(hwnd, &mut rc) == 0 || rc.right <= 0 || rc.bottom <= 0 {
+            return;
+        }
+        let mut a = POINT { x: 0, y: 0 };
+        let mut b = POINT { x: rc.right, y: rc.bottom };
+        if ClientToScreen(hwnd, &mut a) == 0 || ClientToScreen(hwnd, &mut b) == 0 {
+            return;
+        }
+        let want = RECT { left: a.x, top: a.y, right: b.x, bottom: b.y };
+        let mut now = RECT::default();
+        if wm::GetClipCursor(&mut now) != 0
+            && (now.left, now.top, now.right, now.bottom) == (want.left, want.top, want.right, want.bottom)
+        {
+            return;
+        }
+        wm::ClipCursor(&want);
+    }
+}
+/// The page is gone: the arrow is free again (the camera puts its own lock back when it takes the mouse).
+fn unclip() {
+    // SAFETY: a plain call, no rectangle.
+    unsafe { wm::ClipCursor(std::ptr::null()) };
 }
 pub fn drain() -> Vec<(String, String)> {
     state().events.drain(..).collect()
@@ -142,6 +177,7 @@ pub(super) fn message(
         s.events.clear();
         s.released(None);
         if active {
+            unclip();
             s.send("LOST".into());
             s.owner = None;
             s.typing = false;
@@ -187,14 +223,13 @@ pub(super) fn message(
             }
         }
     } else if !s.typing && msg == wm::WM_MOUSEWHEEL {
-        s.send(
-            if (wp >> 16) as i16 > 0 {
-                "WHEELUP"
-            } else {
-                "WHEELDOWN"
-            }
-            .into(),
-        );
+        // Keep partial turns from precision wheels and consume batched notches.
+        s.wheel += (wp >> 16) as i16 as i32;
+        let steps = (s.wheel / 120).clamp(-12, 12);
+        s.wheel %= 120;
+        for _ in 0..steps.abs() {
+            s.send(if steps > 0 { "WHEELUP" } else { "WHEELDOWN" }.into());
+        }
     } else if !s.typing && matches!(msg, wm::WM_MOUSEMOVE | wm::WM_LBUTTONDOWN) {
         drop(s);
         let mut rect = windows_sys::Win32::Foundation::RECT::default();
@@ -204,6 +239,7 @@ pub(super) fn message(
             if s.owner.is_none() || s.typing {
                 return false;
             }
+            clip_to(hwnd);
             const LEFT: usize = 1;
             let kind = if msg == wm::WM_MOUSEMOVE {
                 if wp & LEFT != 0 { "drag" } else { "hover" }

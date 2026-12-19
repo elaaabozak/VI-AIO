@@ -117,6 +117,8 @@ pub fn dump_stacks() {
     }
     // SAFETY: we opened it.
     unsafe { CloseHandle(snapshot) };
+    // Also into the crash log: the run ends right after, and a console is rarely there.
+    let mut said = format!("vi_sp: stacks of {} threads\n", ids.len());
     eprintln!("vi_sp: stacks of {} threads", ids.len());
     for id in ids {
         // SAFETY: opens a thread of our own process.
@@ -131,17 +133,24 @@ pub fn dump_stacks() {
             continue;
         }
         let (frames, (priority, base)) = frames_of(thread);
-        eprintln!(
+        let head = format!(
             "  thread {id} \"{}\" start {} priority {priority} (base {base})",
             name_of(thread),
             locate(start_of(thread))
         );
+        eprintln!("{head}");
+        said.push_str(&head);
+        said.push('\n');
         for (i, pc) in frames.into_iter().enumerate() {
-            eprintln!("    #{i:<2} {}", locate(pc as usize));
+            let line = format!("    #{i:<2} {}", locate(pc as usize));
+            eprintln!("{line}");
+            said.push_str(&line);
+            said.push('\n');
         }
         // SAFETY: we opened it.
         unsafe { CloseHandle(thread) };
     }
+    crate::crash::log_text(&said);
 }
 
 /// Reads `(StackBase, StackLimit)` from a thread's `NT_TIB` (`teb + 8`,

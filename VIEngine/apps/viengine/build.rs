@@ -87,9 +87,9 @@ fn main() {
     }
     if multiplayer() {
         lua();
-        let astra = "src/multiplayer/astra_task.c";
-        println!("cargo:rerun-if-changed={astra}");
-        cc::Build::new().file(astra).compile("astra_task");
+        let characters = "src/multiplayer/characters_task.c";
+        println!("cargo:rerun-if-changed={characters}");
+        cc::Build::new().file(characters).compile("characters_task");
     }
     source_commit();
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -113,7 +113,7 @@ fn main() {
 
 /// Whether the multiplayer module is built in (`cfg(multiplayer)`): when its sources are there, unless
 /// `VIENGINE_SOLO=1` asks for the solo program. The public sources do not hold it, so they always
-/// give the solo program, the one Setup-VI.exe installs.
+/// give the solo program. Setup-VI.exe installs the full one.
 fn multiplayer() -> bool {
     println!("cargo:rustc-check-cfg=cfg(multiplayer)");
     println!("cargo:rerun-if-env-changed=VIENGINE_SOLO");
